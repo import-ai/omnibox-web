@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -82,7 +82,6 @@ export default function ChatHomePage() {
   }, [namespaceId]);
 
   const historyScope = JSON.stringify([uid, namespaceId]);
-  const queryScope = JSON.stringify([historyScope, i18n.language]);
 
   useEffect(() => {
     let active = true;
@@ -131,36 +130,39 @@ export default function ChatHomePage() {
           : null,
       remainingCredits: agentCredits?.agent_credits_remain,
     });
-  const [onboardingQuery, setOnboardingQuery] = useState<{
-    scope: string;
-    text: string;
+  const onboardingRequest = useMemo(
+    () =>
+      canFetchOnboardingQuery ? { historyScope, locale: i18n.language } : null,
+    [canFetchOnboardingQuery, historyScope, i18n.language]
+  );
+  const [onboardingResult, setOnboardingResult] = useState<{
+    request: NonNullable<typeof onboardingRequest>;
+    query: string | null;
   }>();
 
   useEffect(() => {
-    if (!canFetchOnboardingQuery) return;
+    if (!onboardingRequest) return;
 
-    const request = new AbortController();
+    const controller = new AbortController();
     http
       .get<{ query: string | null }>('/chat/onboarding-query', {
-        params: { locale: i18n.language },
-        signal: request.signal,
+        params: { locale: onboardingRequest.locale },
+        signal: controller.signal,
         mute: true,
       })
       .then(({ query }) => {
-        if (!request.signal.aborted) {
-          setOnboardingQuery(
-            query ? { scope: queryScope, text: query } : undefined
-          );
+        if (!controller.signal.aborted) {
+          setOnboardingResult({ request: onboardingRequest, query });
         }
       })
       .catch(() => undefined);
 
-    return () => request.abort();
-  }, [canFetchOnboardingQuery, i18n.language, queryScope]);
+    return () => controller.abort();
+  }, [onboardingRequest]);
 
   const defaultHomeInput =
-    canFetchOnboardingQuery && onboardingQuery?.scope === queryScope
-      ? onboardingQuery.text
+    onboardingResult?.request === onboardingRequest
+      ? (onboardingResult.query ?? undefined)
       : undefined;
 
   const sendMessage = async ({
