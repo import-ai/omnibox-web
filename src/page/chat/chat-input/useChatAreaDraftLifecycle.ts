@@ -64,7 +64,11 @@ export function useChatAreaDraftLifecycle({
   const queryEditedRef = useRef(Boolean(initialDraft));
   const isOnboardingQuery =
     !queryEditedRef.current &&
-    Boolean(defaultQueryRef.current && query === defaultQueryRef.current);
+    Boolean(
+      initialQuery &&
+      query === initialQuery &&
+      query === defaultQueryRef.current
+    );
   const approvalMode: ApprovalMode =
     selectedApprovalMode ?? (isOnboardingQuery ? 'auto_approve' : 'manual');
   const inputRef = useRef<ChatInputHandle>(null);
@@ -146,19 +150,17 @@ export function useChatAreaDraftLifecycle({
   }, [initialDraft, setSelectedResources]);
 
   useEffect(() => {
-    if (!initialQuery || queryEditedRef.current) {
+    if (
+      queryEditedRef.current ||
+      (query && query !== defaultQueryRef.current)
+    ) {
       return;
     }
 
-    setQuery(currentQuery => {
-      if (currentQuery) {
-        return currentQuery;
-      }
-
-      defaultQueryRef.current = initialQuery;
-      return initialQuery;
-    });
-  }, [initialQuery]);
+    const nextQuery = initialQuery ?? '';
+    defaultQueryRef.current = nextQuery;
+    setQuery(nextQuery);
+  }, [initialQuery, query]);
 
   useEffect(() => {
     setSelectedApprovalMode(initialApprovalMode);
