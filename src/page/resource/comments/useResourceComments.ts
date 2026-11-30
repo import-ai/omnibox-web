@@ -126,13 +126,33 @@ export function useResourceComments({
   const [submitting, setSubmitting] = useState(false);
   const [createConflict, setCreateConflict] = useState(false);
 
-  const restoreEditorComments = useCallback(() => {
-    const editor = editorRef.current;
-    if (!editor || editor.isDestroyed) {
-      return;
-    }
-    restoreResourceCommentAnchors(editor, anchorThreadsRef.current);
-  }, []);
+  const [unlocatedAnchors, setUnlocatedAnchors] = useState<{
+    lifecycleKey: string;
+    editor: ResourceCommentEditor;
+    ids: ReadonlySet<string>;
+  } | null>(null);
+  const restoreEditorComments = useCallback(
+    (editor = editorRef.current) => {
+      if (!editor || editor.isDestroyed) return;
+      const ids = restoreResourceCommentAnchors(
+        editor,
+        anchorThreadsRef.current
+      );
+      setUnlocatedAnchors(previous => {
+        if (ids.size === 0) return null;
+        if (
+          previous?.lifecycleKey === lifecycleKey &&
+          previous.editor === editor &&
+          previous.ids.size === ids.size &&
+          [...ids].every(id => previous.ids.has(id))
+        ) {
+          return previous;
+        }
+        return { lifecycleKey, editor, ids };
+      });
+    },
+    [lifecycleKey]
+  );
 
   const isShared = namespaceId.startsWith('share:');
   const permission = resource.current_permission ?? 'can_view';
@@ -250,19 +270,18 @@ export function useResourceComments({
   ]);
 
   useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || editor.isDestroyed) {
-      return;
-    }
-    restoreResourceCommentAnchors(editor, anchorThreads);
-  }, [anchorThreads]);
+    restoreEditorComments();
+  }, [anchorThreads, restoreEditorComments]);
 
-  const registerEditor = useCallback((editor: ResourceCommentEditor) => {
-    installImageCommentPlugin(editor);
-    installActiveCommentHighlight(editor);
-    setRegisteredEditor(editor);
-    restoreResourceCommentAnchors(editor, anchorThreadsRef.current);
-  }, []);
+  const registerEditor = useCallback(
+    (editor: ResourceCommentEditor) => {
+      installImageCommentPlugin(editor);
+      installActiveCommentHighlight(editor);
+      setRegisteredEditor(editor);
+      restoreEditorComments(editor);
+    },
+    [restoreEditorComments]
+  );
 
   const openThread = useCallback(
     (threadId: string) => {
@@ -531,16 +550,38 @@ export function useResourceComments({
     return collectResourceCommentAnchors(editor, anchorThreadsRef.current);
   }, []);
 
+  const withDisplayAnchor = useCallback(
+    (thread: ResourceCommentThread): ResourceCommentThread => {
+      if (
+        unlocatedAnchors?.lifecycleKey === lifecycleKey &&
+        unlocatedAnchors.editor === registeredEditor &&
+        unlocatedAnchors.ids.has(thread.id) &&
+        isInlineCommentThread(thread)
+      ) {
+        // Keep the stored anchor available for future recovery and save-time sync.
+        return { ...thread, anchor: { ...thread.anchor, status: 'orphaned' } };
+      }
+      return thread;
+    },
+    [lifecycleKey, registeredEditor, unlocatedAnchors]
+  );
+
   const activeAnchorThread = activeThreadId
     ? (knownThreads.find(thread => thread.id === activeThreadId) ?? null)
     : null;
   const activeThread = useMemo(
-    () => (activeAnchorThread ? withUpdatedAuthor(activeAnchorThread) : null),
-    [activeAnchorThread, withUpdatedAuthor]
+    () =>
+      activeAnchorThread
+        ? withDisplayAnchor(withUpdatedAuthor(activeAnchorThread))
+        : null,
+    [activeAnchorThread, withDisplayAnchor, withUpdatedAuthor]
   );
   const authorThreads = useMemo(
-    () => sidebar.threads.map(withUpdatedAuthor),
-    [sidebar.threads, withUpdatedAuthor]
+    () =>
+      sidebar.threads.map(thread =>
+        withDisplayAnchor(withUpdatedAuthor(thread))
+      ),
+    [sidebar.threads, withDisplayAnchor, withUpdatedAuthor]
   );
   const visibleThreads = useMemo(
     () =>

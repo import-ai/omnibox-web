@@ -1,3 +1,5 @@
+import { Schema } from '@tiptap/pm/model';
+
 import type {
   ResourceCommentThread,
   ResourceInlineCommentThread,
@@ -158,7 +160,89 @@ function makeEditor(text: string) {
   return { commentRanges, editor };
 }
 
+const schema = new Schema({
+  nodes: {
+    doc: { content: 'paragraph+' },
+    paragraph: { content: 'text*' },
+    text: {},
+  },
+});
+
+function makeEditorWithDocument(text: string) {
+  const { editor } = makeEditor(text);
+  const doc = schema.node('doc', null, [
+    schema.node('paragraph', null, [schema.text(text)]),
+  ]);
+  return {
+    ...editor,
+    state: { ...editor.state, doc },
+    commands: { ...editor.commands, addResourceComment: jest.fn() },
+  } as unknown as ResourceCommentEditor;
+}
+
 describe('resource comment anchors', () => {
+  it('leaves a removed quote unanchored when the replacement document is shorter', () => {
+    const editor = makeEditorWithDocument('x');
+    const thread = makeThread({
+      quoted_text: 'TARGET',
+      anchor: { ...makeThread().anchor, from: 12, to: 18 },
+    });
+
+    expect(restoreResourceCommentAnchors(editor, [thread])).toEqual(
+      new Set([thread.id])
+    );
+    expect(editor.commands.addResourceComment).not.toHaveBeenCalled();
+    expect(thread.anchor.status).toBe('active');
+    expect(collectResourceCommentAnchors(editor, [thread])).toEqual({
+      comment_anchors: [],
+      orphaned_comment_thread_ids: [thread.id],
+    });
+  });
+
+  it.each([
+    ['target', '', { from: 1, to: 7 }],
+    [
+      'first target second target',
+      'first target second ',
+      { from: 21, to: 27 },
+    ],
+    ['first target second target', '', null],
+  ])(
+    'uses the quote and context when the saved start is beyond %s',
+    (text, prefix, expected) => {
+      const editor = makeEditorWithDocument(text);
+
+      expect(
+        resolveCommentRange(editor, {
+          from: 100,
+          to: 106,
+          quotedText: 'target',
+          prefix,
+        })
+      ).toEqual(expected);
+    }
+  );
+
+  it('still restores other threads after an out-of-bounds anchor', () => {
+    const editor = makeEditorWithDocument('target');
+    const invalidThread = makeThread({
+      quoted_text: 'missing',
+      anchor: { ...makeThread().anchor, from: 100, to: 107 },
+    });
+    const validThread = makeThread({
+      id: 'thread-2',
+      anchor: { ...makeThread().anchor, from: 1, to: 7 },
+    });
+
+    expect(
+      restoreResourceCommentAnchors(editor, [invalidThread, validThread])
+    ).toEqual(new Set([invalidThread.id]));
+    expect(editor.commands.addResourceComment).toHaveBeenCalledTimes(1);
+    expect(editor.commands.addResourceComment).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: validThread.id, from: 1, to: 7 })
+    );
+  });
+
   it('resolves a truncated quote near the original selection', () => {
     const { editor } = makeEditor('[超级链接](https://omnibox.pro) next line');
 

@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 
+import { Editor, Node } from '@tiptap/core';
 import { act } from 'react';
 
 import type { Resource } from '@/interface';
@@ -23,8 +24,9 @@ jest.mock('react', () => {
   return { ...react, default: react };
 });
 jest.mock('./resourceComments.css', () => ({}));
-jest.mock('@import-ai/omnibox-editor', () => ({}));
-jest.mock('./commentAnchors', () => ({}));
+jest.mock('@import-ai/omnibox-editor', () => ({
+  findResourceCommentRange: () => null,
+}));
 jest.mock('./ResourceCommentsContext', () => ({
   useResourceCommentsPanel: jest.fn(),
 }));
@@ -140,6 +142,62 @@ describe('resource comments across view and edit modes', () => {
     expect(panel.querySelector('[data-thread-id="thread"]')).toBe(card);
     expect(scroll.scrollTop).toBe(180);
     expect(listResourceCommentThreads).toHaveBeenCalledTimes(requestCount);
+  });
+
+  it('shows an unlocated thread in the sidebar after the document is replaced', async () => {
+    const staleThread = {
+      ...thread,
+      type: 'inline' as const,
+      anchor: { ...thread.anchor!, from: 12, to: 18 },
+      quoted_text: 'TARGET',
+    };
+    jest.mocked(listResourceCommentThreads).mockResolvedValue({
+      items: [staleThread],
+      total: 1,
+      has_more: false,
+      offset: 0,
+      limit: 20,
+    });
+    await render(false, {
+      ...resource,
+      content: 'x',
+      comment_threads: [staleThread],
+    });
+    const editor = new Editor({
+      editable: false,
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'x' }] },
+        ],
+      },
+      extensions: [
+        Node.create({ name: 'doc', topNode: true, content: 'block+' }),
+        Node.create({
+          name: 'paragraph',
+          group: 'block',
+          content: 'inline*',
+          renderHTML: () => ['p', 0],
+        }),
+        Node.create({ name: 'text', group: 'inline' }),
+      ],
+    });
+    try {
+      await act(async () => readonlyComments().registerEditor(editor));
+
+      const card = panel.querySelector('[data-thread-id="thread"]');
+      expect(card?.textContent).toContain(
+        'resource_comments.original_text_removed'
+      );
+      expect(editor.getText()).toBe('x');
+      expect(staleThread.anchor.status).toBe('active');
+      expect(readonlyComments().getAnchorSync()).toEqual({
+        comment_anchors: [],
+        orphaned_comment_thread_ids: [staleThread.id],
+      });
+    } finally {
+      editor.destroy();
+    }
   });
 
   it('shares the unsaved content state with the persistent comments controller', async () => {
