@@ -60,13 +60,13 @@ export function useChatAreaDraftLifecycle({
     ApprovalMode | undefined
   >(initialApprovalMode);
   const [query, setQuery] = useState(initialDraft?.query ?? initialQuery ?? '');
-  const defaultQueryRef = useRef(initialQuery ?? '');
-  const approvalMode: ApprovalMode =
-    selectedApprovalMode ??
-    (defaultQueryRef.current && query === defaultQueryRef.current
-      ? 'auto_approve'
-      : 'manual');
+  const defaultQueryRef = useRef(initialDraft ? '' : (initialQuery ?? ''));
   const queryEditedRef = useRef(Boolean(initialDraft));
+  const isOnboardingQuery =
+    !queryEditedRef.current &&
+    Boolean(defaultQueryRef.current && query === defaultQueryRef.current);
+  const approvalMode: ApprovalMode =
+    selectedApprovalMode ?? (isOnboardingQuery ? 'auto_approve' : 'manual');
   const inputRef = useRef<ChatInputHandle>(null);
   const initialDraftPendingRef = useRef(Boolean(initialDraft));
   const initialDraftResourcesRestoredRef = useRef(false);
@@ -205,6 +205,7 @@ export function useChatAreaDraftLifecycle({
   }, [draftScope, setSelectedResources]);
 
   return {
+    isOnboardingQuery,
     approvalMode,
     clearComposerAfterSend,
     composerInitialState,

@@ -986,6 +986,36 @@ describe('ChatArea', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
+  it('uses a late onboarding query for the first untouched home submission', async () => {
+    const sendMessage = jest.fn().mockResolvedValue(undefined);
+    const renderComposer = (onboardingQuery?: string) => (
+      <ChatArea
+        composerSurface="home"
+        onboardingQuery={onboardingQuery}
+        loading={false}
+        messages={[]}
+        navigatePrefix="/namespace-a"
+        selectedResources={[]}
+        setSelectedResources={jest.fn()}
+        sendMessage={sendMessage}
+      />
+    );
+
+    await act(async () => root.render(renderComposer()));
+    await act(async () => root.render(renderComposer('Save the example')));
+    await act(async () =>
+      (container.querySelector('[data-testid="send"]') as HTMLElement).click()
+    );
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: 'Save the example',
+        isOnboardingQuery: true,
+        approvalMode: 'auto_approve',
+      })
+    );
+  });
+
   it('keeps text and images after upload failure, then clears once prepared', async () => {
     const sendMessage = jest
       .fn()

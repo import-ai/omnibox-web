@@ -146,6 +146,7 @@ export type ApprovalMode = 'manual' | 'auto_approve' | 'auto_reject';
 
 export interface SendMessageParams {
   query: string;
+  isOnboardingQuery?: boolean;
   tools: ToolType[];
   selectedResources: IResTypeContext[];
   mode: ChatMode;
