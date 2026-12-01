@@ -1,9 +1,10 @@
 import { http } from '@/lib/request';
 
 import { removeGlobalCredential } from './util';
-import { WECHAT_OA_COMPLETE_PATH } from './wechatOaPaths';
-
-export { WECHAT_OA_COMPLETE_PATH };
+export {
+  WECHAT_OA_COMPLETE_PATH,
+  wechatOaOnboardingRedirectTarget,
+} from './wechatOaPaths';
 export const WECHAT_JSSDK_URL =
   'https://res.wx.qq.com/open/js/jweixin-1.6.0.js';
 
@@ -90,21 +91,6 @@ export function isUnauthorized(error: unknown): boolean {
   return (
     (error as { response?: { status?: unknown } })?.response?.status === 401
   );
-}
-
-/** Only the onboarding completion page, same-origin: never an open redirect. */
-export function wechatOaOnboardingRedirectTarget(
-  redirect: string | null
-): string | null {
-  if (!redirect) return null;
-  try {
-    const url = new URL(redirect, window.location.origin);
-    if (url.origin !== window.location.origin) return null;
-    if (url.pathname !== WECHAT_OA_COMPLETE_PATH) return null;
-    return `${url.pathname}${url.search}`;
-  } catch {
-    return null;
-  }
 }
 
 export function getWechatJssdk(): WechatJssdk | undefined {

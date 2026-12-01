@@ -263,6 +263,29 @@ describe('Layout authentication storage changes', () => {
     );
   });
 
+  it.each(['/user/sign-up', '/user/verify-otp'])(
+    'does not bare-redirect a stale credential on %s with an onboarding redirect',
+    async pathname => {
+      // The option sync's 401 would replace this redirect with a bare login.
+      mockLocation = {
+        pathname,
+        search: `?redirect=${encodeURIComponent(
+          '/user/auth/wechat-oa/complete?token=token-1'
+        )}`,
+      };
+      mockParams = {};
+
+      await act(async () => root.render(<Layout />));
+
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).not.toContain(
+        '/user/option/list'
+      );
+      expect(mockNavigate).not.toHaveBeenCalledWith('/user/login', {
+        replace: true,
+      });
+    }
+  );
+
   it('restores the account color theme together with appearance', async () => {
     mockHttpGet.mockResolvedValue([
       { name: 'theme', value: 'dark' },

@@ -32,6 +32,31 @@ describe('shouldSyncUserOptions', () => {
       )
     ).toBe(false);
   });
+
+  it.each(['/user/sign-up', '/user/verify-otp', '/user/login'])(
+    'skips options on %s while an onboarding completion redirect is pending',
+    pathname => {
+      expect(
+        shouldSyncUserOptions(
+          'user-1',
+          undefined,
+          pathname,
+          '/user/auth/wechat-oa/complete?token=token-1'
+        )
+      ).toBe(false);
+    }
+  );
+
+  it('still syncs with an unrelated redirect', () => {
+    expect(
+      shouldSyncUserOptions(
+        'user-1',
+        undefined,
+        '/user/sign-up',
+        '/namespace-a'
+      )
+    ).toBe(true);
+  });
 });
 
 describe('getAuthChangeRedirectPath', () => {

@@ -386,9 +386,10 @@ export default function Layout() {
   useEffect(() => {
     const searchParams = new URLSearchParams(loc.search);
     const langParam = searchParams.get('lang');
+    const onboardingRedirect = searchParams.get('redirect');
     const syncUserOptions =
       !isOAuthAuthorization &&
-      shouldSyncUserOptions(uid, shareId, loc.pathname);
+      shouldSyncUserOptions(uid, shareId, loc.pathname, onboardingRedirect);
 
     if (langParam) {
       const lang = langParam.includes('en') ? 'en-US' : 'zh-CN';

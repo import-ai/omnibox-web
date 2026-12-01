@@ -17,7 +17,7 @@ import Phone from '../phone';
 import WeChat from '../wechat';
 import { useH5WechatAuthPoll } from '../wechat/h5WechatAuthSync';
 import Scan from '../wechat/Scan';
-import { wechatOaOnboardingRedirectTarget } from '../wechatOaComplete';
+import { wechatOaOnboardingRedirectTarget } from '../wechatOaPaths';
 import WrapperPage from '../WrapperPage';
 import { RegisterForm } from './RegisterForm';
 

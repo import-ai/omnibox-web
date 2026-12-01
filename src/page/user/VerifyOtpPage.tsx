@@ -19,7 +19,7 @@ import { isValidInviteCode } from '@/page/inviteReferral/registrationPolicy';
 
 import { OtpInput } from './components/OtpInput';
 import MetaPage from './MetaPage';
-import { wechatOaOnboardingRedirectTarget } from './wechatOaComplete';
+import { wechatOaOnboardingRedirectTarget } from './wechatOaPaths';
 import WrapperPage from './WrapperPage';
 
 export default function VerifyOtpPage() {

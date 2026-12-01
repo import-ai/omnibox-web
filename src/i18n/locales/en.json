@@ -2101,7 +2101,6 @@
       "bound_created": "Your personal space was created and the WeChat AI Assistant is bound to it.",
       "bound": "The WeChat AI Assistant is bound to your space: {{namespace}}",
       "select": "Go back to the official account to see the result or choose a space.",
-      "create": "Go back to the official account to see the result or create a space.",
       "blocked": "This account's spaces are bound to another WeChat. Unbind in OmniBox assistant management, or send 「/解绑」 from the bound WeChat, then return to the official account.",
       "paused": "Not bound yet",
       "paused_openid_bound_elsewhere": "This WeChat is bound to another account's WeChat AI Assistant. Unbind it in that account first."
