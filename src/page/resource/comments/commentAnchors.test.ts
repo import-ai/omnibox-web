@@ -223,6 +223,25 @@ describe('resource comment anchors', () => {
     }
   );
 
+  it.each([
+    ['01234567890 ', null],
+    ['TARGET ', { from: 8, to: 14 }],
+  ])(
+    'requires an unambiguous quote match when only the saved end is out of bounds (prefix %s)',
+    (prefix, expected) => {
+      const editor = makeEditorWithDocument('TARGET TARGET');
+
+      expect(
+        resolveCommentRange(editor, {
+          from: 13,
+          to: 19,
+          quotedText: 'TARGET',
+          prefix,
+        })
+      ).toEqual(expected);
+    }
+  );
+
   it('still restores other threads after an out-of-bounds anchor', () => {
     const editor = makeEditorWithDocument('target');
     const invalidThread = makeThread({

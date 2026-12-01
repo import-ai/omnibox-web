@@ -282,7 +282,11 @@ export function resolveCommentRange(
   if (exactRange) {
     return exactRange;
   }
-  return isValidAnchorStart(selection.from, editor.state.doc.content.size)
+  return isValidAnchorRange(
+    selection.from,
+    selection.to,
+    editor.state.doc.content.size
+  )
     ? findNearbyQuoteRange(editor, selection)
     : null;
 }
