@@ -16,6 +16,8 @@ import SettingWrapper from './SettingWrapper';
 
 interface OpenSettingsPayload {
   tab?: string;
+  namespaceId?: string;
+  usageSection?: 'basic' | 'premium' | 'credits';
   focusReturnTarget?: HTMLElement;
   autoAction?:
     | {
@@ -34,6 +36,9 @@ export default function Setting() {
   const [open, setOpen] = useState(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   useBehaviorSurface({ scope: 'surface', target: 'settings', active: open });
+  const [usageTarget, setUsageTarget] = useState<
+    Pick<OpenSettingsPayload, 'namespaceId' | 'usageSection'>
+  >({});
   const [initialTab, setInitialTab] = useState<string | undefined>();
   const [autoAction, setAutoAction] =
     useState<OpenSettingsPayload['autoAction']>();
@@ -46,6 +51,10 @@ export default function Setting() {
           ? focusTarget
           : null;
       setInitialTab(payload.tab);
+      setUsageTarget({
+        namespaceId: payload.namespaceId,
+        usageSection: payload.usageSection,
+      });
       setAutoAction(payload.autoAction);
       setOpen(true);
     });
@@ -54,6 +63,7 @@ export default function Setting() {
   const closeSettings = () => {
     setOpen(false);
     setInitialTab(undefined);
+    setUsageTarget({});
     setAutoAction(undefined);
     app.fire('close_settings');
   };
@@ -93,6 +103,7 @@ export default function Setting() {
         <SettingWrapper
           open={open}
           initialTab={initialTab}
+          {...usageTarget}
           autoAction={autoAction}
           onClose={closeSettings}
         />

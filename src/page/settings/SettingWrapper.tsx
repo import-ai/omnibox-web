@@ -31,6 +31,8 @@ import { RemainQuota } from './tabs/quota';
 interface SettingWrapperProps {
   open: boolean;
   initialTab?: string;
+  namespaceId?: string;
+  usageSection?: 'basic' | 'premium' | 'credits';
   autoAction?:
     | {
         type: 'bind';
@@ -45,6 +47,8 @@ interface SettingWrapperProps {
 export default function SettingWrapper({
   open,
   initialTab,
+  namespaceId: targetNamespaceId,
+  usageSection,
   autoAction,
   onClose,
 }: SettingWrapperProps) {
@@ -52,6 +56,7 @@ export default function SettingWrapper({
   const { t } = useTranslation();
   const { config } = useConfig();
   const namespaceId = params.namespace_id || '';
+  const usageNamespaceId = targetNamespaceId ?? namespaceId;
   const [userIsOwnerOrAdmin, setUserIsOwnerOrAdmin] = useState(false);
   const [userIsOwner, setUserIsOwner] = useState(false);
   const [activeKey, onActiveKey] = useState(initialTab || 'profile');
@@ -106,8 +111,11 @@ export default function SettingWrapper({
                   </p>
                 </div>
                 <Separator className="my-6" />
-                <RemainQuota namespaceId={namespaceId} />
-                {userIsOwnerOrAdmin && (
+                <RemainQuota
+                  namespaceId={usageNamespaceId}
+                  focusSection={usageSection}
+                />
+                {userIsOwnerOrAdmin && usageNamespaceId === namespaceId && (
                   <>
                     <AutoRenewalSection
                       namespaceId={namespaceId}

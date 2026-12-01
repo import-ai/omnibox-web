@@ -19,12 +19,12 @@ export function Expiration({ basic, premium }: IProps) {
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       {premium && (
-        <span>
+        <span id="usage-gift-premium">
           {t('quota.premium_period')}
           {formatExpiration(premium.expired, premium.expire_date, t)}
         </span>
       )}
-      <span>
+      <span id="usage-gift-basic">
         {t('quota.basic_period')}
         {formatExpiration(basic.expired, basic.expire_date, t)}
       </span>

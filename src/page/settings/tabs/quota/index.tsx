@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { BillingRulesDialog } from '@/components/omnibox/BillingRulesDialog';
@@ -17,11 +18,23 @@ import {
 
 interface RemainQuotaProps {
   namespaceId: string;
+  focusSection?: 'basic' | 'premium' | 'credits';
 }
 
-export function RemainQuota({ namespaceId }: RemainQuotaProps) {
+export function RemainQuota({ namespaceId, focusSection }: RemainQuotaProps) {
   const { t } = useTranslation();
   const { data, loading } = useQuota(namespaceId);
+
+  useEffect(() => {
+    if (!loading && data && focusSection) {
+      const frame = requestAnimationFrame(() => {
+        document
+          .getElementById('usage-gift-' + focusSection)
+          ?.scrollIntoView({ block: 'start' });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [data, loading, focusSection]);
 
   if (loading) {
     return (
@@ -290,7 +303,9 @@ export function RemainQuota({ namespaceId }: RemainQuotaProps) {
         <ExpandButton namespaceId={namespaceId} />
       </div>
       <Expiration basic={data.basic} premium={data.premium} />
-      <CreditActivity key={namespaceId} namespaceId={namespaceId} />
+      <div id="usage-gift-credits">
+        <CreditActivity key={namespaceId} namespaceId={namespaceId} />
+      </div>
     </div>
   );
 }

@@ -31,6 +31,8 @@ interface Activity {
   thinking_level?: string | null;
   occurred_at: string;
   amount: number;
+  expires_at?: string | null;
+  source?: 'admin_gift' | 'subscription';
 }
 
 export function CreditActivity({ namespaceId }: { namespaceId: string }) {
@@ -166,7 +168,13 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                 <TableRow key={item.id} className="h-[68px]">
                   <TableCell>
                     <p className="text-sm leading-[21px]">
-                      {t(`quota.activity_types.${item.event_type}`)}
+                      {t(
+                        item.source === 'admin_gift'
+                          ? 'quota.activity_types.admin_gift'
+                          : item.source === 'subscription'
+                            ? 'quota.activity_types.gift_subscription'
+                            : `quota.activity_types.${item.event_type}`
+                      )}
                       {item.event_type === 'agent' && item.thinking_level && (
                         <>
                           {' '}
@@ -187,6 +195,18 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                         'yyyy-MM-dd HH:mm:ss'
                       )}
                     </time>
+                    {item.expires_at !== undefined && (
+                      <p className="text-xs text-muted-foreground">
+                        {item.expires_at
+                          ? t('quota.activity_valid_until', {
+                              date: format(
+                                new Date(item.expires_at),
+                                'yyyy-MM-dd HH:mm'
+                              ),
+                            })
+                          : t('quota.activity_permanent')}
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell
                     className={`text-right text-sm font-medium tabular-nums ${item.amount > 0 ? 'text-blue-500' : ''}`}

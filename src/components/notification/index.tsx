@@ -1,7 +1,10 @@
 import { type UIEvent, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 
+import useApp from '@/hooks/useApp';
+import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import { useNotifications } from './hooks/useNotifications';
@@ -20,6 +23,7 @@ import { isCampaignRewardNotification, mergeNotificationDetail } from './utils';
 function Notification({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const app = useApp();
   const params = useParams();
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [detail, setDetail] = useState<NotificationDetail | null>(null);
@@ -120,6 +124,41 @@ function Notification({ onClose }: { onClose?: () => void }) {
     ]
   );
 
+  const openGiftTarget = async () => {
+    const target = detail?.target;
+    if (
+      target?.type !== 'entitlement_gift' ||
+      !target.namespace_id ||
+      !target.section
+    )
+      return;
+    const { namespace_id: targetSpace, section } = target;
+    try {
+      await http.get('/namespaces/' + encodeURIComponent(targetSpace) + '/me', {
+        mute: true,
+      });
+    } catch {
+      toast.error(t('notification_modal.gift_space_unavailable'));
+      return;
+    }
+    setDetailOpen(false);
+    if (section === 'home') {
+      onClose?.();
+      navigate('/' + encodeURIComponent(targetSpace) + '/chat');
+    } else if (
+      section === 'basic' ||
+      section === 'premium' ||
+      section === 'credits'
+    ) {
+      onClose?.();
+      app.fire('open_settings', {
+        tab: 'usage',
+        namespaceId: targetSpace,
+        usageSection: section,
+      });
+    }
+  };
+
   return (
     <div className="mt-2 flex h-full min-h-0 w-full flex-col bg-popover">
       <div className="flex h-full min-h-0 flex-col">
@@ -167,9 +206,11 @@ function Notification({ onClose }: { onClose?: () => void }) {
       </div>
 
       {detail?.notification_type === 'system' ||
+      detail?.notification_type === 'entitlement_gift' ||
       (detail && isCampaignRewardNotification(detail)) ? (
         <SystemNotificationDetailDialog
           detail={detail}
+          onGiftTarget={() => void openGiftTarget()}
           open={detailOpen}
           onOpenChange={setDetailOpen}
         />
