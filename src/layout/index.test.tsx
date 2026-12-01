@@ -249,6 +249,20 @@ describe('Layout authentication storage changes', () => {
     expect(mockHttpGet).not.toHaveBeenCalled();
   });
 
+  it('skips account option sync on the onboarding completion page', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?token=token-1',
+    };
+    mockParams = {};
+
+    await act(async () => root.render(<Layout />));
+
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).not.toContain(
+      '/user/option/list'
+    );
+  });
+
   it('restores the account color theme together with appearance', async () => {
     mockHttpGet.mockResolvedValue([
       { name: 'theme', value: 'dark' },

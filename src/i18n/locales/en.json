@@ -2081,5 +2081,34 @@
         "description": "Each image counts as one page. PDFs are billed by the pages submitted for parsing."
       }
     ]
+  },
+  "wechat_oa_onboarding": {
+    "errors": {
+      "expired": "This link has expired. Send a message in the OmniBox official account to get a new entry.",
+      "not_wechat": "Open the link the OmniBox official account sent you in WeChat",
+      "oauth_failed": "WeChat authorization failed. Tap the link in the OmniBox official account again",
+      "identity_mismatch": "The WeChat identity does not match this link. Tap the link in the OmniBox official account again"
+    },
+    "title_wechat": "WeChat sign-in",
+    "title_assistant": "WeChat AI Assistant",
+    "wechat": {
+      "linked": "Your WeChat sign-in is now linked.",
+      "conflict_wechat": "This WeChat is already linked to another OmniBox account, so it was not linked to this one.",
+      "conflict_account": "This account is already linked to another WeChat, so this WeChat was not linked.",
+      "unverified": "We cannot verify your WeChat identity right now. Tap the link in the OmniBox official account again, or retry."
+    },
+    "assistant": {
+      "bound_created": "Your personal space was created and the WeChat AI Assistant is bound to it.",
+      "bound": "The WeChat AI Assistant is bound to your space: {{namespace}}",
+      "select": "Go back to the official account to see the result or choose a space.",
+      "create": "Go back to the official account to see the result or create a space.",
+      "blocked": "This account's spaces are bound to another WeChat. Unbind in OmniBox assistant management, or send 「/解绑」 from the bound WeChat, then return to the official account.",
+      "paused": "Not bound yet",
+      "paused_openid_bound_elsewhere": "This WeChat is bound to another account's WeChat AI Assistant. Unbind it in that account first."
+    },
+    "retry": "Retry",
+    "loading": "Checking the binding result…",
+    "return_button": "Back to the OmniBox official account",
+    "return_hint": "If it does not return automatically, close this page and go back to the OmniBox official account conversation."
   }
 }

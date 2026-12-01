@@ -17,6 +17,7 @@ import Phone from '../phone';
 import WeChat from '../wechat';
 import { useH5WechatAuthPoll } from '../wechat/h5WechatAuthSync';
 import Scan from '../wechat/Scan';
+import { wechatOaOnboardingRedirectTarget } from '../wechatOaComplete';
 import WrapperPage from '../WrapperPage';
 import { RegisterForm } from './RegisterForm';
 
@@ -45,7 +46,12 @@ export default function RegisterPage() {
     if (isValidInviteCode(params.get('invite_code') ?? '')) return;
     const uid = localStorage.getItem('uid');
     if (uid) {
-      navigate('/', { replace: true });
+      // The onboarding completion page needs the stored credential to reuse
+      // or clear it; a bare `/` would drop the onboarding context.
+      const onboardingTarget = wechatOaOnboardingRedirectTarget(
+        params.get('redirect')
+      );
+      navigate(onboardingTarget ?? '/', { replace: true });
     }
   }, [navigate, params]);
 

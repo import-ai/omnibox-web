@@ -1,0 +1,186 @@
+/** @jest-environment jsdom */
+
+import { http } from '@/lib/request';
+import { removeGlobalCredential } from '@/page/user/util';
+
+import {
+  clearCredentialAndRequireLogin,
+  closeWechatWindow,
+  completePageError,
+  completeWechatOaOnboarding,
+  hasStoredCredential,
+  isUnauthorized,
+  prepareWechatCloseWindow,
+  redirectToLogin,
+  wechatOaOnboardingRedirectTarget,
+} from './wechatOaComplete';
+
+jest.mock('@/lib/request', () => ({
+  http: { get: jest.fn(), post: jest.fn() },
+}));
+jest.mock('@/page/user/util', () => ({
+  removeGlobalCredential: jest.fn(),
+}));
+
+const get = jest.mocked(http.get);
+const post = jest.mocked(http.post);
+const originalLocation = window.location;
+
+function setLocation(pathname: string, search = '') {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: {
+      pathname,
+      search,
+      href: `https://omnibox.pro${pathname}${search}`,
+      origin: 'https://omnibox.pro',
+      replace: jest.fn(),
+    },
+  });
+}
+
+describe('wechatOaComplete helpers', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    delete (window as unknown as { wx?: unknown }).wx;
+    setLocation('/user/auth/wechat-oa/complete', '?token=token-1');
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: originalLocation,
+    });
+    delete (window as unknown as { wx?: unknown }).wx;
+  });
+
+  it('maps only the known error codes', () => {
+    expect(completePageError('expired')).toBe('expired');
+    expect(completePageError('not_wechat')).toBe('not_wechat');
+    expect(completePageError('oauth_failed')).toBe('oauth_failed');
+    expect(completePageError('identity_mismatch')).toBe('identity_mismatch');
+    expect(completePageError('other')).toBeNull();
+    expect(completePageError(null)).toBeNull();
+  });
+
+  it('treats only a stored token as a usable credential', () => {
+    expect(hasStoredCredential()).toBe(false);
+    localStorage.setItem('uid', 'user-1');
+    expect(hasStoredCredential()).toBe(false);
+    localStorage.setItem('token', 'token-1');
+    expect(hasStoredCredential()).toBe(true);
+  });
+
+  it('redirects to login with the current page URL preserved', () => {
+    setLocation('/user/auth/wechat-oa/complete', '?token=token-1');
+    redirectToLogin();
+    expect(window.location.replace).toHaveBeenCalledWith(
+      `/user/login?redirect=${encodeURIComponent(
+        '/user/auth/wechat-oa/complete?token=token-1'
+      )}`
+    );
+  });
+
+  it('clears the stale credential before redirecting to login', () => {
+    clearCredentialAndRequireLogin();
+    expect(removeGlobalCredential).toHaveBeenCalledTimes(1);
+    expect(window.location.replace).toHaveBeenCalled();
+  });
+
+  it('posts the completion with the page owning auth failures', async () => {
+    const result = {
+      wechat: { status: 'linked' },
+      assistant: { status: 'bound' },
+    };
+    post.mockResolvedValue(result);
+
+    await expect(completeWechatOaOnboarding('token-1')).resolves.toEqual(
+      result
+    );
+
+    expect(post).toHaveBeenCalledWith(
+      '/wechat-oa/onboarding/complete',
+      { token: 'token-1' },
+      { skipAuthRedirect: true, mute: true }
+    );
+  });
+
+  it('recognizes a 401', () => {
+    expect(isUnauthorized({ response: { status: 401 } })).toBe(true);
+    expect(isUnauthorized({ response: { status: 403 } })).toBe(false);
+    expect(isUnauthorized(new Error('network'))).toBe(false);
+  });
+
+  it.each([
+    [
+      '/user/auth/wechat-oa/complete?token=t',
+      '/user/auth/wechat-oa/complete?token=t',
+    ],
+    [
+      'https://omnibox.pro/user/auth/wechat-oa/complete?token=t',
+      '/user/auth/wechat-oa/complete?token=t',
+    ],
+  ])('honors the onboarding completion redirect %s', (redirect, expected) => {
+    expect(wechatOaOnboardingRedirectTarget(redirect)).toBe(expected);
+  });
+
+  it.each([
+    null,
+    '',
+    '/',
+    '/user/login',
+    '//evil.test/user/auth/wechat-oa/complete',
+    'https://evil.test/user/auth/wechat-oa/complete',
+    '/user/auth/wechat-oa/complete/extra',
+  ])('rejects a non-onboarding redirect %s', redirect => {
+    expect(wechatOaOnboardingRedirectTarget(redirect)).toBeNull();
+  });
+
+  it('configures the JS-SDK with the signature', async () => {
+    const wx = { config: jest.fn(), closeWindow: jest.fn() };
+    (window as unknown as { wx: typeof wx }).wx = wx;
+    get.mockResolvedValue({
+      app_id: 'wx-app',
+      nonce_str: 'nonce-1',
+      signature: 'hash',
+      timestamp: 123,
+    });
+
+    await expect(prepareWechatCloseWindow()).resolves.toBe(true);
+
+    expect(get).toHaveBeenCalledWith('/wechat/js-sdk/signature', {
+      params: {
+        url: 'https://omnibox.pro/user/auth/wechat-oa/complete?token=token-1',
+      },
+      mute: true,
+    });
+    expect(wx.config).toHaveBeenCalledWith({
+      debug: false,
+      appId: 'wx-app',
+      timestamp: 123,
+      nonceStr: 'nonce-1',
+      signature: 'hash',
+      jsApiList: ['closeWindow'],
+    });
+  });
+
+  it('falls back to the manual hint when the signature fails', async () => {
+    const wx = { config: jest.fn(), closeWindow: jest.fn() };
+    (window as unknown as { wx: typeof wx }).wx = wx;
+    get.mockRejectedValue(new Error('signature unavailable'));
+
+    await expect(prepareWechatCloseWindow()).resolves.toBe(false);
+    expect(wx.config).not.toHaveBeenCalled();
+  });
+
+  it('closes the WebView when the JS-SDK is ready', () => {
+    const wx = { config: jest.fn(), closeWindow: jest.fn() };
+    (window as unknown as { wx: typeof wx }).wx = wx;
+
+    expect(closeWechatWindow()).toBe(true);
+    expect(wx.closeWindow).toHaveBeenCalledTimes(1);
+    delete (window as unknown as { wx?: unknown }).wx;
+    expect(closeWechatWindow()).toBe(false);
+  });
+});

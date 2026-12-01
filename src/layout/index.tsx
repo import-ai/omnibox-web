@@ -387,7 +387,8 @@ export default function Layout() {
     const searchParams = new URLSearchParams(loc.search);
     const langParam = searchParams.get('lang');
     const syncUserOptions =
-      !isOAuthAuthorization && shouldSyncUserOptions(uid, shareId);
+      !isOAuthAuthorization &&
+      shouldSyncUserOptions(uid, shareId, loc.pathname);
 
     if (langParam) {
       const lang = langParam.includes('en') ? 'en-US' : 'zh-CN';
@@ -448,7 +449,7 @@ export default function Layout() {
       });
 
     return () => source.cancel();
-  }, [loc.search, isOAuthAuthorization, uid, shareId, i18n]);
+  }, [loc.search, loc.pathname, isOAuthAuthorization, uid, shareId, i18n]);
 
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>
