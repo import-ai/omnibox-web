@@ -1,4 +1,10 @@
-import { type UIEvent, useCallback, useState } from 'react';
+import {
+  type UIEvent,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -28,7 +34,15 @@ function Notification({ onClose }: { onClose?: () => void }) {
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [detail, setDetail] = useState<NotificationDetail | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const detailRequest = useRef(0);
   const namespaceId = params.namespace_id || '';
+
+  useLayoutEffect(() => {
+    return () => {
+      detailRequest.current += 1;
+    };
+  }, [namespaceId]);
+
   const {
     items,
     loading,
@@ -64,9 +78,15 @@ function Notification({ onClose }: { onClose?: () => void }) {
     [loadMore]
   );
 
+  function handleDetailOpenChange(open: boolean) {
+    if (!open) detailRequest.current += 1;
+    setDetailOpen(open);
+  }
+
   // Handle notification click behavior based on the configured action type.
   const handleOpenDetail = useCallback(
     async (item: NotificationItem) => {
+      const requestId = ++detailRequest.current;
       trackButtonClick('notification_item_open');
       const shouldMarkRead = item.status === 'unread';
       const { url } = item?.target || {};
@@ -79,6 +99,8 @@ function Notification({ onClose }: { onClose?: () => void }) {
       if (shouldMarkRead) {
         await markNotificationRead(item);
       }
+
+      if (requestId !== detailRequest.current) return;
 
       switch (source) {
         case 'resource': {
@@ -101,6 +123,7 @@ function Notification({ onClose }: { onClose?: () => void }) {
       }
 
       const notificationDetail = await fetchNotificationDetail(item.id);
+      if (requestId !== detailRequest.current) return;
 
       setDetail({
         ...mergeNotificationDetail(notificationDetail, item),
@@ -133,15 +156,19 @@ function Notification({ onClose }: { onClose?: () => void }) {
     )
       return;
     const { namespace_id: targetSpace, section } = target;
+    const requestId = detailRequest.current;
     try {
       await http.get('/namespaces/' + encodeURIComponent(targetSpace) + '/me', {
         mute: true,
       });
     } catch {
-      toast.error(t('notification_modal.gift_space_unavailable'));
+      if (requestId === detailRequest.current) {
+        toast.error(t('notification_modal.gift_space_unavailable'));
+      }
       return;
     }
-    setDetailOpen(false);
+    if (requestId !== detailRequest.current) return;
+    handleDetailOpenChange(false);
     if (section === 'home') {
       onClose?.();
       navigate('/' + encodeURIComponent(targetSpace) + '/chat');
@@ -212,13 +239,13 @@ function Notification({ onClose }: { onClose?: () => void }) {
           detail={detail}
           onGiftTarget={() => void openGiftTarget()}
           open={detailOpen}
-          onOpenChange={setDetailOpen}
+          onOpenChange={handleDetailOpenChange}
         />
       ) : (
         <NotificationDetailDialog
           detail={detail}
           open={detailOpen}
-          onOpenChange={setDetailOpen}
+          onOpenChange={handleDetailOpenChange}
         />
       )}
     </div>
