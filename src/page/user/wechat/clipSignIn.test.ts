@@ -174,3 +174,41 @@ it('does not consume the code or alter credentials when session verification fai
   expect(localStorage.getItem('uid')).toBe('user-a');
   expect(localStorage.getItem('token')).toBe('token-a');
 });
+
+it.each([200, 401])(
+  'falls back once without redeeming again when the old B bearer expires (fresh exchange %s)',
+  async status => {
+    localStorage.setItem('uid', 'user-b');
+    localStorage.setItem('token', 'expiring-b');
+    jest
+      .mocked(readSessionUser)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('user-b');
+    fetchMock
+      .mockResolvedValueOnce(reply({ session }))
+      .mockResolvedValueOnce(reply({}, 401))
+      .mockResolvedValueOnce(reply({ uid: 'user-b' }, status));
+
+    const signIn = completeClipSignIn('jump', 'proof');
+    if (status === 200) {
+      await expect(signIn).resolves.toBe(`${path}?from=wechat-mp`);
+    } else {
+      await expect(signIn).rejects.toThrow('Could not establish clip session');
+    }
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/wechat-oa/clip-login/redeem',
+      '/api/v1/auth/session',
+      '/api/v1/auth/session',
+    ]);
+    expect(
+      fetchMock.mock.calls
+        .slice(1)
+        .map(([, config]) => config.headers.Authorization)
+    ).toEqual(['Bearer expiring-b', 'Bearer token-b']);
+    expect(localStorage.getItem('token')).toBe(
+      status === 200 ? 'token-b' : 'expiring-b'
+    );
+    expect(takeClipAccountSwitch(path, 'user-b')).toBeNull();
+  }
+);

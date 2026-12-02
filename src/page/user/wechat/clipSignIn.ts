@@ -27,7 +27,8 @@ async function establishClipSession(accessToken: string) {
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: controller.signal,
       }).catch(() => null);
-      if (response?.ok) return;
+      if (response?.ok) return true;
+      if (response?.status === 401) return false;
       if (response && response.status < 500 && response.status !== 408) break;
     } finally {
       window.clearTimeout(timeout);
@@ -78,11 +79,21 @@ export async function completeClipSignIn(code: string, wxCode: string) {
       setGlobalCredential(session.id, verifiedToken);
     }
   } else {
-    const token =
+    let token =
       !cookieUser && bearerUser === session.id && localToken
         ? localToken
         : session.access_token;
-    await establishClipSession(token);
+    if (!(await establishClipSession(token))) {
+      // Redemption already succeeded. Only a rejected old bearer can fall
+      // back to the freshly issued credential for the same account.
+      if (token === session.access_token) {
+        throw new Error('Could not establish clip session');
+      }
+      token = session.access_token;
+      if (!(await establishClipSession(token))) {
+        throw new Error('Could not establish clip session');
+      }
+    }
     setGlobalCredential(session.id, token);
   }
 
