@@ -19,10 +19,7 @@ import { isValidInviteCode } from '@/page/inviteReferral/registrationPolicy';
 
 import { OtpInput } from './components/OtpInput';
 import MetaPage from './MetaPage';
-import {
-  wechatOaOnboardingRedirectTarget,
-  withSignupNamespace,
-} from './wechatOaPaths';
+import { wechatOaOnboardingRedirectTarget } from './wechatOaPaths';
 import WrapperPage from './WrapperPage';
 
 export default function VerifyOtpPage() {
@@ -89,13 +86,9 @@ export default function VerifyOtpPage() {
     id: string;
     access_token: string;
     is_new_user?: boolean;
-    namespace_id?: string;
   }) => {
     restoreInviteFromUrl(params.toString());
-    await completeAuthRedirect(
-      response,
-      withSignupNamespace(redirect, response.namespace_id)
-    );
+    await completeAuthRedirect(response, redirect);
   };
 
   const verifyMagicLink = async (token: string) => {

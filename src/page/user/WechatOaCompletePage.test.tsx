@@ -127,10 +127,7 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
-    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
-      'token-1',
-      undefined
-    );
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
     expect(mocked.prepareWechatCloseWindow).toHaveBeenCalled();
     const text = container.textContent ?? '';
     expect(text).toContain('wechat_oa_onboarding.title_wechat');
@@ -268,15 +265,18 @@ describe('WechatOaCompletePage', () => {
     }
   );
 
-  it('sends the sign-up personal namespace from the URL', async () => {
-    mockSearch = '?token=token-1&signup_namespace=ns-new';
-    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+  it('posts only the token for a social-style completion URL', async () => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue({
+      ...linkedBound,
+      created_personal_space: true,
+    });
 
     await render();
 
-    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
-      'token-1',
-      'ns-new'
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.assistant.bound_created'
     );
   });
 

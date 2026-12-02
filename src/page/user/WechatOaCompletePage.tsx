@@ -51,7 +51,6 @@ export default function WechatOaCompletePage() {
   const [params] = useSearchParams();
   const urlError = completePageError(params.get('error'));
   const token = params.get('token');
-  const signupNamespace = params.get('signup_namespace') ?? undefined;
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
   const [failure, setFailure] = useState<PageFailure | null>(urlError);
   const [retrying, setRetrying] = useState(false);
@@ -59,13 +58,13 @@ export default function WechatOaCompletePage() {
 
   const complete = useCallback(
     () =>
-      completeWechatOaOnboarding(token ?? '', signupNamespace)
+      completeWechatOaOnboarding(token ?? '')
         .then(setResult)
         .catch((error: unknown) => {
           if (isUnauthorized(error)) clearCredentialAndRequireLogin();
           else setFailure(completionFailure(error));
         }),
-    [token, signupNamespace]
+    [token]
   );
 
   useEffect(() => {

@@ -82,12 +82,11 @@ export function clearCredentialAndRequireLogin(): void {
 }
 
 export async function completeWechatOaOnboarding(
-  token: string,
-  namespaceId?: string
+  token: string
 ): Promise<WechatOaCompleteResult> {
   return http.post(
     '/wechat-oa/onboarding/complete',
-    namespaceId ? { token, namespace_id: namespaceId } : { token },
+    { token },
     { skipAuthRedirect: true, mute: true }
   );
 }

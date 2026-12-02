@@ -23,19 +23,3 @@ export function wechatOaOnboardingRedirectTarget(
     return null;
   }
 }
-
-/**
- * Carries the personal namespace a sign-up created onto the onboarding
- * completion redirect, so the completion binds exactly that space.
- */
-export function withSignupNamespace(
-  redirect: string | null,
-  namespaceId: string | null | undefined
-): string | null {
-  if (!redirect || !namespaceId) return redirect;
-  const target = wechatOaOnboardingRedirectTarget(redirect);
-  if (!target) return redirect;
-  const url = new URL(target, 'http://localhost');
-  url.searchParams.set('signup_namespace', namespaceId);
-  return `${url.pathname}${url.search}`;
-}
