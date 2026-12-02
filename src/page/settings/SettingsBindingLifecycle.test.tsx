@@ -11,7 +11,7 @@ import Setting from './index';
 jest.mock('@/hooks/useApp', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@/hooks/useConfig', () => ({
   __esModule: true,
-  default: () => ({ config: {} }),
+  default: () => ({ config: { commercial: true } }),
 }));
 jest.mock('@/hooks/useUser', () => ({
   __esModule: true,
@@ -107,7 +107,11 @@ jest.mock('@/page/settings/tabs/quota', () => ({ RemainQuota: () => null }));
 describe('settings binding page lifecycle', () => {
   let root: Root;
   let container: HTMLDivElement;
-  let openSettings: (payload: { tab: string }) => void;
+  let openSettings: (payload: {
+    tab: string;
+    namespaceId?: string;
+    usageSection?: 'premium' | 'credits';
+  }) => void;
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -172,5 +176,21 @@ describe('settings binding page lifecycle', () => {
     )!;
     await act(async () => contact.click());
     expect(container.textContent).toContain('Contact content');
+  });
+
+  it('opens a premium gift at the top after viewing credits', async () => {
+    const usageTarget = { tab: 'usage', namespaceId: 'gift-space' };
+    await act(async () =>
+      openSettings({ ...usageTarget, usageSection: 'credits' })
+    );
+    const content = container.querySelector<HTMLElement>('.overflow-auto')!;
+    expect(content.textContent).toContain('namespace.usage');
+    content.scrollTop = 350;
+
+    await act(async () =>
+      openSettings({ ...usageTarget, usageSection: 'premium' })
+    );
+
+    expect(content.scrollTop).toBe(0);
   });
 });

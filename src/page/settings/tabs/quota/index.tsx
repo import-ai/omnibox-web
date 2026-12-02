@@ -18,7 +18,7 @@ import {
 
 interface RemainQuotaProps {
   namespaceId: string;
-  focusSection?: 'basic' | 'premium' | 'credits';
+  focusSection?: 'basic' | 'credits';
 }
 
 export function RemainQuota({ namespaceId, focusSection }: RemainQuotaProps) {
