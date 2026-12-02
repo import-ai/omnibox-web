@@ -121,9 +121,9 @@ describe('wechatOaComplete helpers', () => {
   });
 
   it.each([
-    [400, 'WECHAT_OA_ONBOARDING_INVALID', 'expired'],
-    [403, 'WECHAT_OA_ONBOARDING_UNVERIFIED', 'unverified'],
-    [409, 'WECHAT_OA_ONBOARDING_ACCOUNT_CHANGED', 'account_changed'],
+    [400, 'wechat_oa_onboarding_invalid', 'expired'],
+    [403, 'wechat_oa_onboarding_unverified', 'unverified'],
+    [409, 'wechat_oa_onboarding_account_changed', 'account_changed'],
     [500, 'SOMETHING_ELSE', 'unavailable'],
     [undefined, undefined, 'unavailable'],
   ])('maps status %s / code %s to %s', (status, code, expected) => {

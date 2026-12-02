@@ -99,15 +99,18 @@ export function completionFailure(error: unknown): WechatOaCompletionFailure {
     }
   )?.response;
   const status = response?.status;
+  // AppException lowercases the code on the wire.
   const code =
-    typeof response?.data?.code === 'string' ? response.data.code : '';
-  if (code === 'WECHAT_OA_ONBOARDING_INVALID' || status === 400) {
+    typeof response?.data?.code === 'string'
+      ? response.data.code.toLowerCase()
+      : '';
+  if (code === 'wechat_oa_onboarding_invalid' || status === 400) {
     return 'expired';
   }
-  if (code === 'WECHAT_OA_ONBOARDING_UNVERIFIED' || status === 403) {
+  if (code === 'wechat_oa_onboarding_unverified' || status === 403) {
     return 'unverified';
   }
-  if (code === 'WECHAT_OA_ONBOARDING_ACCOUNT_CHANGED' || status === 409) {
+  if (code === 'wechat_oa_onboarding_account_changed' || status === 409) {
     return 'account_changed';
   }
   return 'unavailable';
