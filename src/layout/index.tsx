@@ -44,6 +44,7 @@ import ClipAccountSwitchToast from '@/page/user/wechat/ClipAccountSwitchToast';
 import {
   getAuthChangeRedirectPath,
   isAuthStorageKey,
+  isMiniProgramAuthPath,
   shouldSyncUserOptions,
 } from './authStorage';
 import { LAST_NAMESPACE_ID_KEY, resolveRootDestination } from './rootRedirect';
@@ -59,7 +60,7 @@ function clearUserWorkspaceState() {
 export default function Layout() {
   const loc = useLocation();
   const isOAuthAuthorization = loc.pathname === '/oauth/authorize';
-  const isMiniProgramAuth = loc.pathname === '/user/auth/miniprogram';
+  const isMiniProgramAuth = isMiniProgramAuthPath(loc.pathname);
   useBehaviorSurface({ scope: 'global', target: 'app', exposure: false });
   const params = useParams();
   const navigate = useNavigate();
@@ -243,7 +244,7 @@ export default function Layout() {
             resolveColorTheme(themeInStorage?.colorTheme),
             resolveFont(themeInStorage?.font)
           );
-          if (!isOAuthAuthorization) {
+          if (!isOAuthAuthorization && !isMiniProgramAuth) {
             void persistDocsAppearance(uid).catch(() => undefined);
           }
         } catch {
@@ -255,7 +256,7 @@ export default function Layout() {
     };
     window.addEventListener('storage', handleStorageChange);
     const retryDocsAppearance = () => {
-      if (!isOAuthAuthorization) {
+      if (!isOAuthAuthorization && !isMiniProgramAuth) {
         void persistDocsAppearance(uid).catch(() => undefined);
       }
     };
@@ -272,6 +273,7 @@ export default function Layout() {
   }, [
     i18n,
     isInviteAuth,
+    isMiniProgramAuth,
     isOAuthAuthorization,
     navigate,
     onToggleTheme,
@@ -288,15 +290,17 @@ export default function Layout() {
   }, [loc]);
 
   useEffect(() => {
-    if (!uid || isOAuthAuthorization) {
+    if (!uid || isOAuthAuthorization || isMiniProgramAuth) {
       return;
     }
     track('related_relationships', {
       once: true,
       userId: uid,
     });
+    let active = true;
     void retryPendingInviteRegistration(uid).then(result => {
-      if (!result) return;
+      if (!active || !result || isMiniProgramAuthPath(location.pathname))
+        return;
       markInviteReferralLanding(result.requires_phone_binding);
       if (location.pathname !== '/oauth/authorize') location.href = '/';
     });
@@ -307,7 +311,10 @@ export default function Layout() {
       localStorage.removeItem('extension_login');
       document.body.classList.add('please_close_me');
     }
-  }, [uid, isOAuthAuthorization]);
+    return () => {
+      active = false;
+    };
+  }, [uid, isOAuthAuthorization, isMiniProgramAuth]);
 
   useEffect(() => {
     // Be compatible with extension login - only on login page
@@ -392,13 +399,15 @@ export default function Layout() {
     const searchParams = new URLSearchParams(loc.search);
     const langParam = searchParams.get('lang');
     const syncUserOptions =
-      !isOAuthAuthorization && shouldSyncUserOptions(uid, shareId);
+      !isOAuthAuthorization &&
+      !isMiniProgramAuth &&
+      shouldSyncUserOptions(uid, shareId);
 
     if (langParam) {
       const lang = langParam.includes('en') ? 'en-US' : 'zh-CN';
       if (lang !== i18n.language) {
         i18n.changeLanguage(lang).then(() => {
-          if (syncUserOptions) {
+          if (syncUserOptions && !isMiniProgramAuthPath(location.pathname)) {
             http.post('/user/option', {
               name: 'language',
               value: lang,
@@ -418,7 +427,10 @@ export default function Layout() {
     http
       .get('/user/option/list', { cancelToken: source.token })
       .then((response: Array<{ name: string; value: any }>) => {
-        if (!Array.isArray(response)) {
+        if (
+          isMiniProgramAuthPath(location.pathname) ||
+          !Array.isArray(response)
+        ) {
           return;
         }
         if (!langParam) {
@@ -453,7 +465,7 @@ export default function Layout() {
       });
 
     return () => source.cancel();
-  }, [loc.search, isOAuthAuthorization, uid, shareId, i18n]);
+  }, [loc.search, isOAuthAuthorization, isMiniProgramAuth, uid, shareId, i18n]);
 
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>

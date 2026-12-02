@@ -37,6 +37,22 @@ async function establishClipSession(accessToken: string) {
 }
 
 export async function completeClipSignIn(code: string, wxCode: string) {
+  const localToken = localStorage.getItem('token');
+  const localUser = localStorage.getItem('uid');
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  let cookieUser: string | null;
+  let bearerUser: string | null = null;
+  try {
+    cookieUser = await readSessionUser(controller.signal);
+    // Verify before consuming the one-time code so a failed probe leaves it usable.
+    if (localToken && (!cookieUser || cookieUser === localUser)) {
+      bearerUser = await readSessionUser(controller.signal, localToken);
+    }
+  } finally {
+    window.clearTimeout(timeout);
+  }
+
   const response = await fetch(`${API_BASE_URL}/wechat-oa/clip-login/redeem`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -55,34 +71,21 @@ export async function completeClipSignIn(code: string, wxCode: string) {
   }
 
   const path = `/${session.namespace_id}/${session.resource_id}`;
-  const localToken = localStorage.getItem('token');
-  const localUser = localToken ? localStorage.getItem('uid') : null;
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 5000);
-  let cookieUser: string | null;
-  let reuse = false;
-  try {
-    cookieUser = await readSessionUser(controller.signal).catch(() => null);
-    if (localToken && localUser === session.id && cookieUser === session.id) {
-      const current = await fetch(`${API_BASE_URL}/user/me`, {
-        headers: { Authorization: `Bearer ${localToken}` },
-        credentials: 'omit',
-        cache: 'no-store',
-        signal: controller.signal,
-      }).catch(() => null);
-      reuse = Boolean(current?.ok && (await current.json()).id === session.id);
+  const previousUser = cookieUser ?? bearerUser;
+  if (cookieUser === session.id) {
+    const verifiedToken = bearerUser === session.id ? localToken : null;
+    if (localUser !== session.id || localToken !== verifiedToken) {
+      setGlobalCredential(session.id, verifiedToken);
     }
-  } finally {
-    window.clearTimeout(timeout);
+  } else {
+    const token =
+      !cookieUser && bearerUser === session.id && localToken
+        ? localToken
+        : session.access_token;
+    await establishClipSession(token);
+    setGlobalCredential(session.id, token);
   }
 
-  if (!reuse) {
-    // Establish the new cookie before replacing any client-side state.
-    await establishClipSession(session.access_token);
-    setGlobalCredential(session.id, session.access_token);
-  }
-
-  const previousUser = cookieUser ?? localUser;
   if (previousUser && previousUser !== session.id && session.nickname) {
     rememberClipAccountSwitch({
       userId: session.id,

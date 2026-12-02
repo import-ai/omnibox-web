@@ -64,9 +64,7 @@ it('switches only after the server session succeeds and announces it once', asyn
 
 it('reuses an existing valid session for the correct account', async () => {
   existingAccount('user-b', 'existing-token-b');
-  fetchMock
-    .mockResolvedValueOnce(reply({ session }))
-    .mockResolvedValueOnce(reply({ id: 'user-b' }));
+  fetchMock.mockResolvedValueOnce(reply({ session }));
   await completeClipSignIn('jump', 'proof');
   expect(localStorage.getItem('token')).toBe('existing-token-b');
   expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
@@ -110,4 +108,69 @@ it('retries transient cookie failures without redeeming the jump code again', as
     '/api/v1/auth/session',
   ]);
   expect(localStorage.getItem('uid')).toBe('user-b');
+});
+
+it.each([null, 'stale-token-a'])(
+  'reuses a B cookie with local bearer %s',
+  async token => {
+    if (token) {
+      localStorage.setItem('uid', 'user-a');
+      localStorage.setItem('token', token);
+    }
+    jest.mocked(readSessionUser).mockResolvedValue('user-b');
+    fetchMock.mockResolvedValueOnce(reply({ session }));
+
+    await completeClipSignIn('jump', 'proof');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('uid')).toBe('user-b');
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(takeClipAccountSwitch(path, 'user-b')).toBeNull();
+  }
+);
+
+it.each([null, 'user-a', 'user-b'])(
+  'uses only a verified bearer identity when there is no cookie (%s)',
+  async bearerUser => {
+    localStorage.setItem('uid', 'user-a');
+    localStorage.setItem('token', 'original-token');
+    jest
+      .mocked(readSessionUser)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(bearerUser);
+    fetchMock
+      .mockResolvedValueOnce(reply({ session }))
+      .mockResolvedValueOnce(reply({}));
+
+    await completeClipSignIn('jump', 'proof');
+
+    expect(readSessionUser).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'original-token'
+    );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/auth/session',
+      expect.objectContaining({
+        headers: {
+          Authorization: `Bearer ${bearerUser === 'user-b' ? 'original-token' : 'token-b'}`,
+        },
+      })
+    );
+    expect(takeClipAccountSwitch(path, 'user-b')).toBe(
+      bearerUser === 'user-a' ? 'Bo' : null
+    );
+  }
+);
+
+it('does not consume the code or alter credentials when session verification fails', async () => {
+  existingAccount('user-a', 'token-a');
+  jest
+    .mocked(readSessionUser)
+    .mockRejectedValueOnce(new Error('session unavailable'));
+  await expect(completeClipSignIn('jump', 'proof')).rejects.toThrow(
+    'session unavailable'
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(localStorage.getItem('uid')).toBe('user-a');
+  expect(localStorage.getItem('token')).toBe('token-a');
 });
