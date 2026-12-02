@@ -263,14 +263,14 @@ export default function useContext() {
         `/namespaces/${namespaceId}/conversations/${conversationId}/messages`,
         { params: query, mute: true }
       ),
-    createResumeStream: (lastEventId, onOpen, onUserMessage) =>
+    createResumeStream: (lastEventId, onOpen, onUserMessage, ownsDraft) =>
       resumeStream(
         conversationId,
         onUserMessage
           ? {
               ...messageOperator,
               add: event => {
-                const id = messageOperator.add(event);
+                const id = messageOperator.add(event, ownsDraft?.() !== false);
                 if (event.role === OpenAIMessageRole.USER) onUserMessage(event);
                 return id;
               },
@@ -1011,7 +1011,8 @@ export default function useContext() {
   const onEdit = async (
     messageId: string,
     newContent: string,
-    onAccepted?: () => void
+    onAccepted?: () => void,
+    ownsDraft?: () => boolean
   ) => {
     const retryUpload = uploadRetries.current.get(messageId);
     if (retryUpload) return retryUpload();
@@ -1092,6 +1093,7 @@ export default function useContext() {
               pendingRequestId: requestId,
               branchNodeId: parentId || null,
               onAccepted,
+              ownsDraft,
             }
           : undefined
       );
@@ -1129,7 +1131,7 @@ export default function useContext() {
       if (askFN && detachStreamRef.current === askFN.destroy)
         detachStreamRef.current = null;
       setLoading(false);
-      if (!recovery.isRecovering())
+      if (!recovery.isRecovering() && ownsDraft?.() !== false)
         void history.refreshHistory().catch(() => undefined);
     }
   };

@@ -524,9 +524,13 @@ describe('useChatStreamRecovery', () => {
     expect(probe.get().streamState).toBe('connected');
   });
 
-  it.each(['assistant-parent', null])(
-    'rechecks an unconfirmed edit on reconnect with branch anchor %s',
-    async branchNodeId => {
+  it.each([
+    ['assistant-parent', true],
+    [null, true],
+    ['assistant-parent', false],
+  ])(
+    'rechecks an unconfirmed edit on reconnect with branch anchor %s and draft ownership %s',
+    async (branchNodeId, ownsDraft) => {
       const initial = conversation(MessageStatus.SUCCESS);
       initial.mapping['pending-edit'] = message(
         'pending-edit',
@@ -537,7 +541,7 @@ describe('useChatStreamRecovery', () => {
           attrs: { pending_query: true, client_request_id: 'pending-edit' },
         }
       );
-      const accepted = conversation(MessageStatus.SUCCESS, 'accepted-edit');
+      const accepted = conversation(MessageStatus.SUCCESS, 'new-answer');
       accepted.mapping['accepted-edit'] = message(
         'accepted-edit',
         OpenAIMessageRole.USER,
@@ -546,6 +550,13 @@ describe('useChatStreamRecovery', () => {
           parent_id: 'assistant-parent',
           attrs: { client_request_id: 'pending-edit' },
         }
+      );
+      accepted.mapping['accepted-edit'].children = ['new-answer'];
+      accepted.mapping['new-answer'] = message(
+        'new-answer',
+        OpenAIMessageRole.ASSISTANT,
+        MessageStatus.SUCCESS,
+        { parent_id: 'accepted-edit' }
       );
       const loadSnapshot = jest.fn().mockResolvedValue(accepted);
       const onAccepted = jest.fn();
@@ -559,6 +570,7 @@ describe('useChatStreamRecovery', () => {
           pendingRequestId: 'pending-edit',
           branchNodeId,
           onAccepted,
+          ownsDraft: () => ownsDraft,
         }
       );
       Object.defineProperty(navigator, 'onLine', {
@@ -580,6 +592,10 @@ describe('useChatStreamRecovery', () => {
         branchNodeId ? { branch_node_id: branchNodeId } : {}
       );
       expect(onAccepted).toHaveBeenCalledTimes(1);
+      expect(probe.state().current_node).toBe(
+        ownsDraft ? 'new-answer' : 'assistant-1'
+      );
+      expect(probe.state().mapping['accepted-edit']).toBeDefined();
     }
   );
 

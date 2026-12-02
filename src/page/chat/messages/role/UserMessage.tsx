@@ -44,7 +44,8 @@ import {
 export type EditUserMessage = (
   messageId: string,
   newContent: string,
-  onAccepted?: () => void
+  onAccepted?: () => void,
+  ownsDraft?: () => boolean
 ) => void | Promise<void>;
 
 interface IProps {
@@ -79,6 +80,13 @@ export function UserMessage(props: IProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const submittingEdit = useRef(false);
+  const draftOwner = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      draftOwner.current = null;
+    },
+    []
+  );
   const [editedContent, setEditedContent] = useState(
     openAIMessage.content || ''
   );
@@ -87,6 +95,7 @@ export function UserMessage(props: IProps) {
     useMessageSiblings(message.id, messageOperator);
 
   const handleEditClick = () => {
+    draftOwner.current = {};
     setEditedContent(
       (openAIMessage.content || '').replaceAll(
         WEB_SEARCH_QUERY_TOKEN,
@@ -98,6 +107,8 @@ export function UserMessage(props: IProps) {
 
   const handleSave = async () => {
     if (!editedContent.trim() || submittingEdit.current) return;
+    const owner = draftOwner.current;
+    const ownsDraft = () => owner !== null && draftOwner.current === owner;
     submittingEdit.current = true;
     setIsSubmittingEdit(true);
     try {
@@ -108,9 +119,11 @@ export function UserMessage(props: IProps) {
           WEB_SEARCH_QUERY_TOKEN
         ),
         () => {
+          if (!ownsDraft()) return;
           setIsEditing(false);
           setEditedContent('');
-        }
+        },
+        ownsDraft
       );
     } finally {
       submittingEdit.current = false;
@@ -119,6 +132,7 @@ export function UserMessage(props: IProps) {
   };
 
   const handleCancel = () => {
+    draftOwner.current = null;
     setEditedContent(openAIMessage.content || '');
     setIsEditing(false);
   };
@@ -246,7 +260,10 @@ export function UserMessage(props: IProps) {
               <Textarea
                 value={editedContent}
                 readOnly={isSubmittingEdit}
-                onChange={e => setEditedContent(e.target.value)}
+                onChange={e => {
+                  draftOwner.current = {};
+                  setEditedContent(e.target.value);
+                }}
                 className="min-h-[100px] resize-y"
                 autoFocus
               />

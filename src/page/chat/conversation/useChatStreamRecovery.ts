@@ -59,7 +59,8 @@ interface ChatStreamRecoveryOptions {
   createResumeStream: (
     lastEventId?: string,
     onOpen?: () => void,
-    onUserMessage?: (event: ChatBOSResponse) => void
+    onUserMessage?: (event: ChatBOSResponse) => void,
+    ownsDraft?: () => boolean
   ) => ResumableStream;
 }
 
@@ -67,6 +68,7 @@ interface PendingEdit {
   pendingRequestId: string;
   branchNodeId: string | null;
   onAccepted: () => void;
+  ownsDraft?: () => boolean;
 }
 
 interface RecoverOptions {
@@ -218,12 +220,21 @@ export default function useChatStreamRecovery(
       snapshot: ConversationDetail,
       revisions: Record<string, number>,
       requestId?: string,
-      stale: () => boolean = () => false
+      stale: () => boolean = () => false,
+      ownsDraft?: () => boolean
     ) => {
       optionsRef.current.setConversation(previous => {
         if (stale() || previous.id !== snapshot.id) return previous;
         const merged = mergeRecoverySnapshot(previous, snapshot, revisions);
-        return requestId ? adoptAcceptedRequest(merged, requestId) : merged;
+        const reconciled = requestId
+          ? adoptAcceptedRequest(merged, requestId)
+          : merged;
+        if (ownsDraft?.() !== false) return reconciled;
+        // Reconcile the delivery without replacing the branch hosting a newer draft.
+        return {
+          ...previous,
+          mapping: reconciled.mapping,
+        };
       });
     },
     []
@@ -233,16 +244,16 @@ export default function useChatStreamRecovery(
     async (
       cursor: string | undefined,
       stale: () => boolean,
-      onUserMessage?: (event: ChatBOSResponse) => void
+      onUserMessage?: (event: ChatBOSResponse) => void,
+      ownsDraft?: () => boolean
     ) => {
       const current = optionsRef.current;
-      const stream = current.createResumeStream(
-        cursor,
-        () => {
-          if (!stale()) updateState('connected');
-        },
-        onUserMessage
-      );
+      const onOpen = () => {
+        if (!stale()) updateState('connected');
+      };
+      const stream = ownsDraft
+        ? current.createResumeStream(cursor, onOpen, onUserMessage, ownsDraft)
+        : current.createResumeStream(cursor, onOpen, onUserMessage);
       activeStreamRef.current = stream;
       current.askAbortRef.current = stream.cancel ?? null;
       current.detachStreamRef.current = stream.destroy ?? null;
@@ -361,7 +372,13 @@ export default function useChatStreamRecovery(
               isReplyComplete(snapshot) &&
               (!localRequest || acceptedBefore)
             ) {
-              mergeSnapshot(snapshot, revisions, requestId, stale);
+              mergeSnapshot(
+                snapshot,
+                revisions,
+                requestId,
+                stale,
+                edit?.ownsDraft
+              );
               cursorRef.current = undefined;
               updateState('connected');
               return;
@@ -399,7 +416,8 @@ export default function useChatStreamRecovery(
                     acceptedDuringResume = true;
                     settleEdit(requestId, true);
                   }
-                : undefined
+                : undefined,
+              edit?.ownsDraft
             );
             if (stale()) return;
             const current = optionsRef.current.conversationRef.current;
@@ -431,9 +449,16 @@ export default function useChatStreamRecovery(
               markUndelivered(requestId);
               return;
             }
-            mergeSnapshot(after, afterRevisions, requestId, stale);
+            mergeSnapshot(
+              after,
+              afterRevisions,
+              requestId,
+              stale,
+              edit?.ownsDraft
+            );
             if (!terminal && activeLeaf(after) && !isReplyComplete(after)) {
-              markInterrupted(undefined, after);
+              if (edit?.ownsDraft?.() === false) updateState('interrupted');
+              else markInterrupted(undefined, after);
               return;
             }
             cursorRef.current = undefined;
@@ -448,7 +473,11 @@ export default function useChatStreamRecovery(
               }
               attempt += 1;
               if (attempt >= MAX_RECOVERY_ATTEMPTS) {
-                if (pendingEditRef.current && pendingEditRef.current === edit) {
+                if (
+                  edit &&
+                  (pendingEditRef.current === edit ||
+                    edit.ownsDraft?.() === false)
+                ) {
                   updateState('interrupted');
                   return;
                 }
@@ -477,7 +506,10 @@ export default function useChatStreamRecovery(
               updateState('connected');
               return;
             }
-            if (pendingEditRef.current && pendingEditRef.current === edit)
+            if (
+              edit &&
+              (pendingEditRef.current === edit || edit.ownsDraft?.() === false)
+            )
               updateState('interrupted');
             else markInterrupted(error);
             return;
