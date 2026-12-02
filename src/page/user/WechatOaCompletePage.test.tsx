@@ -8,6 +8,7 @@ import {
   closeWechatWindow,
   completePageError,
   completeWechatOaOnboarding,
+  completionFailure,
   hasStoredCredential,
   isUnauthorized,
   prepareWechatCloseWindow,
@@ -45,6 +46,7 @@ jest.mock('./wechatOaComplete', () => ({
   hasStoredCredential: jest.fn(),
   clearCredentialAndRequireLogin: jest.fn(),
   completeWechatOaOnboarding: jest.fn(),
+  completionFailure: jest.fn(),
   isUnauthorized: jest.fn(),
   prepareWechatCloseWindow: jest.fn(),
   closeWechatWindow: jest.fn(),
@@ -55,6 +57,7 @@ const mocked = {
   hasStoredCredential: jest.mocked(hasStoredCredential),
   clearCredentialAndRequireLogin: jest.mocked(clearCredentialAndRequireLogin),
   completeWechatOaOnboarding: jest.mocked(completeWechatOaOnboarding),
+  completionFailure: jest.mocked(completionFailure),
   isUnauthorized: jest.mocked(isUnauthorized),
   prepareWechatCloseWindow: jest.mocked(prepareWechatCloseWindow),
   closeWechatWindow: jest.mocked(closeWechatWindow),
@@ -81,6 +84,7 @@ describe('WechatOaCompletePage', () => {
     mocked.completePageError.mockReturnValue(null);
     mocked.hasStoredCredential.mockReturnValue(true);
     mocked.isUnauthorized.mockReturnValue(false);
+    mocked.completionFailure.mockReturnValue('unavailable');
     mocked.prepareWechatCloseWindow.mockResolvedValue(true);
     mocked.closeWechatWindow.mockReturnValue(true);
     container = document.createElement('div');
@@ -123,7 +127,10 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
-    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      undefined
+    );
     expect(mocked.prepareWechatCloseWindow).toHaveBeenCalled();
     const text = container.textContent ?? '';
     expect(text).toContain('wechat_oa_onboarding.title_wechat');
@@ -157,6 +164,28 @@ describe('WechatOaCompletePage', () => {
       'wechat_oa_onboarding.assistant.bound_created'
     );
   });
+
+  it.each([
+    ['create', 'select'],
+    ['select', 'create'],
+  ] as const)(
+    'renders the distinct %s assistant copy',
+    async (status, other) => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue({
+        ...linkedBound,
+        assistant: { status },
+      });
+
+      await render();
+
+      expect(container.textContent).toContain(
+        `wechat_oa_onboarding.assistant.${status}`
+      );
+      expect(container.textContent).not.toContain(
+        `wechat_oa_onboarding.assistant.${other}`
+      );
+    }
+  );
 
   it('reports the blocked assistant state', async () => {
     mocked.completeWechatOaOnboarding.mockResolvedValue({
@@ -215,14 +244,39 @@ describe('WechatOaCompletePage', () => {
     expect(mocked.clearCredentialAndRequireLogin).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the expired copy when the completion call fails otherwise', async () => {
-    mocked.completeWechatOaOnboarding.mockRejectedValue(new Error('boom'));
+  it.each([
+    ['expired', false],
+    ['account_changed', false],
+    ['unverified', true],
+    ['unavailable', true],
+  ] as const)(
+    'renders the %s failure copy (retry shown: %s)',
+    async (failure, retryable) => {
+      mocked.completeWechatOaOnboarding.mockRejectedValue(new Error('boom'));
+      mocked.completionFailure.mockReturnValue(failure);
+
+      await render();
+      await act(async () => undefined);
+
+      expect(container.textContent).toContain(
+        `wechat_oa_onboarding.errors.${failure}`
+      );
+      const retry = Array.from(container.querySelectorAll('button')).find(
+        button => button.textContent === 'wechat_oa_onboarding.retry'
+      );
+      expect(Boolean(retry)).toBe(retryable);
+    }
+  );
+
+  it('sends the sign-up personal namespace from the URL', async () => {
+    mockSearch = '?token=token-1&signup_namespace=ns-new';
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
 
     await render();
-    await act(async () => undefined);
 
-    expect(container.textContent).toContain(
-      'wechat_oa_onboarding.errors.expired'
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      'ns-new'
     );
   });
 

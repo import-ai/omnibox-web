@@ -18,6 +18,10 @@ const WECHAT_OA_COMPLETE_ERRORS: WechatOaCompleteError[] = [
   'identity_mismatch',
 ];
 
+/** Failures of the completion POST itself, mapped from its status/code. */
+export type WechatOaCompletionFailure =
+  'expired' | 'unverified' | 'account_changed' | 'unavailable';
+
 export interface WechatOaCompleteResult {
   wechat: {
     status: 'linked' | 'conflict_wechat' | 'conflict_account' | 'unverified';
@@ -78,13 +82,35 @@ export function clearCredentialAndRequireLogin(): void {
 }
 
 export async function completeWechatOaOnboarding(
-  token: string
+  token: string,
+  namespaceId?: string
 ): Promise<WechatOaCompleteResult> {
   return http.post(
     '/wechat-oa/onboarding/complete',
-    { token },
+    namespaceId ? { token, namespace_id: namespaceId } : { token },
     { skipAuthRedirect: true, mute: true }
   );
+}
+
+export function completionFailure(error: unknown): WechatOaCompletionFailure {
+  const response = (
+    error as {
+      response?: { status?: unknown; data?: { code?: unknown } };
+    }
+  )?.response;
+  const status = response?.status;
+  const code =
+    typeof response?.data?.code === 'string' ? response.data.code : '';
+  if (code === 'WECHAT_OA_ONBOARDING_INVALID' || status === 400) {
+    return 'expired';
+  }
+  if (code === 'WECHAT_OA_ONBOARDING_UNVERIFIED' || status === 403) {
+    return 'unverified';
+  }
+  if (code === 'WECHAT_OA_ONBOARDING_ACCOUNT_CHANGED' || status === 409) {
+    return 'account_changed';
+  }
+  return 'unavailable';
 }
 
 export function isUnauthorized(error: unknown): boolean {

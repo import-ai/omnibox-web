@@ -2086,10 +2086,13 @@
   },
   "wechat_oa_onboarding": {
     "errors": {
-      "expired": "链接已失效，请回到公众号「小黑 OmniBox」发送消息重新获取入口。",
-      "not_wechat": "请在微信中打开公众号「小黑 OmniBox」发给你的链接",
-      "oauth_failed": "微信授权失败，请回到公众号「小黑 OmniBox」重新点击链接",
-      "identity_mismatch": "微信身份与链接不匹配，请回到公众号「小黑 OmniBox」重新点击链接"
+      "expired": "链接已失效，请回到服务号「小黑 OmniBox」发送消息重新获取入口。",
+      "not_wechat": "请在微信中打开服务号「小黑 OmniBox」发给你的链接",
+      "oauth_failed": "微信授权失败，请回到服务号「小黑 OmniBox」重新点击链接",
+      "identity_mismatch": "微信身份与链接不匹配，请回到服务号「小黑 OmniBox」重新点击链接",
+      "unverified": "暂时无法验证这个微信的身份，请回到服务号「小黑 OmniBox」重新点击链接，或点击重试。",
+      "account_changed": "该链接已由其他账号完成，请回到服务号「小黑 OmniBox」重新获取入口。",
+      "unavailable": "服务暂时不可用，请稍后点击重试，或回到服务号「小黑 OmniBox」继续。"
     },
     "title_wechat": "微信登录方式",
     "title_assistant": "微信 AI 对话助手",
@@ -2097,19 +2100,20 @@
       "linked": "微信登录方式已关联。",
       "conflict_wechat": "该微信已关联其他 OmniBox 账号，本次未关联当前账号。",
       "conflict_account": "当前账号已关联其他微信，本次未关联这个微信。",
-      "unverified": "暂时无法验证微信身份，请回到公众号「小黑 OmniBox」重新点击链接，或点击重试。"
+      "unverified": "暂时无法验证微信身份，请回到服务号「小黑 OmniBox」重新点击链接，或点击重试。"
     },
     "assistant": {
       "bound_created": "已创建个人空间并绑定微信 AI 对话助手。",
       "bound": "已绑定微信 AI 对话助手，空间：{{namespace}}",
-      "select": "请回公众号查看绑定结果或继续选空间。",
-      "blocked": "当前账号的空间已绑定其他微信，请先在 OmniBox 助手管理中解绑，或让已绑定的微信发送「/解绑」，然后回到公众号继续。",
+      "select": "请回服务号查看绑定结果或继续选空间。",
+      "create": "请回服务号点击「创建个人空间」完成绑定。",
+      "blocked": "当前账号的空间已绑定其他微信，请先在 OmniBox 助手管理中解绑，或让已绑定的微信发送「/解绑」，然后回到服务号继续。",
       "paused": "暂未绑定",
       "paused_openid_bound_elsewhere": "该微信已绑定其他账号的微信 AI 对话助手，请先在对应账号中解绑后再试。"
     },
     "retry": "重试",
     "loading": "正在确认绑定结果……",
-    "return_button": "返回小黑公众号",
-    "return_hint": "若未自动返回，请关闭当前页面，返回刚才的小黑公众号会话。"
+    "return_button": "返回小黑服务号",
+    "return_hint": "若未自动返回，请关闭当前页面，返回刚才的小黑服务号会话。"
   }
 }

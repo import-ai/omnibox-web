@@ -8,12 +8,14 @@ import {
   closeWechatWindow,
   completePageError,
   completeWechatOaOnboarding,
+  completionFailure,
   hasStoredCredential,
   isUnauthorized,
   prepareWechatCloseWindow,
   redirectToLogin,
   wechatOaOnboardingRedirectTarget,
 } from './wechatOaComplete';
+import { withSignupNamespace } from './wechatOaPaths';
 
 jest.mock('@/lib/request', () => ({
   http: { get: jest.fn(), post: jest.fn() },
@@ -105,6 +107,51 @@ describe('wechatOaComplete helpers', () => {
       { skipAuthRedirect: true, mute: true }
     );
   });
+
+  it('carries the sign-up personal namespace', async () => {
+    post.mockResolvedValue({});
+
+    await completeWechatOaOnboarding('token-1', 'ns-new');
+
+    expect(post).toHaveBeenCalledWith(
+      '/wechat-oa/onboarding/complete',
+      { token: 'token-1', namespace_id: 'ns-new' },
+      { skipAuthRedirect: true, mute: true }
+    );
+  });
+
+  it.each([
+    [400, 'WECHAT_OA_ONBOARDING_INVALID', 'expired'],
+    [403, 'WECHAT_OA_ONBOARDING_UNVERIFIED', 'unverified'],
+    [409, 'WECHAT_OA_ONBOARDING_ACCOUNT_CHANGED', 'account_changed'],
+    [500, 'SOMETHING_ELSE', 'unavailable'],
+    [undefined, undefined, 'unavailable'],
+  ])('maps status %s / code %s to %s', (status, code, expected) => {
+    const error = status
+      ? { response: { status, data: code ? { code } : {} } }
+      : new Error('network');
+    expect(completionFailure(error)).toBe(expected);
+  });
+
+  it.each([
+    [
+      '/user/auth/wechat-oa/complete?token=t',
+      'ns-new',
+      '/user/auth/wechat-oa/complete?token=t&signup_namespace=ns-new',
+    ],
+    ['/namespace-a', 'ns-new', '/namespace-a'],
+    [
+      '/user/auth/wechat-oa/complete?token=t',
+      undefined,
+      '/user/auth/wechat-oa/complete?token=t',
+    ],
+    [null, 'ns-new', null],
+  ])(
+    'carries the sign-up namespace only on the completion redirect (%s)',
+    (redirect, namespaceId, expected) => {
+      expect(withSignupNamespace(redirect, namespaceId)).toBe(expected);
+    }
+  );
 
   it('recognizes a 401', () => {
     expect(isUnauthorized({ response: { status: 401 } })).toBe(true);

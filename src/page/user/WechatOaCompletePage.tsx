@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
@@ -10,13 +10,17 @@ import {
   closeWechatWindow,
   completePageError,
   completeWechatOaOnboarding,
+  completionFailure,
   hasStoredCredential,
   isUnauthorized,
   prepareWechatCloseWindow,
   type WechatOaCompleteError,
   type WechatOaCompleteResult,
+  type WechatOaCompletionFailure,
 } from './wechatOaComplete';
 import WrapperPage from './WrapperPage';
+
+type PageFailure = WechatOaCompleteError | WechatOaCompletionFailure;
 
 function assistantCopyKey(result: WechatOaCompleteResult): string {
   const assistant = result.assistant;
@@ -29,8 +33,12 @@ function assistantCopyKey(result: WechatOaCompleteResult): string {
     return result.created_personal_space ? 'bound_created' : 'bound';
   }
   if (assistant.status === 'blocked') return 'blocked';
-  // select and create both leave the user in the official account.
+  if (assistant.status === 'create') return 'create';
   return 'select';
+}
+
+function isRetryable(failure: PageFailure | null): boolean {
+  return failure === 'unverified' || failure === 'unavailable';
 }
 
 /**
@@ -43,12 +51,22 @@ export default function WechatOaCompletePage() {
   const [params] = useSearchParams();
   const urlError = completePageError(params.get('error'));
   const token = params.get('token');
+  const signupNamespace = params.get('signup_namespace') ?? undefined;
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
-  const [failure, setFailure] = useState<WechatOaCompleteError | null>(
-    urlError
-  );
+  const [failure, setFailure] = useState<PageFailure | null>(urlError);
   const [retrying, setRetrying] = useState(false);
   const started = useRef(false);
+
+  const complete = useCallback(
+    () =>
+      completeWechatOaOnboarding(token ?? '', signupNamespace)
+        .then(setResult)
+        .catch((error: unknown) => {
+          if (isUnauthorized(error)) clearCredentialAndRequireLogin();
+          else setFailure(completionFailure(error));
+        }),
+    [token, signupNamespace]
+  );
 
   useEffect(() => {
     void prepareWechatCloseWindow();
@@ -66,26 +84,18 @@ export default function WechatOaCompletePage() {
       clearCredentialAndRequireLogin();
       return;
     }
-    void completeWechatOaOnboarding(token)
-      .then(setResult)
-      .catch((error: unknown) => {
-        if (isUnauthorized(error)) clearCredentialAndRequireLogin();
-        else setFailure('expired');
-      });
-  }, [token, urlError]);
+    void complete();
+  }, [token, urlError, complete]);
 
   const retry = () => {
     if (!token || retrying) return;
     setRetrying(true);
     setFailure(null);
-    void completeWechatOaOnboarding(token)
-      .then(setResult)
-      .catch((error: unknown) => {
-        if (isUnauthorized(error)) clearCredentialAndRequireLogin();
-        else setFailure('expired');
-      })
-      .finally(() => setRetrying(false));
+    void complete().finally(() => setRetrying(false));
   };
+
+  const showRetry =
+    isRetryable(failure) || result?.wechat.status === 'unverified';
 
   const renderResult = (value: WechatOaCompleteResult) => {
     const assistantKey = assistantCopyKey(value);
@@ -99,16 +109,6 @@ export default function WechatOaCompletePage() {
           <p className="text-sm text-muted-foreground">
             {t(`wechat_oa_onboarding.wechat.${value.wechat.status}`)}
           </p>
-          {value.wechat.status === 'unverified' && (
-            <Button
-              type="button"
-              variant="outline"
-              loading={retrying}
-              onClick={retry}
-            >
-              {t('wechat_oa_onboarding.retry')}
-            </Button>
-          )}
         </section>
         <section className="flex flex-col gap-2">
           <h2 className="text-base font-medium">
@@ -136,6 +136,16 @@ export default function WechatOaCompletePage() {
             <Spinner />
             {t('wechat_oa_onboarding.loading')}
           </div>
+        )}
+        {showRetry && (
+          <Button
+            type="button"
+            variant="outline"
+            loading={retrying}
+            onClick={retry}
+          >
+            {t('wechat_oa_onboarding.retry')}
+          </Button>
         )}
         <div className="flex flex-col items-center gap-2">
           <Button type="button" onClick={() => closeWechatWindow()}>
