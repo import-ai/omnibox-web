@@ -21,6 +21,7 @@ describe('nginx routes', () => {
       '/user/auth/confirm',
       '/user/auth/miniprogram',
       '/user/auth/login-link',
+      '/user/auth/wechat-oa/complete',
       '/user/auth/confirm/google',
       '/user/sign-up',
       '/user/verify-otp',
