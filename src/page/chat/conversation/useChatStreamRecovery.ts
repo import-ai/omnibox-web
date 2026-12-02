@@ -348,7 +348,9 @@ export default function useChatStreamRecovery(
             const current = optionsRef.current.conversationRef.current;
             const afterRevisions = snapshotRevisions(current);
             const after = await optionsRef.current.loadSnapshot(
-              snapshotQuery(current)
+              params.branchNodeId && requestId
+                ? { branch_node_id: acceptedBefore?.id ?? params.branchNodeId }
+                : snapshotQuery(current)
             );
             if (stale()) return;
             if (

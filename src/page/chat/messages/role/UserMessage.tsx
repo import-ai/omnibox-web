@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
@@ -41,11 +41,17 @@ import {
   withoutUserMessageImages,
 } from './userMessageTokens';
 
+export type EditUserMessage = (
+  messageId: string,
+  newContent: string,
+  onAccepted?: () => void
+) => void | Promise<void>;
+
 interface IProps {
   hideActions?: boolean;
   message: MessageDetail;
   messageOperator?: MessageOperator;
-  onEdit: (messageId: string, newContent: string) => void;
+  onEdit: EditUserMessage;
   onShare?: (messageId: string) => void;
 }
 
@@ -71,6 +77,8 @@ export function UserMessage(props: IProps) {
   >({});
 
   const [isEditing, setIsEditing] = useState(false);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const submittingEdit = useRef(false);
   const [editedContent, setEditedContent] = useState(
     openAIMessage.content || ''
   );
@@ -88,16 +96,25 @@ export function UserMessage(props: IProps) {
     setIsEditing(true);
   };
 
-  const handleSave = () => {
-    if (editedContent.trim() && onEdit) {
-      onEdit(
+  const handleSave = async () => {
+    if (!editedContent.trim() || submittingEdit.current) return;
+    submittingEdit.current = true;
+    setIsSubmittingEdit(true);
+    try {
+      await onEdit(
         message.id,
         editedContent.replaceAll(
           `[${t('chat.tools.web_search')}]`,
           WEB_SEARCH_QUERY_TOKEN
-        )
+        ),
+        () => {
+          setIsEditing(false);
+          setEditedContent('');
+        }
       );
-      setIsEditing(false);
+    } finally {
+      submittingEdit.current = false;
+      setIsSubmittingEdit(false);
     }
   };
 
@@ -228,6 +245,7 @@ export function UserMessage(props: IProps) {
             <div className="flex flex-col gap-2">
               <Textarea
                 value={editedContent}
+                readOnly={isSubmittingEdit}
                 onChange={e => setEditedContent(e.target.value)}
                 className="min-h-[100px] resize-y"
                 autoFocus
@@ -238,6 +256,7 @@ export function UserMessage(props: IProps) {
                   size="sm"
                   variant="outline"
                   onClick={handleCancel}
+                  disabled={isSubmittingEdit}
                 >
                   {t('chat.messages.actions.cancel_edit')}
                 </Button>
@@ -245,9 +264,13 @@ export function UserMessage(props: IProps) {
                   trackName="chat_message_save"
                   size="sm"
                   onClick={handleSave}
-                  disabled={!editedContent.trim()}
+                  disabled={!editedContent.trim() || isSubmittingEdit}
                 >
-                  {t('chat.messages.actions.save_edit')}
+                  {t(
+                    isSubmittingEdit
+                      ? 'chat.delivery.sending'
+                      : 'chat.messages.actions.save_edit'
+                  )}
                 </Button>
               </div>
             </div>

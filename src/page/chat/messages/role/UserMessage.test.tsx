@@ -94,6 +94,47 @@ describe('UserMessage resource history', () => {
     );
   }
 
+  it('keeps the edit until it is accepted, not until the stream ends', async () => {
+    let accept!: () => void;
+    let finish!: () => void;
+    const onEdit = jest.fn(
+      (_messageId: string, _content: string, onAccepted?: () => void) => {
+        accept = onAccepted!;
+        return new Promise<void>(resolve => {
+          finish = resolve;
+        });
+      }
+    );
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <UserMessage message={historyMessage('Draft')} onEdit={onEdit} />
+        </TooltipProvider>
+      )
+    );
+    const edit = container
+      .querySelector('svg.lucide-pencil')!
+      .closest('button')!;
+    const save = () =>
+      Array.from(container.querySelectorAll('button')).find(
+        button => button.textContent === 'chat.messages.actions.save_edit'
+      )!;
+    await act(async () => edit.click());
+    await act(async () => save().click());
+    expect(container.querySelector('textarea')?.value).toBe('Draft');
+    expect(container.querySelector('textarea')?.readOnly).toBe(true);
+
+    await act(async () => finish());
+    expect(container.querySelector('textarea')?.value).toBe('Draft');
+    expect(container.querySelector('textarea')?.readOnly).toBe(false);
+
+    await act(async () => save().click());
+    await act(async () => accept());
+    expect(container.querySelector('textarea')).toBeNull();
+    await act(async () => finish());
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+
   it('renders cache-free unnamed references and opens the selected resource', async () => {
     await renderMessage();
     const links = Array.from(container.querySelectorAll('a'));
