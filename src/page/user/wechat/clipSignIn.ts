@@ -13,6 +13,29 @@ interface ClipSession {
   resource_id: string;
 }
 
+async function establishClipSession(accessToken: string) {
+  // Retry only the cookie exchange, never redemption of the one-time code.
+  for (const delayMs of [0, 250, 750]) {
+    if (delayMs) {
+      await new Promise(resolve => window.setTimeout(resolve, delayMs));
+    }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/session`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: controller.signal,
+      }).catch(() => null);
+      if (response?.ok) return;
+      if (response && response.status < 500 && response.status !== 408) break;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+  throw new Error('Could not establish clip session');
+}
+
 export async function completeClipSignIn(code: string, wxCode: string) {
   const response = await fetch(`${API_BASE_URL}/wechat-oa/clip-login/redeem`, {
     method: 'POST',
@@ -55,11 +78,7 @@ export async function completeClipSignIn(code: string, wxCode: string) {
 
   if (!reuse) {
     // Establish the new cookie before replacing any client-side state.
-    const cookie = await fetch(`${API_BASE_URL}/auth/session`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    });
-    if (!cookie.ok) throw new Error('Could not establish clip session');
+    await establishClipSession(session.access_token);
     setGlobalCredential(session.id, session.access_token);
   }
 
