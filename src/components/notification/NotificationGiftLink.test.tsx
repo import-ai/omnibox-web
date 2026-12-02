@@ -17,11 +17,14 @@ jest.mock('@/hooks/useApp', () => ({
   __esModule: true,
   default: () => ({ fire: mockFire }),
 }));
+jest.mock('@/lib/chatBridge', () => ({
+  resetChatForNamespaceSwitch: jest.fn(),
+}));
 jest.mock('@/lib/request', () => ({ http: { get: jest.fn() } }));
 jest.mock('@/lib/trackButtonClick', () => ({ trackButtonClick: jest.fn() }));
 jest.mock('react-router-dom', () => ({
   useNavigate: () => mockNavigate,
-  useParams: () => ({}),
+  useParams: () => ({ namespace_id: 'source' }),
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -131,11 +134,10 @@ it.each(['success', 'failure'])(
       expect(toast.error).not.toHaveBeenCalled();
 
       await click('View gift');
-      expect(mockFire).toHaveBeenCalledWith('open_settings', {
-        tab: 'usage',
-        namespaceId: 'B',
-        usageSection: 'credits',
+      expect(mockNavigate).toHaveBeenCalledWith('/B/chat', {
+        state: { giftUsageSection: 'credits' },
       });
+      expect(mockFire).not.toHaveBeenCalled();
       expect(onClose).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => root.unmount());

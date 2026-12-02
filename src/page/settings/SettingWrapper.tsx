@@ -37,7 +37,6 @@ import { RemainQuota } from './tabs/quota';
 interface SettingWrapperProps {
   open: boolean;
   initialTab?: string;
-  namespaceId?: string;
   usageSection?: 'basic' | 'premium' | 'credits';
   autoAction?:
     | {
@@ -53,7 +52,6 @@ interface SettingWrapperProps {
 export default function SettingWrapper({
   open,
   initialTab,
-  namespaceId: targetNamespaceId,
   usageSection,
   autoAction,
   onClose,
@@ -62,7 +60,6 @@ export default function SettingWrapper({
   const { t } = useTranslation();
   const { config } = useConfig();
   const namespaceId = params.namespace_id || '';
-  const usageNamespaceId = targetNamespaceId ?? namespaceId;
   const [userIsOwnerOrAdmin, setUserIsOwnerOrAdmin] = useState(false);
   const [userIsOwner, setUserIsOwner] = useState(false);
   const [activeKey, onActiveKey] = useState(initialTab || 'profile');
@@ -85,7 +82,7 @@ export default function SettingWrapper({
     ) {
       contentRef.current.scrollTop = 0;
     }
-  }, [open, activeKey, usageSection, usageNamespaceId]);
+  }, [open, activeKey, usageSection, namespaceId]);
 
   const items = [
     { value: 'localRuntime', children: <DeviceSettings /> },
@@ -130,12 +127,12 @@ export default function SettingWrapper({
                 </div>
                 <Separator className="my-6" />
                 <RemainQuota
-                  namespaceId={usageNamespaceId}
+                  namespaceId={namespaceId}
                   focusSection={
                     usageSection === 'premium' ? undefined : usageSection
                   }
                 />
-                {userIsOwnerOrAdmin && usageNamespaceId === namespaceId && (
+                {userIsOwnerOrAdmin && (
                   <>
                     <AutoRenewalSection
                       namespaceId={namespaceId}

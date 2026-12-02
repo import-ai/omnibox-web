@@ -10,6 +10,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import useApp from '@/hooks/useApp';
+import { resetChatForNamespaceSwitch } from '@/lib/chatBridge';
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
@@ -156,6 +157,14 @@ function Notification({ onClose }: { onClose?: () => void }) {
     )
       return;
     const { namespace_id: targetSpace, section } = target;
+    if (
+      section !== 'home' &&
+      section !== 'basic' &&
+      section !== 'premium' &&
+      section !== 'credits'
+    ) {
+      return;
+    }
     const requestId = detailRequest.current;
     try {
       await http.get('/namespaces/' + encodeURIComponent(targetSpace) + '/me', {
@@ -169,20 +178,17 @@ function Notification({ onClose }: { onClose?: () => void }) {
     }
     if (requestId !== detailRequest.current) return;
     handleDetailOpenChange(false);
+    const targetHome = '/' + encodeURIComponent(targetSpace) + '/chat';
+    if (namespaceId && targetSpace !== namespaceId) {
+      resetChatForNamespaceSwitch(namespaceId);
+    }
+    onClose?.();
     if (section === 'home') {
-      onClose?.();
-      navigate('/' + encodeURIComponent(targetSpace) + '/chat');
-    } else if (
-      section === 'basic' ||
-      section === 'premium' ||
-      section === 'credits'
-    ) {
-      onClose?.();
-      app.fire('open_settings', {
-        tab: 'usage',
-        namespaceId: targetSpace,
-        usageSection: section,
-      });
+      navigate(targetHome);
+    } else if (targetSpace === namespaceId) {
+      app.fire('open_settings', { tab: 'usage', usageSection: section });
+    } else {
+      navigate(targetHome, { state: { giftUsageSection: section } });
     }
   };
 

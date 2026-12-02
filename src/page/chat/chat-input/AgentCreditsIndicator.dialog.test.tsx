@@ -11,6 +11,12 @@ import Setting from '@/page/settings';
 
 import AgentCreditsIndicator from './AgentCreditsIndicator';
 
+jest.mock('react-router-dom', () => ({
+  useLocation: () => ({ pathname: '/namespace-a/chat' }),
+  useNavigate: () => jest.fn(),
+  useParams: () => ({ namespace_id: 'namespace-a' }),
+}));
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));

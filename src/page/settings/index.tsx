@@ -1,6 +1,7 @@
 import { VisuallyHidden } from 'radix-ui';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import {
   Dialog,
@@ -16,7 +17,6 @@ import SettingWrapper from './SettingWrapper';
 
 interface OpenSettingsPayload {
   tab?: string;
-  namespaceId?: string;
   usageSection?: 'basic' | 'premium' | 'credits';
   focusReturnTarget?: HTMLElement;
   autoAction?:
@@ -33,37 +33,56 @@ interface OpenSettingsPayload {
 export default function Setting() {
   const { t } = useTranslation();
   const app = useApp();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { namespace_id: namespaceId } = useParams();
   const [open, setOpen] = useState(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   useBehaviorSurface({ scope: 'surface', target: 'settings', active: open });
-  const [usageTarget, setUsageTarget] = useState<
-    Pick<OpenSettingsPayload, 'namespaceId' | 'usageSection'>
-  >({});
+  const [usageSection, setUsageSection] =
+    useState<OpenSettingsPayload['usageSection']>();
   const [initialTab, setInitialTab] = useState<string | undefined>();
   const [autoAction, setAutoAction] =
     useState<OpenSettingsPayload['autoAction']>();
 
+  const openSettings = useCallback((payload: OpenSettingsPayload) => {
+    const focusTarget = payload.focusReturnTarget ?? document.activeElement;
+    restoreFocusRef.current =
+      focusTarget instanceof HTMLElement && focusTarget !== document.body
+        ? focusTarget
+        : null;
+    setInitialTab(payload.tab);
+    setUsageSection(payload.usageSection);
+    setAutoAction(payload.autoAction);
+    setOpen(true);
+  }, []);
+
+  useEffect(() => app.on('open_settings', openSettings), [app, openSettings]);
+
   useEffect(() => {
-    return app.on('open_settings', (payload: OpenSettingsPayload) => {
-      const focusTarget = payload.focusReturnTarget ?? document.activeElement;
-      restoreFocusRef.current =
-        focusTarget instanceof HTMLElement && focusTarget !== document.body
-          ? focusTarget
-          : null;
-      setInitialTab(payload.tab);
-      setUsageTarget({
-        namespaceId: payload.namespaceId,
-        usageSection: payload.usageSection,
-      });
-      setAutoAction(payload.autoAction);
-      setOpen(true);
-    });
-  }, [app]);
+    const section = location.state?.giftUsageSection;
+    if (section !== 'basic' && section !== 'premium' && section !== 'credits') {
+      return;
+    }
+
+    openSettings({ tab: 'usage', usageSection: section });
+    navigate(
+      {
+        pathname: location.pathname,
+        search: location.search,
+        hash: location.hash,
+      },
+      {
+        replace: true,
+        state: { ...location.state, giftUsageSection: undefined },
+      }
+    );
+  }, [location, navigate, openSettings]);
 
   const closeSettings = () => {
     setOpen(false);
     setInitialTab(undefined);
-    setUsageTarget({});
+    setUsageSection(undefined);
     setAutoAction(undefined);
     app.fire('close_settings');
   };
@@ -101,9 +120,10 @@ export default function Setting() {
           </DialogHeader>
         </VisuallyHidden.Root>
         <SettingWrapper
+          key={namespaceId}
           open={open}
           initialTab={initialTab}
-          {...usageTarget}
+          usageSection={usageSection}
           autoAction={autoAction}
           onClose={closeSettings}
         />
