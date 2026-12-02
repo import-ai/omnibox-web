@@ -263,10 +263,19 @@ export default function useContext() {
         `/namespaces/${namespaceId}/conversations/${conversationId}/messages`,
         { params: query, mute: true }
       ),
-    createResumeStream: (lastEventId, onOpen) =>
+    createResumeStream: (lastEventId, onOpen, onUserMessage) =>
       resumeStream(
         conversationId,
-        messageOperator,
+        onUserMessage
+          ? {
+              ...messageOperator,
+              add: event => {
+                const id = messageOperator.add(event);
+                if (event.role === OpenAIMessageRole.USER) onUserMessage(event);
+                return id;
+              },
+            }
+          : messageOperator,
         `/api/v1/namespaces/${namespaceId}/wizard/stream/resume`,
         lastEventId,
         { channel: 'web' },
@@ -1014,6 +1023,10 @@ export default function useContext() {
       recovery.isRecovering()
     )
       return;
+    if (recovery.hasPendingEdit()) {
+      await recovery.recover({ force: true });
+      return;
+    }
     const parentId = serverAncestorId(conversation, editedMessage.parent_id);
 
     const {
@@ -1062,12 +1075,26 @@ export default function useContext() {
         {
           keepCurrentBranchUntilAccepted: Boolean(onAccepted),
           onUserMessageAccepted: () => {
-            if (detachStreamRef.current === askFN?.destroy) onAccepted?.();
+            if (askFN && detachStreamRef.current === askFN.destroy) {
+              if (askFN.outcome.requestId)
+                recovery.settleEdit(askFN.outcome.requestId, true);
+              else onAccepted?.();
+            }
           },
         }
       );
       recovery.reset();
-      recovery.track(askFN);
+      const requestId = askFN.outcome.requestId;
+      recovery.track(
+        askFN,
+        onAccepted && requestId
+          ? {
+              pendingRequestId: requestId,
+              branchNodeId: parentId || null,
+              onAccepted,
+            }
+          : undefined
+      );
       editTransportRef.current = askFN;
       askAbortRef.current = askFN.cancel;
       detachStreamRef.current = askFN.destroy;
@@ -1080,16 +1107,19 @@ export default function useContext() {
             : askFN.outcome.requestId,
           branchNodeId:
             onAccepted && !askFN.outcome.acceptedMessageId
-              ? parentId
+              ? parentId || null
               : undefined,
           cursor: askFN.getLastEventId?.(),
         });
-      } else if (
-        onAccepted &&
-        askFN.outcome.failed &&
-        !askFN.outcome.acceptedMessageId
-      ) {
-        toast.error(t('chat.delivery.send_failed'));
+      } else {
+        recovery.settleEdit(requestId);
+        if (
+          onAccepted &&
+          askFN.outcome.failed &&
+          !askFN.outcome.acceptedMessageId
+        ) {
+          toast.error(t('chat.delivery.send_failed'));
+        }
       }
     } finally {
       if (askFN) recovery.untrack(askFN);
