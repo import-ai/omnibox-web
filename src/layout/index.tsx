@@ -39,6 +39,7 @@ import {
   CREDENTIAL_CHANGED_EVENT,
   removeGlobalCredential,
 } from '@/page/user/util';
+import ClipAccountSwitchToast from '@/page/user/wechat/ClipAccountSwitchToast';
 
 import {
   getAuthChangeRedirectPath,
@@ -58,6 +59,7 @@ function clearUserWorkspaceState() {
 export default function Layout() {
   const loc = useLocation();
   const isOAuthAuthorization = loc.pathname === '/oauth/authorize';
+  const isMiniProgramAuth = loc.pathname === '/user/auth/miniprogram';
   useBehaviorSurface({ scope: 'global', target: 'app', exposure: false });
   const params = useParams();
   const navigate = useNavigate();
@@ -105,7 +107,9 @@ export default function Layout() {
   useEffect(() => {
     // Embedded OAuth may only have a cookie scoped to the authorize endpoint.
     // Do not widen it or hydrate unrelated account data on this public route.
-    if (isOAuthAuthorization) return;
+    // The mini-program handoff owns its session exchange. A concurrent
+    // bootstrap from the old account must not reissue its cookie.
+    if (isOAuthAuthorization || isMiniProgramAuth) return;
     if (!isInviteAuth) setInviteSessionChecked(false);
     if (isInviteCallback || (!isInviteAuth && sessionBootstrappedRef.current)) {
       return;
@@ -188,6 +192,7 @@ export default function Layout() {
     inviteLoginRedirect,
     isInviteAuth,
     isInviteCallback,
+    isMiniProgramAuth,
     isOAuthAuthorization,
     navigate,
   ]);
@@ -453,6 +458,7 @@ export default function Layout() {
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>
       <Toaster />
+      <ClipAccountSwitchToast pathname={loc.pathname} userId={uid} />
       <Suspense fallback={<Loading />}>
         {isInviteAuth && !inviteSessionChecked ? <Loading /> : <Outlet />}
       </Suspense>
