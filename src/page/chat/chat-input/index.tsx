@@ -70,6 +70,7 @@ interface IProps {
   imageUploadDisabledReason?: string;
   proUnsupported?: boolean;
   initialQuery?: string;
+  onboardingQuery?: string;
   fillQuery?: string;
   steerMessage?: (params: SendMessageParams) => Promise<void>;
   sendMessage: (params: SendMessageParams) => void | Promise<void>;
@@ -102,6 +103,7 @@ export default function ChatArea(props: IProps) {
     imageUploadDisabledReason,
     proUnsupported = false,
     initialQuery,
+    onboardingQuery,
     fillQuery: fillQueryText,
     sendMessage,
     steerMessage,
@@ -162,6 +164,7 @@ export default function ChatArea(props: IProps) {
     saveChatInputImageDraft(draftScope, images);
   }, [draftScope, images]);
   const {
+    isOnboardingQuery,
     approvalMode,
     clearComposerAfterSend,
     composerInitialState,
@@ -183,7 +186,7 @@ export default function ChatArea(props: IProps) {
     initialApprovalMode,
     approvalModeResetKey,
     suppressInitialToolRestore,
-    initialQuery,
+    initialQuery: initialQuery ?? (images.length ? undefined : onboardingQuery),
   });
 
   useEffect(() => {
@@ -336,6 +339,9 @@ export default function ChatArea(props: IProps) {
         try {
           await (steerMessage ?? sendMessage)({
             query: v,
+            ...(composerSurface === 'home' &&
+              isOnboardingQuery &&
+              v === onboardingQuery && { isOnboardingQuery: true }),
             selectedResources: localContext,
             tools: localTools,
             mode,
@@ -410,6 +416,8 @@ export default function ChatArea(props: IProps) {
   }, [
     draftScope,
     namespaceId,
+    isOnboardingQuery,
+    onboardingQuery,
     approvalMode,
     selection,
     disabled,
