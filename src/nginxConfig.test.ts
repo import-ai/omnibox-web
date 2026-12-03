@@ -90,8 +90,25 @@ describe('nginx routes', () => {
       expect(uriMap).toContain(`~^${path} $uri;`);
     }
     expect(uriMap).toContain('default $request_uri;');
-    expect(mapBlock('$http_referer $log_referer')).toContain(
+    const refererMap = mapBlock('$http_referer $log_referer');
+    expect(refererMap).toContain(
       '~/user/auth/wechat-oa/complete "[redacted]";'
+    );
+    expect(refererMap).toContain(
+      '~*%2fuser%2fauth%2fwechat-oa%2fcomplete "[redacted]";'
+    );
+    expect(refererMap).toContain('~*handoff%3d "[redacted]";');
+
+    // A login/sign-up URL percent-encodes the completion redirect in its
+    // Referer; the literal pattern does not match it.
+    const refererPatterns = [
+      ...refererMap.matchAll(/~[*]?(\S+) "\[redacted\]";/g),
+    ].map(match => new RegExp(match[1], 'i'));
+    const encodedReferer =
+      'https://www.omnibox.pro/user/login?redirect=' +
+      '%2Fuser%2Fauth%2Fwechat-oa%2Fcomplete%3Fhandoff%3Dcode-1%26mp%3D1%26lng%3Dzh-CN';
+    expect(refererPatterns.some(pattern => pattern.test(encodedReferer))).toBe(
+      true
     );
   });
 

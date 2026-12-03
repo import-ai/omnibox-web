@@ -11,8 +11,10 @@ import {
   completionFailure,
   dropHandoffParam,
   hasStoredCredential,
+  isHandoffRedeemed,
   isMiniProgramEnvironment,
   isUnauthorized,
+  markHandoffRedeemed,
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
@@ -150,11 +152,15 @@ describe('wechatOaComplete helpers', () => {
 
   it('remembers the session token under its handoff code', () => {
     expect(readHandoffToken('code-1')).toBeNull();
+    expect(isHandoffRedeemed('code-1')).toBe(false);
 
     storeHandoffToken('code-1', 'token-1');
+    markHandoffRedeemed('code-1');
 
     expect(readHandoffToken('code-1')).toBe('token-1');
     expect(readHandoffToken('code-2')).toBeNull();
+    expect(isHandoffRedeemed('code-1')).toBe(true);
+    expect(isHandoffRedeemed('code-2')).toBe(false);
   });
 
   it.each([
@@ -215,7 +221,7 @@ describe('wechatOaComplete helpers', () => {
 
     expect(get).toHaveBeenCalledWith('/wechat/js-sdk/signature', {
       params: {
-        url: 'https://omnibox.pro/user/auth/wechat-oa/complete?handoff=code-1&mp=1',
+        url: 'https://omnibox.pro/user/auth/wechat-oa/complete?mp=1',
       },
       mute: true,
     });

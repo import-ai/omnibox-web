@@ -51,6 +51,7 @@ export interface WechatOaRestartResult {
 }
 
 const HANDOFF_STORAGE_PREFIX = 'wechat_oa_handoff:';
+const HANDOFF_REDEEMED_PREFIX = 'wechat_oa_handoff_redeemed:';
 
 interface WechatJssdk {
   config: (options: Record<string, unknown>) => void;
@@ -117,6 +118,29 @@ export function storeHandoffToken(code: string, token: string): void {
   } catch {
     // Restricted web-views can block sessionStorage; the in-memory token
     // still carries this page load.
+  }
+}
+
+/**
+ * A code is redeemed once even when its token was cached beforehand (the
+ * switch-account flow stores the fresh session token before the login
+ * redirect). Skipping the redeem would leave the code live for the session
+ * TTL after it has left the address bar.
+ */
+export function markHandoffRedeemed(code: string): void {
+  try {
+    sessionStorage.setItem(`${HANDOFF_REDEEMED_PREFIX}${code}`, '1');
+  } catch {
+    // Without the mark the page redeems again on the next load; the server
+    // rejects the consumed code, and the cached-token fallback still runs.
+  }
+}
+
+export function isHandoffRedeemed(code: string): boolean {
+  try {
+    return sessionStorage.getItem(`${HANDOFF_REDEEMED_PREFIX}${code}`) === '1';
+  } catch {
+    return false;
   }
 }
 
@@ -283,10 +307,15 @@ export async function prepareWechatCloseWindow(): Promise<boolean> {
     if (!getWechatJssdk()) await loadWechatJssdk();
     const wx = getWechatJssdk();
     if (!wx) return false;
+    // The signature URL is built from the page URL and lands in the server's
+    // application log; never send the live handoff code with it.
+    const signatureUrl = new URL(window.location.href);
+    signatureUrl.searchParams.delete('handoff');
+    signatureUrl.hash = '';
     const signature: WechatJssdkSignature = await http.get(
       '/wechat/js-sdk/signature',
       {
-        params: { url: window.location.href.split('#')[0] },
+        params: { url: signatureUrl.href },
         mute: true,
       }
     );

@@ -20,8 +20,10 @@ import {
   completionFailure,
   dropHandoffParam,
   hasStoredCredential,
+  isHandoffRedeemed,
   isMiniProgramEnvironment,
   isUnauthorized,
+  markHandoffRedeemed,
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
@@ -198,7 +200,7 @@ export default function WechatOaCompletePage() {
       return;
     }
     const cached = readHandoffToken(handoff);
-    if (cached) {
+    if (cached && isHandoffRedeemed(handoff)) {
       dropHandoffParam(handoff);
       setToken(cached);
       return;
@@ -206,10 +208,27 @@ export default function WechatOaCompletePage() {
     redeemWechatOaHandoff(handoff)
       .then(result => {
         storeHandoffToken(handoff, result.token);
+        markHandoffRedeemed(handoff);
         dropHandoffParam(handoff);
         setToken(result.token);
       })
-      .catch(() => setFailure('expired'));
+      .catch((error: unknown) => {
+        if (isUnauthorized(error)) {
+          // A stale JWT makes redeem 401; the handoff is still in the URL, so
+          // clear the credential and let the login return redeem it.
+          clearCredentialAndRequireLogin();
+          return;
+        }
+        if (cached) {
+          // The code was not consumed in time to be useful here, but the
+          // cached session token is; do not retry a dead code on a reload.
+          markHandoffRedeemed(handoff);
+          dropHandoffParam(handoff);
+          setToken(cached);
+          return;
+        }
+        setFailure('expired');
+      });
   }, [handoff, urlError]);
 
   useEffect(() => {

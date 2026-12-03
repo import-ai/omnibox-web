@@ -37,6 +37,8 @@ map $request_uri $log_uri {
 map $http_referer $log_referer {
     default $http_referer;
     ~/user/auth/wechat-oa/complete "[redacted]";
+    ~*%2fuser%2fauth%2fwechat-oa%2fcomplete "[redacted]";
+    ~*handoff%3d "[redacted]";
 }
 
 map $upstream_http_cache_control $cache_control_value {
