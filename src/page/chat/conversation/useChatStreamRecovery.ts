@@ -9,6 +9,7 @@ import {
 } from '@/lib/chatErrors';
 import type { MessageOperator } from '@/page/chat/core/messageOperator';
 import {
+  type ChatBOSResponse,
   MessageStatus,
   OpenAIMessageRole,
 } from '@/page/chat/core/types/chatResponse';
@@ -57,12 +58,21 @@ interface ChatStreamRecoveryOptions {
   loadSnapshot: (query: SnapshotQuery) => Promise<ConversationDetail>;
   createResumeStream: (
     lastEventId?: string,
-    onOpen?: () => void
+    onOpen?: () => void,
+    onUserMessage?: (event: ChatBOSResponse) => void,
+    ownsDraft?: () => boolean
   ) => ResumableStream;
 }
 
+interface PendingEdit {
+  pendingRequestId: string;
+  branchNodeId: string | null;
+  onAccepted: () => void;
+  ownsDraft?: () => boolean;
+}
+
 interface RecoverOptions {
-  branchNodeId?: string;
+  branchNodeId?: string | null;
   initialConversation?: ConversationDetail;
   // Local user message whose delivery is in doubt.
   pendingRequestId?: string;
@@ -95,6 +105,7 @@ export default function useChatStreamRecovery(
   const stateRef = useRef<StreamState>('connected');
   const cursorRef = useRef<string | undefined>(undefined);
   const activeStreamRef = useRef<RecoverableStream | undefined>(undefined);
+  const pendingEditRef = useRef<PendingEdit | undefined>(undefined);
   const runningRef = useRef(false);
   const suppressedRef = useRef(false);
   const generationRef = useRef(0);
@@ -121,8 +132,16 @@ export default function useChatStreamRecovery(
 
   // Track a stream started elsewhere (a send or the bootstrap resume) so a
   // later recovery can read its cursor and close the reader.
-  const track = useCallback((stream: RecoverableStream) => {
+  const track = useCallback((stream: RecoverableStream, edit?: PendingEdit) => {
     activeStreamRef.current = stream;
+    pendingEditRef.current = edit;
+  }, []);
+
+  const settleEdit = useCallback((requestId?: string, accepted = false) => {
+    const edit = pendingEditRef.current;
+    if (!edit || edit.pendingRequestId !== requestId) return;
+    pendingEditRef.current = undefined;
+    if (accepted) edit.onAccepted();
   }, []);
 
   const untrack = useCallback((stream: RecoverableStream) => {
@@ -201,23 +220,40 @@ export default function useChatStreamRecovery(
       snapshot: ConversationDetail,
       revisions: Record<string, number>,
       requestId?: string,
-      stale: () => boolean = () => false
+      stale: () => boolean = () => false,
+      ownsDraft?: () => boolean
     ) => {
       optionsRef.current.setConversation(previous => {
         if (stale() || previous.id !== snapshot.id) return previous;
         const merged = mergeRecoverySnapshot(previous, snapshot, revisions);
-        return requestId ? adoptAcceptedRequest(merged, requestId) : merged;
+        const reconciled = requestId
+          ? adoptAcceptedRequest(merged, requestId)
+          : merged;
+        if (ownsDraft?.() !== false) return reconciled;
+        // Reconcile the delivery without replacing the branch hosting a newer draft.
+        return {
+          ...previous,
+          mapping: reconciled.mapping,
+        };
       });
     },
     []
   );
 
   const resumeOnce = useCallback(
-    async (cursor: string | undefined, stale: () => boolean) => {
+    async (
+      cursor: string | undefined,
+      stale: () => boolean,
+      onUserMessage?: (event: ChatBOSResponse) => void,
+      ownsDraft?: () => boolean
+    ) => {
       const current = optionsRef.current;
-      const stream = current.createResumeStream(cursor, () => {
+      const onOpen = () => {
         if (!stale()) updateState('connected');
-      });
+      };
+      const stream = ownsDraft
+        ? current.createResumeStream(cursor, onOpen, onUserMessage, ownsDraft)
+        : current.createResumeStream(cursor, onOpen, onUserMessage);
       activeStreamRef.current = stream;
       current.askAbortRef.current = stream.cancel ?? null;
       current.detachStreamRef.current = stream.destroy ?? null;
@@ -243,6 +279,19 @@ export default function useChatStreamRecovery(
       if (suppressedRef.current || (runningRef.current && !params.force))
         return;
 
+      const edit = pendingEditRef.current;
+      if (
+        edit &&
+        (!params.pendingRequestId ||
+          params.pendingRequestId === edit.pendingRequestId)
+      ) {
+        params = {
+          ...params,
+          pendingRequestId: edit.pendingRequestId,
+          branchNodeId: edit.branchNodeId,
+        };
+      }
+
       const committed = optionsRef.current.conversationRef.current;
       const local = activeLeaf(committed)
         ? committed
@@ -252,7 +301,8 @@ export default function useChatStreamRecovery(
         return;
       }
       if (!isOnline()) {
-        if (hasUnfinishedTurn(local)) updateState('offline');
+        if (params.pendingRequestId || hasUnfinishedTurn(local))
+          updateState('offline');
         return;
       }
 
@@ -296,9 +346,11 @@ export default function useChatStreamRecovery(
             // replay events this page already shows.
             const revisions = snapshotRevisions(before);
             const snapshot = await optionsRef.current.loadSnapshot(
-              params.branchNodeId
-                ? { branch_node_id: params.branchNodeId }
-                : snapshotQuery(before)
+              params.branchNodeId === null
+                ? {}
+                : params.branchNodeId
+                  ? { branch_node_id: params.branchNodeId }
+                  : snapshotQuery(before)
             );
             if (stale()) return;
 
@@ -308,15 +360,25 @@ export default function useChatStreamRecovery(
             const resumeCursor =
               cursorOverride ??
               cursorRef.current ??
-              resumeStreamCursor(params.branchNodeId ? snapshot : before);
+              resumeStreamCursor(
+                params.branchNodeId !== undefined ? snapshot : before
+              );
 
             const acceptedBefore =
-              localRequest && findAcceptedRequest(snapshot, localRequest);
+              localRequest &&
+              findAcceptedRequest(snapshot, localRequest, Boolean(edit));
+            if (acceptedBefore) settleEdit(requestId, true);
             if (
               isReplyComplete(snapshot) &&
               (!localRequest || acceptedBefore)
             ) {
-              mergeSnapshot(snapshot, revisions, requestId, stale);
+              mergeSnapshot(
+                snapshot,
+                revisions,
+                requestId,
+                stale,
+                edit?.ownsDraft
+              );
               cursorRef.current = undefined;
               updateState('connected');
               return;
@@ -343,27 +405,60 @@ export default function useChatStreamRecovery(
               return changed ? { ...previous, mapping } : previous;
             });
             cursorOverride = undefined;
-            const terminal = await resumeOnce(resumeCursor, stale);
+            let acceptedDuringResume = false;
+            const terminal = await resumeOnce(
+              resumeCursor,
+              stale,
+              edit && requestId === edit.pendingRequestId
+                ? event => {
+                    if (stale() || event.attrs?.client_request_id !== requestId)
+                      return;
+                    acceptedDuringResume = true;
+                    settleEdit(requestId, true);
+                  }
+                : undefined,
+              edit?.ownsDraft
+            );
             if (stale()) return;
             const current = optionsRef.current.conversationRef.current;
             const afterRevisions = snapshotRevisions(current);
             const after = await optionsRef.current.loadSnapshot(
-              snapshotQuery(current)
+              acceptedBefore && params.branchNodeId !== undefined
+                ? { branch_node_id: acceptedBefore.id }
+                : params.branchNodeId === null
+                  ? {}
+                  : params.branchNodeId && requestId
+                    ? { branch_node_id: params.branchNodeId }
+                    : snapshotQuery(current)
             );
             if (stale()) return;
+            const acceptedAfter =
+              localRequest &&
+              findAcceptedRequest(after, localRequest, Boolean(edit));
+            if (acceptedAfter) settleEdit(requestId, true);
             if (
               localRequest &&
               requestId &&
-              !findAcceptedRequest(after, localRequest) &&
+              !acceptedBefore &&
+              !acceptedDuringResume &&
+              !acceptedAfter &&
               isLocalRequestMessage(current.mapping[requestId])
             ) {
               cursorRef.current = undefined;
+              settleEdit(requestId);
               markUndelivered(requestId);
               return;
             }
-            mergeSnapshot(after, afterRevisions, requestId, stale);
+            mergeSnapshot(
+              after,
+              afterRevisions,
+              requestId,
+              stale,
+              edit?.ownsDraft
+            );
             if (!terminal && activeLeaf(after) && !isReplyComplete(after)) {
-              markInterrupted(undefined, after);
+              if (edit?.ownsDraft?.() === false) updateState('interrupted');
+              else markInterrupted(undefined, after);
               return;
             }
             cursorRef.current = undefined;
@@ -378,6 +473,14 @@ export default function useChatStreamRecovery(
               }
               attempt += 1;
               if (attempt >= MAX_RECOVERY_ATTEMPTS) {
+                if (
+                  edit &&
+                  (pendingEditRef.current === edit ||
+                    edit.ownsDraft?.() === false)
+                ) {
+                  updateState('interrupted');
+                  return;
+                }
                 if (
                   isLocalUserRequestMessage(
                     activeLeaf(optionsRef.current.conversationRef.current)
@@ -403,7 +506,12 @@ export default function useChatStreamRecovery(
               updateState('connected');
               return;
             }
-            markInterrupted(error);
+            if (
+              edit &&
+              (pendingEditRef.current === edit || edit.ownsDraft?.() === false)
+            )
+              updateState('interrupted');
+            else markInterrupted(error);
             return;
           }
         }
@@ -418,6 +526,7 @@ export default function useChatStreamRecovery(
       mergeSnapshot,
       releaseStream,
       resumeOnce,
+      settleEdit,
       updateState,
     ]
   );
@@ -429,6 +538,7 @@ export default function useChatStreamRecovery(
     runningRef.current = false;
     suppressedRef.current = false;
     cursorRef.current = undefined;
+    pendingEditRef.current = undefined;
     activeStreamRef.current?.destroy?.();
     releaseStream();
     updateState('connected');
@@ -440,6 +550,7 @@ export default function useChatStreamRecovery(
     runningRef.current = false;
     suppressedRef.current = true;
     cursorRef.current = undefined;
+    pendingEditRef.current = undefined;
     activeStreamRef.current?.destroy?.();
     releaseStream();
     updateState('connected');
@@ -460,6 +571,7 @@ export default function useChatStreamRecovery(
     activeStreamRef.current?.destroy?.();
     releaseStream();
     cursorRef.current = undefined;
+    pendingEditRef.current = undefined;
     suppressedRef.current = false;
     updateState('connected');
   }, [options.conversationId, options.scopeKey, releaseStream, updateState]);
@@ -499,5 +611,16 @@ export default function useChatStreamRecovery(
     () => runningRef.current || stateRef.current === 'offline',
     []
   );
-  return { streamState, recover, reset, stop, track, untrack, isRecovering };
+  const hasPendingEdit = useCallback(() => Boolean(pendingEditRef.current), []);
+  return {
+    streamState,
+    recover,
+    reset,
+    stop,
+    track,
+    untrack,
+    settleEdit,
+    hasPendingEdit,
+    isRecovering,
+  };
 }
