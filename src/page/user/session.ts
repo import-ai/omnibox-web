@@ -6,13 +6,14 @@ interface SessionResponse {
 }
 
 export async function readSessionUser(
-  signal: AbortSignal
+  signal: AbortSignal,
+  bearerToken?: string
 ): Promise<string | null> {
-  // Verify the browser's HttpOnly cookie without injecting a stored bearer
-  // token or triggering the standard HTTP client's login redirect.
+  // Verify one credential at a time without invoking global auth handling.
   const response = await fetch(`${API_BASE_URL}/user/me`, {
     cache: 'no-store',
-    credentials: 'same-origin',
+    credentials: bearerToken ? 'omit' : 'same-origin',
+    ...(bearerToken && { headers: { Authorization: `Bearer ${bearerToken}` } }),
     signal,
   });
   if (response.status === 401) return null;
