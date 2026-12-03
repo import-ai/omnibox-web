@@ -9,12 +9,17 @@ import {
   completePageError,
   completeWechatOaOnboarding,
   completionFailure,
+  dropHandoffParam,
   hasStoredCredential,
   isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
+  readHandoffToken,
+  rebindWechatOaOnboarding,
+  redeemWechatOaHandoff,
   redirectToLogin,
   restartWechatOaOnboarding,
+  storeHandoffToken,
   switchAccountToOnboarding,
   wechatOaOnboardingRedirectTarget,
 } from './wechatOaComplete';
@@ -47,8 +52,9 @@ describe('wechatOaComplete helpers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
     delete (window as unknown as { wx?: unknown }).wx;
-    setLocation('/user/auth/wechat-oa/complete', '?token=token-1');
+    setLocation('/user/auth/wechat-oa/complete', '?handoff=code-1&mp=1');
   });
 
   afterEach(() => {
@@ -77,11 +83,14 @@ describe('wechatOaComplete helpers', () => {
   });
 
   it('redirects to login with the current page URL preserved', () => {
-    setLocation('/user/auth/wechat-oa/complete', '?token=token-1');
+    setLocation(
+      '/user/auth/wechat-oa/complete',
+      '?handoff=code-1&mp=1&lng=zh-CN'
+    );
     redirectToLogin();
     expect(window.location.replace).toHaveBeenCalledWith(
       `/user/login?redirect=${encodeURIComponent(
-        '/user/auth/wechat-oa/complete?token=token-1'
+        '/user/auth/wechat-oa/complete?handoff=code-1&mp=1&lng=zh-CN'
       )}`
     );
   });
@@ -110,6 +119,43 @@ describe('wechatOaComplete helpers', () => {
     );
   });
 
+  it('posts the rebind with only the session token', async () => {
+    post.mockResolvedValue({ wechat: { status: 'linked' } });
+
+    await rebindWechatOaOnboarding('token-1');
+
+    expect(post).toHaveBeenCalledWith(
+      '/wechat-oa/onboarding/rebind',
+      { token: 'token-1' },
+      { skipAuthRedirect: true, mute: true }
+    );
+  });
+
+  it('redeems a handoff code for the session token', async () => {
+    const result = {
+      token: 'token-1',
+      expires_at: '2026-12-02T01:00:00.000Z',
+    };
+    post.mockResolvedValue(result);
+
+    await expect(redeemWechatOaHandoff('code-1')).resolves.toEqual(result);
+
+    expect(post).toHaveBeenCalledWith(
+      '/wechat-oa/onboarding/handoff/redeem',
+      { code: 'code-1' },
+      { skipAuthRedirect: true, mute: true }
+    );
+  });
+
+  it('remembers the session token under its handoff code', () => {
+    expect(readHandoffToken('code-1')).toBeNull();
+
+    storeHandoffToken('code-1', 'token-1');
+
+    expect(readHandoffToken('code-1')).toBe('token-1');
+    expect(readHandoffToken('code-2')).toBeNull();
+  });
+
   it.each([
     [400, 'wechat_oa_onboarding_invalid', 'expired'],
     [403, 'wechat_oa_onboarding_unverified', 'unverified'],
@@ -131,12 +177,12 @@ describe('wechatOaComplete helpers', () => {
 
   it.each([
     [
-      '/user/auth/wechat-oa/complete?token=t',
-      '/user/auth/wechat-oa/complete?token=t',
+      '/user/auth/wechat-oa/complete?handoff=code-1',
+      '/user/auth/wechat-oa/complete?handoff=code-1',
     ],
     [
-      'https://omnibox.pro/user/auth/wechat-oa/complete?token=t',
-      '/user/auth/wechat-oa/complete?token=t',
+      'https://omnibox.pro/user/auth/wechat-oa/complete?handoff=code-1',
+      '/user/auth/wechat-oa/complete?handoff=code-1',
     ],
   ])('honors the onboarding completion redirect %s', (redirect, expected) => {
     expect(wechatOaOnboardingRedirectTarget(redirect)).toBe(expected);
@@ -168,7 +214,7 @@ describe('wechatOaComplete helpers', () => {
 
     expect(get).toHaveBeenCalledWith('/wechat/js-sdk/signature', {
       params: {
-        url: 'https://omnibox.pro/user/auth/wechat-oa/complete?token=token-1',
+        url: 'https://omnibox.pro/user/auth/wechat-oa/complete?handoff=code-1&mp=1',
       },
       mute: true,
     });
@@ -202,16 +248,48 @@ describe('wechatOaComplete helpers', () => {
   });
 });
 
+describe('handoff URL cleanup', () => {
+  it('drops only the handoff parameter from the address bar', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/user/auth/wechat-oa/complete?handoff=code-1&mp=1&lng=zh-CN'
+    );
+
+    dropHandoffParam();
+
+    expect(window.location.pathname).toBe('/user/auth/wechat-oa/complete');
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get('handoff')).toBeNull();
+    expect(params.get('mp')).toBe('1');
+    expect(params.get('lng')).toBe('zh-CN');
+  });
+
+  it('leaves a URL without a handoff parameter alone', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/user/auth/wechat-oa/complete?mp=1&lng=zh-CN'
+    );
+
+    dropHandoffParam();
+
+    expect(window.location.search).toBe('?mp=1&lng=zh-CN');
+  });
+});
+
 describe('account switching', () => {
-  it('posts the restart request', async () => {
+  it('posts the restart request with the session token', async () => {
     post.mockResolvedValue({
       token: 'next',
       expires_at: '2026-12-02T01:00:00.000Z',
+      handoff: 'code-2',
     });
 
     await expect(restartWechatOaOnboarding('token-1')).resolves.toEqual({
       token: 'next',
       expires_at: '2026-12-02T01:00:00.000Z',
+      handoff: 'code-2',
     });
     expect(post).toHaveBeenCalledWith(
       '/wechat-oa/onboarding/restart',
@@ -220,17 +298,27 @@ describe('account switching', () => {
     );
   });
 
-  it('clears the credential and redirects the switch to the fresh session', () => {
-    setLocation('/user/auth/wechat-oa/complete', '?token=old&mp=1&lng=zh-CN');
+  it('clears the credential and redirects the switch with the new handoff', () => {
+    setLocation(
+      '/user/auth/wechat-oa/complete',
+      '?handoff=old-code&mp=1&lng=zh-CN'
+    );
+    sessionStorage.clear();
 
-    switchAccountToOnboarding('new-token');
+    switchAccountToOnboarding('new-token', 'new-code');
 
     expect(removeGlobalCredential).toHaveBeenCalled();
+    expect(readHandoffToken('new-code')).toBe('new-token');
     expect(window.location.href).toBe(
       `/user/login?redirect=${encodeURIComponent(
-        '/user/auth/wechat-oa/complete?token=new-token&mp=1&lng=zh-CN'
+        '/user/auth/wechat-oa/complete?handoff=new-code&mp=1&lng=zh-CN'
       )}`
     );
+
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: originalLocation,
+    });
   });
 });
 

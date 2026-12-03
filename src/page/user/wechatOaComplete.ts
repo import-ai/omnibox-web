@@ -39,6 +39,19 @@ export interface WechatOaCompleteResult {
   expires_at?: string;
 }
 
+export interface WechatOaRedeemResult {
+  token: string;
+  expires_at: string;
+}
+
+export interface WechatOaRestartResult {
+  token: string;
+  expires_at: string;
+  handoff: string;
+}
+
+const HANDOFF_STORAGE_PREFIX = 'wechat_oa_handoff:';
+
 interface WechatJssdk {
   config: (options: Record<string, unknown>) => void;
   closeWindow: () => void;
@@ -85,60 +98,99 @@ export function clearCredentialAndRequireLogin(): void {
   redirectToLogin();
 }
 
+/**
+ * The one-time handoff code in the completion URL maps to a session token.
+ * The token is remembered per code so a reload, or the return from the login
+ * page, never has to redeem (and consume) the code a second time.
+ */
+export function readHandoffToken(code: string): string | null {
+  try {
+    return sessionStorage.getItem(`${HANDOFF_STORAGE_PREFIX}${code}`);
+  } catch {
+    return null;
+  }
+}
+
+export function storeHandoffToken(code: string, token: string): void {
+  try {
+    sessionStorage.setItem(`${HANDOFF_STORAGE_PREFIX}${code}`, token);
+  } catch {
+    // Restricted web-views can block sessionStorage; the in-memory token
+    // still carries this page load.
+  }
+}
+
+/** Drops the used one-time code from the address bar. */
+export function dropHandoffParam(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('handoff')) return;
+  url.searchParams.delete('handoff');
+  window.history.replaceState(
+    window.history.state,
+    '',
+    `${url.pathname}${url.search}${url.hash}`
+  );
+}
+
+/** Exchanges the handoff code for the onboarding session token. */
+export async function redeemWechatOaHandoff(
+  code: string
+): Promise<WechatOaRedeemResult> {
+  return http.post(
+    '/wechat-oa/onboarding/handoff/redeem',
+    { code },
+    { skipAuthRedirect: true, mute: true }
+  );
+}
+
 export async function completeWechatOaOnboarding(
-  token: string,
-  mpProof?: string
+  token: string
 ): Promise<WechatOaCompleteResult> {
   return http.post(
     '/wechat-oa/onboarding/complete',
-    { token, ...(mpProof ? { mp_proof: mpProof } : {}) },
+    { token },
     { skipAuthRedirect: true, mute: true }
   );
 }
 
 /** Rebinds the account's WeChat login and assistant to the current WeChat. */
 export async function rebindWechatOaOnboarding(
-  token: string,
-  mpProof?: string
+  token: string
 ): Promise<WechatOaCompleteResult> {
   return http.post(
     '/wechat-oa/onboarding/rebind',
-    { token, ...(mpProof ? { mp_proof: mpProof } : {}) },
+    { token },
     { skipAuthRedirect: true, mute: true }
   );
 }
 
-export interface WechatOaRestartResult {
-  token: string;
-  expires_at: string;
-  mp_proof?: string;
-}
-
 /** Mints a fresh onboarding session so another account can complete it. */
 export async function restartWechatOaOnboarding(
-  token: string,
-  mpProof?: string
+  token: string
 ): Promise<WechatOaRestartResult> {
   return http.post(
     '/wechat-oa/onboarding/restart',
-    { token, ...(mpProof ? { mp_proof: mpProof } : {}) },
+    { token },
     { skipAuthRedirect: true, mute: true }
   );
 }
 
 /**
  * Clear the credential and reload the login page against the fresh session;
- * the user logs into another account and the completion runs for it.
+ * the user logs into another account and the completion runs for it. The
+ * session token is kept under the new handoff code so the returning page
+ * needs no second redemption.
  */
 export function switchAccountToOnboarding(
   nextToken: string,
-  mpProof?: string
+  handoff: string
 ): void {
+  storeHandoffToken(handoff, nextToken);
   removeGlobalCredential();
   const language = new URLSearchParams(window.location.search).get('lng');
-  const completion = `/user/auth/wechat-oa/complete?token=${encodeURIComponent(nextToken)}&mp=1${
+  const completion = `/user/auth/wechat-oa/complete?handoff=${encodeURIComponent(handoff)}&mp=1${
     language ? `&lng=${encodeURIComponent(language)}` : ''
-  }${mpProof ? `&mp_proof=${encodeURIComponent(mpProof)}` : ''}`;
+  }`;
   window.location.href = `/user/login?redirect=${encodeURIComponent(completion)}`;
 }
 

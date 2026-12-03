@@ -18,12 +18,16 @@ import {
   completePageError,
   completeWechatOaOnboarding,
   completionFailure,
+  dropHandoffParam,
   hasStoredCredential,
   isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
+  readHandoffToken,
   rebindWechatOaOnboarding,
+  redeemWechatOaHandoff,
   restartWechatOaOnboarding,
+  storeHandoffToken,
   switchAccountToOnboarding,
   type WechatOaCompleteError,
   type WechatOaCompleteResult,
@@ -42,6 +46,11 @@ interface Row {
 
 function titleKey(result: WechatOaCompleteResult | null): string {
   if (!result) return 'wechat_oa_onboarding.title_failure';
+  // Only a linked WeChat can produce a success screen; a login conflict keeps
+  // its failure title even if the assistant row would otherwise be pending.
+  if (result.wechat.status !== 'linked') {
+    return 'wechat_oa_onboarding.title_failure';
+  }
   if (result.assistant.status === 'bound') {
     return 'wechat_oa_onboarding.title_bound';
   }
@@ -113,11 +122,12 @@ export default function WechatOaCompletePage() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
   const urlError = completePageError(params.get('error'));
-  const token = params.get('token');
-  // Issued by mp-authorize to the mini program that proved the WeChat; the
-  // mini program appends it to this page's URL.
-  const mpProof = params.get('mp_proof') ?? undefined;
+  // The one-time handoff code: the session token and the mini program proof
+  // never travel in this page's URL (nginx logs full request URIs and
+  // Referer headers).
+  const handoff = params.get('handoff') ?? undefined;
   const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
+  const [token, setToken] = useState<string | null>(null);
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
   const [failure, setFailure] = useState<PageFailure | null>(urlError);
   const [retrying, setRetrying] = useState(false);
@@ -127,44 +137,46 @@ export default function WechatOaCompletePage() {
     'complete' | 'rebind' | 'switch'
   >('complete');
   const started = useRef(false);
+  const startedComplete = useRef(false);
 
   const complete = useCallback(() => {
+    if (!token) return Promise.resolve();
     setRetryAction('complete');
-    return completeWechatOaOnboarding(token ?? '', mpProof)
+    return completeWechatOaOnboarding(token)
       .then(setResult)
       .catch((error: unknown) => {
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       });
-  }, [token, mpProof]);
+  }, [token]);
 
   const rebind = useCallback(() => {
     if (!token || rebinding) return;
     setRebinding(true);
     setFailure(null);
     setRetryAction('rebind');
-    rebindWechatOaOnboarding(token, mpProof)
+    rebindWechatOaOnboarding(token)
       .then(setResult)
       .catch((error: unknown) => {
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       })
       .finally(() => setRebinding(false));
-  }, [token, mpProof, rebinding]);
+  }, [token, rebinding]);
 
   const switchAccount = useCallback(() => {
     if (!token || switching) return;
     setSwitching(true);
     setFailure(null);
     setRetryAction('switch');
-    restartWechatOaOnboarding(token, mpProof)
-      .then(result => switchAccountToOnboarding(result.token, result.mp_proof))
+    restartWechatOaOnboarding(token)
+      .then(result => switchAccountToOnboarding(result.token, result.handoff))
       .catch((error: unknown) => {
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       })
       .finally(() => setSwitching(false));
-  }, [token, mpProof, switching]);
+  }, [token, switching]);
 
   useEffect(() => {
     if (!miniProgram) void prepareWechatCloseWindow();
@@ -174,7 +186,7 @@ export default function WechatOaCompletePage() {
     if (started.current) return;
     started.current = true;
     if (urlError) return;
-    if (!token) {
+    if (!handoff) {
       setFailure('expired');
       return;
     }
@@ -182,24 +194,43 @@ export default function WechatOaCompletePage() {
       clearCredentialAndRequireLogin();
       return;
     }
+    const cached = readHandoffToken(handoff);
+    if (cached) {
+      dropHandoffParam();
+      setToken(cached);
+      return;
+    }
+    redeemWechatOaHandoff(handoff)
+      .then(result => {
+        storeHandoffToken(handoff, result.token);
+        dropHandoffParam();
+        setToken(result.token);
+      })
+      .catch(() => setFailure('expired'));
+  }, [handoff, urlError]);
+
+  useEffect(() => {
+    if (!token || startedComplete.current) return;
+    startedComplete.current = true;
     void complete();
-  }, [token, urlError, complete]);
+  }, [token, complete]);
 
   // The pending row asks the user to bind from the service account; when they
-  // come back, re-ask the server so the row reflects the new binding.
+  // come back, re-ask the server so the row reflects the new binding. Conflict
+  // screens (conflict_account / conflict_wechat) never become bindable this
+  // way, so they do not re-post.
   const assistantPending = Boolean(
     result &&
     (result.assistant.status === 'select' ||
       result.assistant.status === 'create' ||
-      result.assistant.status === 'blocked' ||
-      result.assistant.status === 'paused')
+      result.assistant.status === 'blocked')
   );
 
   useEffect(() => {
     if (!assistantPending || !token) return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
-      completeWechatOaOnboarding(token, mpProof)
+      completeWechatOaOnboarding(token)
         .then(setResult)
         .catch((error: unknown) => {
           if (isUnauthorized(error)) clearCredentialAndRequireLogin();
@@ -208,7 +239,7 @@ export default function WechatOaCompletePage() {
     };
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
-  }, [assistantPending, token, mpProof]);
+  }, [assistantPending, token]);
 
   const retry = () => {
     if (retryAction === 'rebind') {

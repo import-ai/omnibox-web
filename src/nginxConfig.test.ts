@@ -71,6 +71,30 @@ describe('nginx routes', () => {
     expect(notFoundPage).toContain('404 页面未找到');
   });
 
+  it('redacts onboarding credentials from access logs', () => {
+    expect(config).toMatch(/"uri":"\$log_uri",/);
+    expect(config).toMatch(/"referer":"\$log_referer",/);
+
+    const mapBlock = (name: string) =>
+      config.split(`map ${name} {`)[1]?.split('}')[0] ?? '';
+    const uriMap = mapBlock('$request_uri $log_uri');
+    const redactedPaths = [
+      '/user/auth/wechat-oa/complete',
+      '/user/login',
+      '/user/sign-up',
+      '/user/verify-otp',
+      '/api/v1/wechat-oa/onboarding/authorize',
+      '/api/v1/wechat/js-sdk/signature',
+    ];
+    for (const path of redactedPaths) {
+      expect(uriMap).toContain(`~^${path} $uri;`);
+    }
+    expect(uriMap).toContain('default $request_uri;');
+    expect(mapBlock('$http_referer $log_referer')).toContain(
+      '~/user/auth/wechat-oa/complete "[redacted]";'
+    );
+  });
+
   it('falls back to the browser language when storage is unavailable', () => {
     const script = notFoundPage.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     const elements = {
