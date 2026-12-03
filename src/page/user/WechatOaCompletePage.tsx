@@ -182,6 +182,31 @@ export default function WechatOaCompletePage() {
     void complete();
   }, [token, urlError, complete]);
 
+  // The pending row asks the user to bind from the service account; when they
+  // come back, re-ask the server so the row reflects the new binding.
+  const assistantPending = Boolean(
+    result &&
+    (result.assistant.status === 'select' ||
+      result.assistant.status === 'create' ||
+      result.assistant.status === 'blocked' ||
+      result.assistant.status === 'paused')
+  );
+
+  useEffect(() => {
+    if (!assistantPending || !token) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      completeWechatOaOnboarding(token)
+        .then(setResult)
+        .catch((error: unknown) => {
+          if (isUnauthorized(error)) clearCredentialAndRequireLogin();
+          // A background refresh keeps the last result on other errors.
+        });
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [assistantPending, token]);
+
   const retry = () => {
     if (retryAction === 'rebind') {
       rebind();

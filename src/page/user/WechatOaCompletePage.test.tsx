@@ -250,6 +250,33 @@ describe('WechatOaCompletePage', () => {
     expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
   });
 
+  it('refreshes a pending assistant row when the page becomes visible', async () => {
+    mocked.completeWechatOaOnboarding
+      .mockResolvedValueOnce({
+        ...linkedBound,
+        assistant: { status: 'select' as const },
+      })
+      .mockResolvedValueOnce(linkedBound);
+
+    await render();
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.assistant.pending_title'
+    );
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.assistant.bound_title'
+    );
+  });
+
   it('clears the credential on a 401 from the completion call', async () => {
     const error = Object.assign(new Error('unauthorized'), {
       response: { status: 401 },
