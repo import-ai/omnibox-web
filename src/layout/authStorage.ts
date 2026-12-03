@@ -8,9 +8,16 @@ const PUBLIC_AUTH_PATH_PREFIXES = [
   '/user/accept-invite',
   '/user/account/delete/confirm',
   '/user/auth/confirm',
+  '/user/auth/miniprogram',
   '/oauth/authorize',
   '/invite/',
 ];
+
+export function isMiniProgramAuthPath(pathname: string): boolean {
+  return (
+    pathname.replace(/\/+$/, '').toLowerCase() === '/user/auth/miniprogram'
+  );
+}
 
 export function isAuthStorageKey(key: string | null): boolean {
   return Boolean(key && AUTH_STORAGE_KEYS.has(key));

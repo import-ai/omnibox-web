@@ -18,7 +18,10 @@ import type {
 } from '@/page/chat/core/types/conversation';
 import { AssistantMessage } from '@/page/chat/messages/role/AssistantMessage';
 import { ToolMessage } from '@/page/chat/messages/role/ToolMessage';
-import { UserMessage } from '@/page/chat/messages/role/UserMessage';
+import {
+  type EditUserMessage,
+  UserMessage,
+} from '@/page/chat/messages/role/UserMessage';
 import { ConversationShareMessageRow } from '@/page/chat/share/ConversationShareMessageRow';
 import { useShareChatOnly } from '@/page/share/ShareChatOnlyContext';
 
@@ -38,7 +41,7 @@ interface IProps {
   messages: MessageDetail[];
   messageOperator: MessageOperator;
   onRegenerate: (messageId: string) => void;
-  onEdit: (messageId: string, newContent: string) => void;
+  onEdit: EditUserMessage;
   regeneratingParentId?: string | null;
   onShareMessage?: (messageId: string) => void;
   decisionBusy?: DecisionBusy | null;
@@ -132,7 +135,7 @@ function renderMessage(
   conversation: ConversationDetail,
   messageOperator: MessageOperator,
   onRegenerate: (messageId: string) => void,
-  onEdit: (messageId: string, newContent: string) => void,
+  onEdit: EditUserMessage,
   isLastMessage: boolean,
   regeneratingParentId: string | null,
   hideActions: boolean,

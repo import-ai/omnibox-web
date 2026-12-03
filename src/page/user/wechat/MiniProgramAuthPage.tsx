@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Spinner } from '@/components/ui/Spinner';
 
 import WrapperPage from '../WrapperPage';
+import { completeClipSignIn } from './clipSignIn';
 import { completeMiniProgramSignIn } from './miniProgramSignIn';
 
 function getHashParams(): URLSearchParams {
@@ -13,8 +14,31 @@ function getHashParams(): URLSearchParams {
 export default function MiniProgramAuthPage() {
   const { t } = useTranslation();
 
+  const started = useRef(false);
+  const [clipFailed, setClipFailed] = useState(false);
+
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const params = getHashParams();
+    if (params.has('clip_code')) {
+      const clipCode = params.get('clip_code');
+      const wxCode = params.get('wx_code');
+      history.replaceState(
+        history.state,
+        '',
+        location.pathname + location.search
+      );
+      if (!clipCode || !wxCode) {
+        setClipFailed(true);
+        return;
+      }
+      void completeClipSignIn(clipCode, wxCode)
+        .then(target => location.replace(target))
+        .catch(() => setClipFailed(true));
+      return;
+    }
+
     const uid = params.get('uid');
     const token = params.get('token');
     const redirect = params.get('redirect');
@@ -32,6 +56,19 @@ export default function MiniProgramAuthPage() {
         location.replace('/user/login');
       });
   }, []);
+
+  if (clipFailed) {
+    return (
+      <WrapperPage useCard={false}>
+        <p className="text-center text-sm" role="status">
+          {t('login.clip_login_failed')}
+        </p>
+        <a className="text-center text-sm underline" href="/">
+          {t('login.product_name')}
+        </a>
+      </WrapperPage>
+    );
+  }
 
   return (
     <WrapperPage useCard={false}>

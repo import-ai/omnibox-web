@@ -61,6 +61,7 @@ interface IProps {
   ) => ReactNode;
   initialApprovalMode?: ApprovalMode;
   approvalModeResetKey?: string;
+  onApprovalModeChange?: (mode: ApprovalMode) => void;
   suppressInitialToolRestore?: boolean;
   loading: boolean;
   waitingForAssistantDelta?: boolean;
@@ -69,6 +70,7 @@ interface IProps {
   imageUploadDisabledReason?: string;
   proUnsupported?: boolean;
   initialQuery?: string;
+  onboardingQuery?: string;
   fillQuery?: string;
   steerMessage?: (params: SendMessageParams) => Promise<void>;
   sendMessage: (params: SendMessageParams) => void | Promise<void>;
@@ -92,6 +94,7 @@ export default function ChatArea(props: IProps) {
     renderResourcePicker,
     initialApprovalMode,
     approvalModeResetKey,
+    onApprovalModeChange,
     suppressInitialToolRestore = false,
     loading,
     waitingForAssistantDelta = false,
@@ -100,6 +103,7 @@ export default function ChatArea(props: IProps) {
     imageUploadDisabledReason,
     proUnsupported = false,
     initialQuery,
+    onboardingQuery,
     fillQuery: fillQueryText,
     sendMessage,
     steerMessage,
@@ -160,6 +164,7 @@ export default function ChatArea(props: IProps) {
     saveChatInputImageDraft(draftScope, images);
   }, [draftScope, images]);
   const {
+    isOnboardingQuery,
     approvalMode,
     clearComposerAfterSend,
     composerInitialState,
@@ -181,8 +186,12 @@ export default function ChatArea(props: IProps) {
     initialApprovalMode,
     approvalModeResetKey,
     suppressInitialToolRestore,
-    initialQuery,
+    initialQuery: initialQuery ?? (images.length ? undefined : onboardingQuery),
   });
+
+  useEffect(() => {
+    onApprovalModeChange?.(approvalMode);
+  }, [approvalMode, onApprovalModeChange]);
   // The composer text as of its latest change, read when a failed send decides
   // whether the draft can go back without overwriting something new.
   const composerTextRef = useRef(query);
@@ -330,6 +339,9 @@ export default function ChatArea(props: IProps) {
         try {
           await (steerMessage ?? sendMessage)({
             query: v,
+            ...(composerSurface === 'home' &&
+              isOnboardingQuery &&
+              v === onboardingQuery && { isOnboardingQuery: true }),
             selectedResources: localContext,
             tools: localTools,
             mode,
@@ -404,6 +416,8 @@ export default function ChatArea(props: IProps) {
   }, [
     draftScope,
     namespaceId,
+    isOnboardingQuery,
+    onboardingQuery,
     approvalMode,
     selection,
     disabled,
@@ -432,6 +446,7 @@ export default function ChatArea(props: IProps) {
       sendMessage={params =>
         sendMessage({
           ...params,
+          approvalMode,
           ...(interruptedTurn?.edition && interruptedTurn.level
             ? { edition: interruptedTurn.edition, level: interruptedTurn.level }
             : {}),
