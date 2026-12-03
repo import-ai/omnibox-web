@@ -195,16 +195,20 @@ export function beginPendingQuery(
   query: string,
   parentId?: string,
   attrs?: MessageDetail['attrs'],
-  id: string = uuidv4()
+  id: string = uuidv4(),
+  activate = true
 ): string {
-  operator.add({
-    response_type: 'bos',
-    id,
-    role: OpenAIMessageRole.USER,
-    parentId: parentId || '',
-    created_at: new Date().toISOString(),
-    attrs: { ...attrs, pending_query: true, client_request_id: id },
-  });
+  operator.add(
+    {
+      response_type: 'bos',
+      id,
+      role: OpenAIMessageRole.USER,
+      parentId: parentId || '',
+      created_at: new Date().toISOString(),
+      attrs: { ...attrs, pending_query: true, client_request_id: id },
+    },
+    activate
+  );
   operator.update({ response_type: 'delta', message: { content: query } }, id);
   return id;
 }
@@ -246,6 +250,8 @@ export interface AskOptions {
   followLatest?: boolean;
   // The server put the user message under another parent than requested.
   onReparented?: (parentId: string) => void;
+  onUserMessageAccepted?: () => void;
+  keepCurrentBranchUntilAccepted?: boolean;
 }
 
 export function ask(
@@ -322,7 +328,8 @@ export function ask(
               ? { ...tool_call, status: 'pending' }
               : undefined,
           },
-          pendingQueryId
+          pendingQueryId,
+          !options.keepCurrentBranchUntilAccepted
         )
       : undefined;
   if (pendingId) chatReq.client_request_id = pendingId;
@@ -381,6 +388,10 @@ export function ask(
         chatResponse.id = acceptedId;
         data = JSON.stringify(chatResponse);
       }
+      const acceptsUserMessage =
+        !serverAccepted &&
+        chatResponse.response_type === 'bos' &&
+        chatResponse.role === OpenAIMessageRole.USER;
       if (chatResponse.response_type === 'bos') {
         if (chatResponse.role === OpenAIMessageRole.USER) {
           // The server accepted this request even when the send was seeded
@@ -425,6 +436,7 @@ export function ask(
         }
       }
       messageProcessor(messageOperator, data);
+      if (acceptsUserMessage) options.onUserMessageAccepted?.();
 
       if (
         pendingDisplayParts &&

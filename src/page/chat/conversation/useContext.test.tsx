@@ -357,7 +357,7 @@ describe('useContext conversation cache failures', () => {
     expect(jest.mocked(ask).mock.calls.at(-1)?.slice(-3)).toEqual([
       'pro',
       'max',
-      { approvalMode: 'auto_approve' },
+      expect.objectContaining({ approvalMode: 'auto_approve' }),
     ]);
   });
 

@@ -155,6 +155,7 @@ function serverAncestorId(
 export default function useContext() {
   const app = useApp();
   const { t, i18n } = useTranslation();
+  const editTransportRef = useRef<ReturnType<typeof ask> | null>(null);
   const askAbortRef = useRef<(() => Promise<void>) | null>(null);
   const detachStreamRef = useRef<(() => void) | null>(null);
   const detachActiveStream = useCallback(() => {
@@ -262,10 +263,19 @@ export default function useContext() {
         `/namespaces/${namespaceId}/conversations/${conversationId}/messages`,
         { params: query, mute: true }
       ),
-    createResumeStream: (lastEventId, onOpen) =>
+    createResumeStream: (lastEventId, onOpen, onUserMessage, ownsDraft) =>
       resumeStream(
         conversationId,
-        messageOperator,
+        onUserMessage
+          ? {
+              ...messageOperator,
+              add: event => {
+                const id = messageOperator.add(event, ownsDraft?.() !== false);
+                if (event.role === OpenAIMessageRole.USER) onUserMessage(event);
+                return id;
+              },
+            }
+          : messageOperator,
         `/api/v1/namespaces/${namespaceId}/wizard/stream/resume`,
         lastEventId,
         { channel: 'web' },
@@ -1005,14 +1015,27 @@ export default function useContext() {
     }
   };
 
-  const onEdit = async (messageId: string, newContent: string) => {
+  const onEdit = async (
+    messageId: string,
+    newContent: string,
+    onAccepted?: () => void,
+    ownsDraft?: () => boolean
+  ) => {
     const retryUpload = uploadRetries.current.get(messageId);
     if (retryUpload) return retryUpload();
-    const parentId = serverAncestorId(
-      conversation,
-      conversation.mapping[messageId].parent_id
-    );
     const editedMessage = conversation.mapping[messageId];
+    if (
+      !editedMessage ||
+      loading ||
+      askAbortRef.current ||
+      recovery.isRecovering()
+    )
+      return;
+    if (recovery.hasPendingEdit()) {
+      await recovery.recover({ force: true });
+      return;
+    }
+    const parentId = serverAncestorId(conversation, editedMessage.parent_id);
 
     const {
       originalTools,
@@ -1057,27 +1080,66 @@ export default function useContext() {
           : undefined,
         editedMessage.attrs?.edition,
         editedMessage.attrs?.level,
-        { approvalMode }
+        {
+          approvalMode,
+          keepCurrentBranchUntilAccepted: Boolean(onAccepted),
+          onUserMessageAccepted: () => {
+            if (askFN && detachStreamRef.current === askFN.destroy) {
+              if (askFN.outcome.requestId)
+                recovery.settleEdit(askFN.outcome.requestId, true);
+              else onAccepted?.();
+            }
+          },
+        }
       );
       recovery.reset();
-      recovery.track(askFN);
+      const requestId = askFN.outcome.requestId;
+      recovery.track(
+        askFN,
+        onAccepted && requestId
+          ? {
+              pendingRequestId: requestId,
+              branchNodeId: parentId || null,
+              onAccepted,
+              ownsDraft,
+            }
+          : undefined
+      );
+      editTransportRef.current = askFN;
       askAbortRef.current = askFN.cancel;
       detachStreamRef.current = askFN.destroy;
       await askFN.start();
+      if (detachStreamRef.current !== askFN.destroy) return;
       if (askFN.outcome.transientError) {
-        void recovery.recover({
+        await recovery.recover({
           pendingRequestId: askFN.outcome.acceptedMessageId
             ? undefined
             : askFN.outcome.requestId,
+          branchNodeId:
+            onAccepted && !askFN.outcome.acceptedMessageId
+              ? parentId || null
+              : undefined,
           cursor: askFN.getLastEventId?.(),
         });
+      } else {
+        recovery.settleEdit(requestId);
+        if (
+          onAccepted &&
+          askFN.outcome.failed &&
+          !askFN.outcome.acceptedMessageId
+        ) {
+          toast.error(t('chat.delivery.send_failed'));
+        }
       }
     } finally {
       if (askFN) recovery.untrack(askFN);
+      if (editTransportRef.current === askFN) editTransportRef.current = null;
       if (!askFN || askAbortRef.current === askFN.cancel)
         askAbortRef.current = null;
+      if (askFN && detachStreamRef.current === askFN.destroy)
+        detachStreamRef.current = null;
       setLoading(false);
-      if (!recovery.isRecovering())
+      if (!recovery.isRecovering() && ownsDraft?.() !== false)
         void history.refreshHistory().catch(() => undefined);
     }
   };
@@ -1091,13 +1153,20 @@ export default function useContext() {
       return;
     }
     const cancel = askAbortRef.current;
+    const edit = editTransportRef.current;
+    const editStopTarget =
+      edit && edit.cancel === cancel
+        ? (edit.outcome.lastMessageId ??
+          edit.outcome.acceptedMessageId ??
+          edit.outcome.requestId)
+        : undefined;
     askAbortRef.current = null;
     try {
       await stopStream({
         cancel,
         cancelUrl: `/namespaces/${namespaceId}/wizard/stream/cancel`,
         conversationId,
-        messageId: messages.at(-1)?.id,
+        messageId: editStopTarget ?? messages.at(-1)?.id,
         messageOperator,
         setLoading,
       });
