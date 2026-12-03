@@ -17,7 +17,10 @@ import Phone from '../phone';
 import WeChat from '../wechat';
 import { useH5WechatAuthPoll } from '../wechat/h5WechatAuthSync';
 import Scan from '../wechat/Scan';
-import { wechatOaOnboardingRedirectTarget } from '../wechatOaPaths';
+import {
+  isMiniProgramOnboardingRedirect,
+  wechatOaOnboardingRedirectTarget,
+} from '../wechatOaPaths';
 import WrapperPage from '../WrapperPage';
 import { RegisterForm } from './RegisterForm';
 
@@ -29,6 +32,9 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const modeParam = params.get('mode');
+  const hideExternalOauth = isMiniProgramOnboardingRedirect(
+    params.get('redirect')
+  );
 
   const getInitialContactMethod = (): ContactMethod => {
     if (modeParam === 'email') return 'email';
@@ -68,11 +74,13 @@ export default function RegisterPage() {
               {available => {
                 return (
                   <div className="grid gap-6">
-                    <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
-                      <span className="bg-background text-muted-foreground relative z-10 px-2">
-                        {t('login.or_continue')}
-                      </span>
-                    </div>
+                    {!hideExternalOauth && (
+                      <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
+                        <span className="bg-background text-muted-foreground relative z-10 px-2">
+                          {t('login.or_continue')}
+                        </span>
+                      </div>
+                    )}
                     <TooltipProvider>
                       <div className="grid grid-cols-4 gap-2">
                         {contactMethod === 'phone' ? (
@@ -88,13 +96,15 @@ export default function RegisterPage() {
                             iconOnly
                           />
                         )}
-                        {available.wechat && (
+                        {!hideExternalOauth && available.wechat && (
                           <WeChat onScan={onScan} mode="register" iconOnly />
                         )}
-                        {available.google && (
+                        {!hideExternalOauth && available.google && (
                           <Google mode="register" iconOnly />
                         )}
-                        {available.apple && <Apple mode="register" iconOnly />}
+                        {!hideExternalOauth && available.apple && (
+                          <Apple mode="register" iconOnly />
+                        )}
                       </div>
                     </TooltipProvider>
                   </div>

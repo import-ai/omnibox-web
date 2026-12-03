@@ -20,7 +20,11 @@ const WECHAT_OA_COMPLETE_ERRORS: WechatOaCompleteError[] = [
 
 /** Failures of the completion POST itself, mapped from its status/code. */
 export type WechatOaCompletionFailure =
-  'expired' | 'unverified' | 'account_changed' | 'unavailable';
+  | 'expired'
+  | 'unverified'
+  | 'account_changed'
+  | 'unavailable'
+  | 'identity_mismatch';
 
 export interface WechatOaCompleteResult {
   wechat: {
@@ -91,6 +95,46 @@ export async function completeWechatOaOnboarding(
   );
 }
 
+/** Rebinds the account's WeChat login and assistant to the current WeChat. */
+export async function rebindWechatOaOnboarding(
+  token: string
+): Promise<WechatOaCompleteResult> {
+  return http.post(
+    '/wechat-oa/onboarding/rebind',
+    { token },
+    { skipAuthRedirect: true, mute: true }
+  );
+}
+
+export interface WechatOaRestartResult {
+  token: string;
+  expires_at: string;
+}
+
+/** Mints a fresh onboarding session so another account can complete it. */
+export async function restartWechatOaOnboarding(
+  token: string
+): Promise<WechatOaRestartResult> {
+  return http.post(
+    '/wechat-oa/onboarding/restart',
+    { token },
+    { skipAuthRedirect: true, mute: true }
+  );
+}
+
+/**
+ * Clear the credential and reload the login page against the fresh session;
+ * the user logs into another account and the completion runs for it.
+ */
+export function switchAccountToOnboarding(nextToken: string): void {
+  removeGlobalCredential();
+  const language = new URLSearchParams(window.location.search).get('lng');
+  const completion = `/user/auth/wechat-oa/complete?token=${encodeURIComponent(nextToken)}&mp=1${
+    language ? `&lng=${encodeURIComponent(language)}` : ''
+  }`;
+  window.location.href = `/user/login?redirect=${encodeURIComponent(completion)}`;
+}
+
 export function completionFailure(error: unknown): WechatOaCompletionFailure {
   const response = (
     error as {
@@ -105,6 +149,9 @@ export function completionFailure(error: unknown): WechatOaCompletionFailure {
       : '';
   if (code === 'wechat_oa_onboarding_invalid' || status === 400) {
     return 'expired';
+  }
+  if (code === 'wechat_oa_onboarding_identity_mismatch') {
+    return 'identity_mismatch';
   }
   if (code === 'wechat_oa_onboarding_unverified' || status === 403) {
     return 'unverified';
@@ -123,6 +170,17 @@ export function isUnauthorized(error: unknown): boolean {
 
 export function getWechatJssdk(): WechatJssdk | undefined {
   return (window as unknown as { wx?: WechatJssdk }).wx;
+}
+
+/** WeChat's mini program web-view, where wx.closeWindow is not available. */
+export function isMiniProgramEnvironment(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  const environment = (window as unknown as { __wxjs_environment?: unknown })
+    .__wxjs_environment;
+  if (environment === 'miniprogram') return true;
+  return /miniProgram/i.test(navigator.userAgent);
 }
 
 function loadWechatJssdk(): Promise<void> {

@@ -2083,35 +2083,69 @@
     ]
   },
   "wechat_oa_onboarding": {
-    "errors": {
-      "expired": "This link has expired. Send a message in the OmniBox official account to get a new entry.",
-      "not_wechat": "Open the link the OmniBox official account sent you in WeChat",
-      "oauth_failed": "WeChat authorization failed. Tap the link in the OmniBox official account again",
-      "identity_mismatch": "The WeChat identity does not match this link. Tap the link in the OmniBox official account again",
-      "unverified": "We cannot verify this WeChat right now. Tap the link in the OmniBox official account again, or retry.",
-      "account_changed": "This link was completed with another account. Reopen it from the OmniBox official account.",
-      "unavailable": "The service is temporarily unavailable. Retry in a moment, or continue in the OmniBox official account."
-    },
-    "title_wechat": "WeChat sign-in",
-    "title_assistant": "WeChat AI Assistant",
+    "title_bound": "Binding successful",
+    "title_success": "Signed in",
+    "title_failure": "Binding failed",
     "wechat": {
-      "linked": "Your WeChat sign-in is now linked.",
-      "conflict_wechat": "This WeChat is already linked to another OmniBox account, so it was not linked to this one.",
-      "conflict_account": "This account is already linked to another WeChat, so this WeChat was not linked.",
-      "unverified": "We cannot verify your WeChat identity right now. Tap the link in the OmniBox official account again, or retry."
+      "linked_title": "WeChat sign-in linked",
+      "linked_desc": "You can use this WeChat to sign in to this OmniBox account next time.",
+      "conflict_account_title": "This account is already linked to another WeChat",
+      "conflict_wechat_title": "This WeChat is already linked to another account",
+      "unverified_title": "We can't verify this WeChat yet",
+      "unverified_desc": "Go back to the OmniBox official account, tap the link again, or retry.",
+      "bind_current": "Link this WeChat",
+      "switch_account": "Switch account",
+      "or": "or",
+      "retry": "Retry"
     },
     "assistant": {
-      "bound_created": "Your personal space was created and the WeChat AI Assistant is bound to it.",
-      "bound": "The WeChat AI Assistant is bound to your space: {{namespace}}",
-      "select": "Go back to the official account to see the result or choose a space.",
-      "create": "Go back to the official account and tap 「创建个人空间」 to finish binding.",
-      "blocked": "This account's spaces are bound to another WeChat. Unbind in OmniBox assistant management, or send 「/解绑」 from the bound WeChat, then return to the official account.",
-      "paused": "Not bound yet",
-      "paused_openid_bound_elsewhere": "This WeChat is bound to another account's WeChat AI Assistant. Unbind it in that account first."
+      "bound_title": "WeChat AI Assistant bound",
+      "bound_desc": "Bound to「{{namespace}}」.",
+      "bound_created_desc": "Created and bound to「{{namespace}}」.",
+      "pending_title": "WeChat AI Assistant not bound yet",
+      "select_desc": "Go back to the official account and tap the space you want to bind.",
+      "create_desc": "Go back to the official account and tap「创建个人空间」.",
+      "unbound_title": "WeChat AI Assistant not bound",
+      "paused_desc": "The existing WeChat link was kept; the assistant was not bound automatically.",
+      "failure_title": "WeChat AI Assistant",
+      "failure_desc": "Go back to the official account to see the binding result.",
+      "elsewhere_desc": "This WeChat's assistant is bound to another account. Unbind it in that account first.",
+      "blocked_desc": "This account's spaces are bound to another WeChat. Unbind in OmniBox assistant management, or send「/解绑」from the bound WeChat, then return to the official account.",
+      "pending_reload_desc": "Go back to the official account and tap the link again."
     },
-    "retry": "Retry",
+    "errors": {
+      "expired": {
+        "title": "This link has expired",
+        "desc": "Send a message in the OmniBox official account to get a new entry."
+      },
+      "not_wechat": {
+        "title": "Open this in WeChat",
+        "desc": "Reopen the link from the OmniBox official account conversation."
+      },
+      "oauth_failed": {
+        "title": "WeChat authorization failed",
+        "desc": "Tap the link in the OmniBox official account again."
+      },
+      "identity_mismatch": {
+        "title": "WeChat identity mismatch",
+        "desc": "Tap the link in the OmniBox official account again."
+      },
+      "unverified": {
+        "title": "We can't verify this WeChat yet",
+        "desc": "Go back to the OmniBox official account, tap the link again, or retry."
+      },
+      "account_changed": {
+        "title": "This link was completed by another account",
+        "desc": "Reopen the entry from the OmniBox official account."
+      },
+      "unavailable": {
+        "title": "The service is temporarily unavailable",
+        "desc": "Retry in a moment, or continue in the OmniBox official account."
+      }
+    },
     "loading": "Checking the binding result…",
-    "return_button": "Back to the OmniBox official account",
-    "return_hint": "If it does not return automatically, close this page and go back to the OmniBox official account conversation."
+    "return_button": "Back to the OmniBox WeChat AI Assistant",
+    "return_hint": "If it does not return automatically, close this page and go back to the OmniBox official account conversation.",
+    "return_hint_mp": "Or tap「Close」in the top-right corner to return to the conversation."
   }
 }

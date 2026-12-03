@@ -10,8 +10,12 @@ import {
   completeWechatOaOnboarding,
   completionFailure,
   hasStoredCredential,
+  isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
+  rebindWechatOaOnboarding,
+  restartWechatOaOnboarding,
+  switchAccountToOnboarding,
 } from './wechatOaComplete';
 import WechatOaCompletePage from './WechatOaCompletePage';
 
@@ -46,7 +50,11 @@ jest.mock('./wechatOaComplete', () => ({
   hasStoredCredential: jest.fn(),
   clearCredentialAndRequireLogin: jest.fn(),
   completeWechatOaOnboarding: jest.fn(),
+  rebindWechatOaOnboarding: jest.fn(),
+  restartWechatOaOnboarding: jest.fn(),
+  switchAccountToOnboarding: jest.fn(),
   completionFailure: jest.fn(),
+  isMiniProgramEnvironment: jest.fn(),
   isUnauthorized: jest.fn(),
   prepareWechatCloseWindow: jest.fn(),
   closeWechatWindow: jest.fn(),
@@ -57,7 +65,11 @@ const mocked = {
   hasStoredCredential: jest.mocked(hasStoredCredential),
   clearCredentialAndRequireLogin: jest.mocked(clearCredentialAndRequireLogin),
   completeWechatOaOnboarding: jest.mocked(completeWechatOaOnboarding),
+  rebindWechatOaOnboarding: jest.mocked(rebindWechatOaOnboarding),
+  restartWechatOaOnboarding: jest.mocked(restartWechatOaOnboarding),
+  switchAccountToOnboarding: jest.mocked(switchAccountToOnboarding),
   completionFailure: jest.mocked(completionFailure),
+  isMiniProgramEnvironment: jest.mocked(isMiniProgramEnvironment),
   isUnauthorized: jest.mocked(isUnauthorized),
   prepareWechatCloseWindow: jest.mocked(prepareWechatCloseWindow),
   closeWechatWindow: jest.mocked(closeWechatWindow),
@@ -74,6 +86,13 @@ const linkedBound = {
   expires_at: '2026-12-01T02:00:00Z',
 };
 
+const conflictAccount = {
+  wechat: { status: 'conflict_account' as const },
+  assistant: { status: 'paused' as const },
+  created_personal_space: false,
+  expires_at: '2026-12-01T02:00:00Z',
+};
+
 describe('WechatOaCompletePage', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -83,10 +102,16 @@ describe('WechatOaCompletePage', () => {
     mockSearch = '?token=token-1';
     mocked.completePageError.mockReturnValue(null);
     mocked.hasStoredCredential.mockReturnValue(true);
+    mocked.isMiniProgramEnvironment.mockReturnValue(false);
     mocked.isUnauthorized.mockReturnValue(false);
     mocked.completionFailure.mockReturnValue('unavailable');
     mocked.prepareWechatCloseWindow.mockResolvedValue(true);
     mocked.closeWechatWindow.mockReturnValue(true);
+    mocked.rebindWechatOaOnboarding.mockResolvedValue(linkedBound);
+    mocked.restartWechatOaOnboarding.mockResolvedValue({
+      token: 'new-token',
+      expires_at: '2026-12-02T01:00:00.000Z',
+    });
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -101,13 +126,25 @@ describe('WechatOaCompletePage', () => {
     await act(async () => root.render(<WechatOaCompletePage />));
   }
 
+  function findButton(label: string): HTMLButtonElement | undefined {
+    return Array.from(container.querySelectorAll('button')).find(
+      button => button.textContent === label
+    );
+  }
+
   it('renders the mapped error without calling the API', async () => {
     mocked.completePageError.mockReturnValue('expired');
 
     await render();
 
     expect(container.textContent).toContain(
-      'wechat_oa_onboarding.errors.expired'
+      'wechat_oa_onboarding.errors.expired.title'
+    );
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.errors.expired.desc'
+    );
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.title_failure'
     );
     expect(mocked.completeWechatOaOnboarding).not.toHaveBeenCalled();
     expect(container.textContent).toContain('wechat_oa_onboarding.return_hint');
@@ -122,7 +159,7 @@ describe('WechatOaCompletePage', () => {
     expect(mocked.completeWechatOaOnboarding).not.toHaveBeenCalled();
   });
 
-  it('shows both results for a linked account with a bound assistant', async () => {
+  it('shows the bound success card', async () => {
     mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
 
     await render();
@@ -130,23 +167,12 @@ describe('WechatOaCompletePage', () => {
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
     expect(mocked.prepareWechatCloseWindow).toHaveBeenCalled();
     const text = container.textContent ?? '';
-    expect(text).toContain('wechat_oa_onboarding.title_wechat');
-    expect(text).toContain('wechat_oa_onboarding.wechat.linked');
-    expect(text).toContain('wechat_oa_onboarding.title_assistant');
-    expect(text).toContain('wechat_oa_onboarding.assistant.bound');
+    expect(text).toContain('wechat_oa_onboarding.title_bound');
+    expect(text).toContain('wechat_oa_onboarding.wechat.linked_title');
+    expect(text).toContain('wechat_oa_onboarding.assistant.bound_title');
+    expect(text).toContain('wechat_oa_onboarding.assistant.bound_desc');
     expect(text).toContain('wechat_oa_onboarding.return_button');
     expect(text).toContain('wechat_oa_onboarding.return_hint');
-  });
-
-  it('names the space in the bound assistant copy', async () => {
-    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
-
-    await render();
-
-    // The mocked `t` receives the namespace placeholder value.
-    expect(container.textContent).toContain(
-      'wechat_oa_onboarding.assistant.bound'
-    );
   });
 
   it('reports the personal space created by this sign-up', async () => {
@@ -158,31 +184,31 @@ describe('WechatOaCompletePage', () => {
     await render();
 
     expect(container.textContent).toContain(
-      'wechat_oa_onboarding.assistant.bound_created'
+      'wechat_oa_onboarding.assistant.bound_created_desc'
     );
   });
 
   it.each([
-    ['create', 'select'],
     ['select', 'create'],
-  ] as const)(
-    'renders the distinct %s assistant copy',
-    async (status, other) => {
-      mocked.completeWechatOaOnboarding.mockResolvedValue({
-        ...linkedBound,
-        assistant: { status },
-      });
+    ['create', 'select'],
+  ] as const)('renders the distinct %s pending copy', async (status, other) => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue({
+      ...linkedBound,
+      assistant: { status },
+    });
 
-      await render();
+    await render();
 
-      expect(container.textContent).toContain(
-        `wechat_oa_onboarding.assistant.${status}`
-      );
-      expect(container.textContent).not.toContain(
-        `wechat_oa_onboarding.assistant.${other}`
-      );
-    }
-  );
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.title_success'
+    );
+    expect(container.textContent).toContain(
+      `wechat_oa_onboarding.assistant.${status}_desc`
+    );
+    expect(container.textContent).not.toContain(
+      `wechat_oa_onboarding.assistant.${other}_desc`
+    );
+  });
 
   it('reports the blocked assistant state', async () => {
     mocked.completeWechatOaOnboarding.mockResolvedValue({
@@ -193,7 +219,10 @@ describe('WechatOaCompletePage', () => {
     await render();
 
     expect(container.textContent).toContain(
-      'wechat_oa_onboarding.assistant.blocked'
+      'wechat_oa_onboarding.assistant.blocked_desc'
+    );
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.title_failure'
     );
   });
 
@@ -208,24 +237,17 @@ describe('WechatOaCompletePage', () => {
     await render();
 
     expect(container.textContent).toContain(
-      'wechat_oa_onboarding.wechat.unverified'
+      'wechat_oa_onboarding.wechat.unverified_title'
     );
     expect(container.textContent).not.toContain(
-      'wechat_oa_onboarding.wechat.linked'
+      'wechat_oa_onboarding.wechat.linked_title'
     );
-    const retry = Array.from(container.querySelectorAll('button')).find(
-      button => button.textContent === 'wechat_oa_onboarding.retry'
-    );
+    const retry = findButton('wechat_oa_onboarding.wechat.retry');
     expect(retry).toBeTruthy();
     await act(async () => retry?.click());
 
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain(
-      'wechat_oa_onboarding.wechat.linked'
-    );
-    expect(container.textContent).toContain(
-      'wechat_oa_onboarding.assistant.bound'
-    );
+    expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
   });
 
   it('clears the credential on a 401 from the completion call', async () => {
@@ -246,6 +268,7 @@ describe('WechatOaCompletePage', () => {
     ['account_changed', false],
     ['unverified', true],
     ['unavailable', true],
+    ['identity_mismatch', false],
   ] as const)(
     'renders the %s failure copy (retry shown: %s)',
     async (failure, retryable) => {
@@ -256,14 +279,34 @@ describe('WechatOaCompletePage', () => {
       await act(async () => undefined);
 
       expect(container.textContent).toContain(
-        `wechat_oa_onboarding.errors.${failure}`
+        `wechat_oa_onboarding.errors.${failure}.title`
       );
-      const retry = Array.from(container.querySelectorAll('button')).find(
-        button => button.textContent === 'wechat_oa_onboarding.retry'
+      expect(container.textContent).toContain(
+        `wechat_oa_onboarding.errors.${failure}.desc`
       );
+      const retry = findButton('wechat_oa_onboarding.wechat.retry');
       expect(Boolean(retry)).toBe(retryable);
     }
   );
+
+  it('offers no switch or retry for a link completed by another account', async () => {
+    mocked.completeWechatOaOnboarding.mockRejectedValue(new Error('changed'));
+    mocked.completionFailure.mockReturnValue('account_changed');
+
+    await render();
+    await act(async () => undefined);
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.errors.account_changed.title'
+    );
+    expect(
+      findButton('wechat_oa_onboarding.wechat.switch_account')
+    ).toBeUndefined();
+    expect(findButton('wechat_oa_onboarding.wechat.retry')).toBeUndefined();
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.assistant.failure_title'
+    );
+  });
 
   it('posts only the token for a social-style completion URL', async () => {
     mocked.completeWechatOaOnboarding.mockResolvedValue({
@@ -276,8 +319,102 @@ describe('WechatOaCompletePage', () => {
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain(
-      'wechat_oa_onboarding.assistant.bound_created'
+      'wechat_oa_onboarding.assistant.bound_created_desc'
     );
+  });
+
+  it('rebinds the account from the conflict row', async () => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+
+    await render();
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.wechat.conflict_account_title'
+    );
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.assistant.paused_desc'
+    );
+    const bind = findButton('wechat_oa_onboarding.wechat.bind_current');
+    expect(bind).toBeTruthy();
+    await act(async () => bind?.click());
+
+    expect(mocked.rebindWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
+  });
+
+  it('switches the account from the conflict row', async () => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+
+    await render();
+
+    const switchButton = findButton(
+      'wechat_oa_onboarding.wechat.switch_account'
+    );
+    expect(switchButton).toBeTruthy();
+    await act(async () => switchButton?.click());
+    await act(async () => undefined);
+
+    expect(mocked.restartWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.switchAccountToOnboarding).toHaveBeenCalledWith('new-token');
+  });
+
+  it('offers only the account switch when the WeChat belongs to another account', async () => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue({
+      ...conflictAccount,
+      wechat: { status: 'conflict_wechat' as const },
+    });
+
+    await render();
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.wechat.conflict_wechat_title'
+    );
+    expect(
+      findButton('wechat_oa_onboarding.wechat.bind_current')
+    ).toBeUndefined();
+    expect(
+      findButton('wechat_oa_onboarding.wechat.switch_account')
+    ).toBeTruthy();
+  });
+
+  it('shows the failure copy when the rebind is refused', async () => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+    mocked.rebindWechatOaOnboarding.mockRejectedValue(new Error('conflict'));
+    mocked.completionFailure.mockReturnValue('account_changed');
+
+    await render();
+    const bind = findButton('wechat_oa_onboarding.wechat.bind_current');
+    await act(async () => bind?.click());
+    await act(async () => undefined);
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.errors.account_changed.title'
+    );
+  });
+
+  it('retries the failed rebind action', async () => {
+    mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+    mocked.rebindWechatOaOnboarding
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(linkedBound);
+    mocked.completionFailure.mockReturnValue('unavailable');
+
+    await render();
+    const bind = findButton('wechat_oa_onboarding.wechat.bind_current');
+    await act(async () => bind?.click());
+    await act(async () => undefined);
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.errors.unavailable.title'
+    );
+    const retry = findButton('wechat_oa_onboarding.wechat.retry');
+    expect(retry).toBeTruthy();
+    await act(async () => retry?.click());
+    await act(async () => undefined);
+
+    expect(mocked.rebindWechatOaOnboarding).toHaveBeenCalledTimes(2);
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
   });
 
   it('closes the WebView from the return button', async () => {
@@ -285,11 +422,34 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
-    const button = Array.from(container.querySelectorAll('button')).find(
-      element => element.textContent === 'wechat_oa_onboarding.return_button'
-    );
+    const button = findButton('wechat_oa_onboarding.return_button');
     expect(button).toBeTruthy();
     await act(async () => button?.click());
     expect(mocked.closeWechatWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the mini program hint and keeps the return button', async () => {
+    mockSearch = '?token=token-1&mp=1';
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+    await render();
+
+    expect(mocked.prepareWechatCloseWindow).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.return_hint_mp'
+    );
+    expect(findButton('wechat_oa_onboarding.return_button')).toBeTruthy();
+  });
+
+  it('uses the mini program mode from the environment', async () => {
+    mocked.isMiniProgramEnvironment.mockReturnValue(true);
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+    await render();
+
+    expect(mocked.prepareWechatCloseWindow).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.return_hint_mp'
+    );
   });
 });

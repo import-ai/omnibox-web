@@ -23,3 +23,16 @@ export function wechatOaOnboardingRedirectTarget(
     return null;
   }
 }
+
+/** True when the onboarding redirect is the mini program completion page. */
+export function isMiniProgramOnboardingRedirect(
+  redirect: string | null
+): boolean {
+  const target = wechatOaOnboardingRedirectTarget(redirect);
+  if (!target) return false;
+  try {
+    return new URL(target, 'http://localhost').searchParams.get('mp') === '1';
+  } catch {
+    return false;
+  }
+}

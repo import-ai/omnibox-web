@@ -10,9 +10,12 @@ import {
   completeWechatOaOnboarding,
   completionFailure,
   hasStoredCredential,
+  isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
   redirectToLogin,
+  restartWechatOaOnboarding,
+  switchAccountToOnboarding,
   wechatOaOnboardingRedirectTarget,
 } from './wechatOaComplete';
 
@@ -196,5 +199,75 @@ describe('wechatOaComplete helpers', () => {
     expect(wx.closeWindow).toHaveBeenCalledTimes(1);
     delete (window as unknown as { wx?: unknown }).wx;
     expect(closeWechatWindow()).toBe(false);
+  });
+});
+
+describe('account switching', () => {
+  it('posts the restart request', async () => {
+    post.mockResolvedValue({
+      token: 'next',
+      expires_at: '2026-12-02T01:00:00.000Z',
+    });
+
+    await expect(restartWechatOaOnboarding('token-1')).resolves.toEqual({
+      token: 'next',
+      expires_at: '2026-12-02T01:00:00.000Z',
+    });
+    expect(post).toHaveBeenCalledWith(
+      '/wechat-oa/onboarding/restart',
+      { token: 'token-1' },
+      { skipAuthRedirect: true, mute: true }
+    );
+  });
+
+  it('clears the credential and redirects the switch to the fresh session', () => {
+    setLocation('/user/auth/wechat-oa/complete', '?token=old&mp=1&lng=zh-CN');
+
+    switchAccountToOnboarding('new-token');
+
+    expect(removeGlobalCredential).toHaveBeenCalled();
+    expect(window.location.href).toBe(
+      `/user/login?redirect=${encodeURIComponent(
+        '/user/auth/wechat-oa/complete?token=new-token&mp=1&lng=zh-CN'
+      )}`
+    );
+  });
+});
+
+describe('isMiniProgramEnvironment', () => {
+  const userAgent = navigator.userAgent;
+
+  afterEach(() => {
+    delete (window as unknown as { __wxjs_environment?: string })
+      .__wxjs_environment;
+    Object.defineProperty(window.navigator, 'userAgent', {
+      configurable: true,
+      value: userAgent,
+    });
+  });
+
+  it('detects the mini program web-view from the JS environment', () => {
+    (window as unknown as { __wxjs_environment?: string }).__wxjs_environment =
+      'miniprogram';
+
+    expect(isMiniProgramEnvironment()).toBe(true);
+  });
+
+  it('detects the mini program web-view from the user agent', () => {
+    Object.defineProperty(window.navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 MicroMessenger/8.0 miniProgram',
+    });
+
+    expect(isMiniProgramEnvironment()).toBe(true);
+  });
+
+  it('is false in a normal WeChat browser', () => {
+    Object.defineProperty(window.navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 MicroMessenger/8.0',
+    });
+
+    expect(isMiniProgramEnvironment()).toBe(false);
   });
 });
