@@ -164,7 +164,10 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
-    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      undefined
+    );
     expect(mocked.prepareWechatCloseWindow).toHaveBeenCalled();
     const text = container.textContent ?? '';
     expect(text).toContain('wechat_oa_onboarding.title_bound');
@@ -343,10 +346,25 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
-    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      undefined
+    );
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.assistant.bound_created_desc'
+    );
+  });
+
+  it('passes the mini program proof from the URL to the completion', async () => {
+    mockSearch = '?token=token-1&mp=1&mp_proof=mp-proof-1';
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+    await render();
+
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      'mp-proof-1'
     );
   });
 
@@ -365,7 +383,10 @@ describe('WechatOaCompletePage', () => {
     expect(bind).toBeTruthy();
     await act(async () => bind?.click());
 
-    expect(mocked.rebindWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.rebindWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      undefined
+    );
     expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
   });
 
@@ -381,8 +402,14 @@ describe('WechatOaCompletePage', () => {
     await act(async () => switchButton?.click());
     await act(async () => undefined);
 
-    expect(mocked.restartWechatOaOnboarding).toHaveBeenCalledWith('token-1');
-    expect(mocked.switchAccountToOnboarding).toHaveBeenCalledWith('new-token');
+    expect(mocked.restartWechatOaOnboarding).toHaveBeenCalledWith(
+      'token-1',
+      undefined
+    );
+    expect(mocked.switchAccountToOnboarding).toHaveBeenCalledWith(
+      'new-token',
+      undefined
+    );
   });
 
   it('offers only the account switch when the WeChat belongs to another account', async () => {

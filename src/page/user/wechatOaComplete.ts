@@ -86,22 +86,24 @@ export function clearCredentialAndRequireLogin(): void {
 }
 
 export async function completeWechatOaOnboarding(
-  token: string
+  token: string,
+  mpProof?: string
 ): Promise<WechatOaCompleteResult> {
   return http.post(
     '/wechat-oa/onboarding/complete',
-    { token },
+    { token, ...(mpProof ? { mp_proof: mpProof } : {}) },
     { skipAuthRedirect: true, mute: true }
   );
 }
 
 /** Rebinds the account's WeChat login and assistant to the current WeChat. */
 export async function rebindWechatOaOnboarding(
-  token: string
+  token: string,
+  mpProof?: string
 ): Promise<WechatOaCompleteResult> {
   return http.post(
     '/wechat-oa/onboarding/rebind',
-    { token },
+    { token, ...(mpProof ? { mp_proof: mpProof } : {}) },
     { skipAuthRedirect: true, mute: true }
   );
 }
@@ -109,15 +111,17 @@ export async function rebindWechatOaOnboarding(
 export interface WechatOaRestartResult {
   token: string;
   expires_at: string;
+  mp_proof?: string;
 }
 
 /** Mints a fresh onboarding session so another account can complete it. */
 export async function restartWechatOaOnboarding(
-  token: string
+  token: string,
+  mpProof?: string
 ): Promise<WechatOaRestartResult> {
   return http.post(
     '/wechat-oa/onboarding/restart',
-    { token },
+    { token, ...(mpProof ? { mp_proof: mpProof } : {}) },
     { skipAuthRedirect: true, mute: true }
   );
 }
@@ -126,12 +130,15 @@ export async function restartWechatOaOnboarding(
  * Clear the credential and reload the login page against the fresh session;
  * the user logs into another account and the completion runs for it.
  */
-export function switchAccountToOnboarding(nextToken: string): void {
+export function switchAccountToOnboarding(
+  nextToken: string,
+  mpProof?: string
+): void {
   removeGlobalCredential();
   const language = new URLSearchParams(window.location.search).get('lng');
   const completion = `/user/auth/wechat-oa/complete?token=${encodeURIComponent(nextToken)}&mp=1${
     language ? `&lng=${encodeURIComponent(language)}` : ''
-  }`;
+  }${mpProof ? `&mp_proof=${encodeURIComponent(mpProof)}` : ''}`;
   window.location.href = `/user/login?redirect=${encodeURIComponent(completion)}`;
 }
 

@@ -114,6 +114,9 @@ export default function WechatOaCompletePage() {
   const [params] = useSearchParams();
   const urlError = completePageError(params.get('error'));
   const token = params.get('token');
+  // Issued by mp-authorize to the mini program that proved the WeChat; the
+  // mini program appends it to this page's URL.
+  const mpProof = params.get('mp_proof') ?? undefined;
   const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
   const [failure, setFailure] = useState<PageFailure | null>(urlError);
@@ -127,41 +130,41 @@ export default function WechatOaCompletePage() {
 
   const complete = useCallback(() => {
     setRetryAction('complete');
-    return completeWechatOaOnboarding(token ?? '')
+    return completeWechatOaOnboarding(token ?? '', mpProof)
       .then(setResult)
       .catch((error: unknown) => {
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       });
-  }, [token]);
+  }, [token, mpProof]);
 
   const rebind = useCallback(() => {
     if (!token || rebinding) return;
     setRebinding(true);
     setFailure(null);
     setRetryAction('rebind');
-    rebindWechatOaOnboarding(token)
+    rebindWechatOaOnboarding(token, mpProof)
       .then(setResult)
       .catch((error: unknown) => {
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       })
       .finally(() => setRebinding(false));
-  }, [token, rebinding]);
+  }, [token, mpProof, rebinding]);
 
   const switchAccount = useCallback(() => {
     if (!token || switching) return;
     setSwitching(true);
     setFailure(null);
     setRetryAction('switch');
-    restartWechatOaOnboarding(token)
-      .then(result => switchAccountToOnboarding(result.token))
+    restartWechatOaOnboarding(token, mpProof)
+      .then(result => switchAccountToOnboarding(result.token, result.mp_proof))
       .catch((error: unknown) => {
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       })
       .finally(() => setSwitching(false));
-  }, [token, switching]);
+  }, [token, mpProof, switching]);
 
   useEffect(() => {
     if (!miniProgram) void prepareWechatCloseWindow();
@@ -196,7 +199,7 @@ export default function WechatOaCompletePage() {
     if (!assistantPending || !token) return;
     const refresh = () => {
       if (document.visibilityState !== 'visible') return;
-      completeWechatOaOnboarding(token)
+      completeWechatOaOnboarding(token, mpProof)
         .then(setResult)
         .catch((error: unknown) => {
           if (isUnauthorized(error)) clearCredentialAndRequireLogin();
@@ -205,7 +208,7 @@ export default function WechatOaCompletePage() {
     };
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
-  }, [assistantPending, token]);
+  }, [assistantPending, token, mpProof]);
 
   const retry = () => {
     if (retryAction === 'rebind') {
