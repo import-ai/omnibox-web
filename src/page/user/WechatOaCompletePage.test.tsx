@@ -14,6 +14,7 @@ import {
   isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
+  readHandoffFromHistory,
   readHandoffToken,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
@@ -57,6 +58,7 @@ jest.mock('./wechatOaComplete', () => ({
   rebindWechatOaOnboarding: jest.fn(),
   restartWechatOaOnboarding: jest.fn(),
   redeemWechatOaHandoff: jest.fn(),
+  readHandoffFromHistory: jest.fn(),
   readHandoffToken: jest.fn(),
   storeHandoffToken: jest.fn(),
   dropHandoffParam: jest.fn(),
@@ -76,6 +78,7 @@ const mocked = {
   rebindWechatOaOnboarding: jest.mocked(rebindWechatOaOnboarding),
   restartWechatOaOnboarding: jest.mocked(restartWechatOaOnboarding),
   redeemWechatOaHandoff: jest.mocked(redeemWechatOaHandoff),
+  readHandoffFromHistory: jest.mocked(readHandoffFromHistory),
   readHandoffToken: jest.mocked(readHandoffToken),
   storeHandoffToken: jest.mocked(storeHandoffToken),
   dropHandoffParam: jest.mocked(dropHandoffParam),
@@ -112,6 +115,22 @@ describe('WechatOaCompletePage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSearch = '?handoff=code-1&lng=zh-CN';
+    window.history.replaceState(null, '', '/user/auth/wechat-oa/complete');
+    // Mirror the real helpers: the dropped code survives in the tab's
+    // history state.
+    mocked.readHandoffFromHistory.mockImplementation(() => {
+      const value = (
+        window.history.state as { wechatOaHandoff?: unknown } | null
+      )?.wechatOaHandoff;
+      return typeof value === 'string' ? value : null;
+    });
+    mocked.dropHandoffParam.mockImplementation((handoff: string) => {
+      window.history.replaceState(
+        { ...(window.history.state ?? {}), wechatOaHandoff: handoff },
+        '',
+        '/user/auth/wechat-oa/complete?mp=1'
+      );
+    });
     mocked.completePageError.mockReturnValue(null);
     mocked.hasStoredCredential.mockReturnValue(true);
     mocked.readHandoffToken.mockReturnValue('token-1');
@@ -198,7 +217,7 @@ describe('WechatOaCompletePage', () => {
 
     expect(mocked.readHandoffToken).toHaveBeenCalledWith('code-1');
     expect(mocked.redeemWechatOaHandoff).not.toHaveBeenCalled();
-    expect(mocked.dropHandoffParam).toHaveBeenCalledTimes(1);
+    expect(mocked.dropHandoffParam).toHaveBeenCalledWith('code-1');
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
   });
 
@@ -215,8 +234,46 @@ describe('WechatOaCompletePage', () => {
 
     expect(mocked.redeemWechatOaHandoff).toHaveBeenCalledWith('code-1');
     expect(mocked.storeHandoffToken).toHaveBeenCalledWith('code-1', 'token-2');
-    expect(mocked.dropHandoffParam).toHaveBeenCalledTimes(1);
+    expect(mocked.dropHandoffParam).toHaveBeenCalledWith('code-1');
     expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-2');
+    expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
+  });
+
+  it('restores the session after a refresh that dropped the handoff parameter', async () => {
+    mocked.readHandoffToken
+      .mockReturnValueOnce(null)
+      .mockReturnValue('token-1');
+    mocked.redeemWechatOaHandoff.mockResolvedValue({
+      token: 'token-1',
+      expires_at: '2026-12-02T01:00:00.000Z',
+    });
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+    await render();
+    await act(async () => undefined);
+
+    expect(mocked.redeemWechatOaHandoff).toHaveBeenCalledWith('code-1');
+    expect(mocked.dropHandoffParam).toHaveBeenCalledWith('code-1');
+    expect(window.history.state).toMatchObject({ wechatOaHandoff: 'code-1' });
+    expect(window.location.search).not.toContain('handoff');
+
+    await act(async () => root.unmount());
+    // Same tab after a refresh: the URL has no handoff, only the history
+    // state carries the code.
+    mockSearch = '?mp=1';
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mocked.completeWechatOaOnboarding.mockClear();
+
+    await render();
+    await act(async () => undefined);
+
+    expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+    expect(mocked.redeemWechatOaHandoff).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain(
+      'wechat_oa_onboarding.errors.expired.title'
+    );
     expect(container.textContent).toContain('wechat_oa_onboarding.title_bound');
   });
 

@@ -120,13 +120,34 @@ export function storeHandoffToken(code: string, token: string): void {
   }
 }
 
-/** Drops the used one-time code from the address bar. */
-export function dropHandoffParam(): void {
+/** The handoff code's DTO cap on the server. */
+export const MAX_HANDOFF_LENGTH = 128;
+const HISTORY_HANDOFF_KEY = 'wechatOaHandoff';
+
+/**
+ * The code the page dropped from the address bar, kept in this tab's history
+ * state so a refresh can still find the session token it cached.
+ */
+export function readHandoffFromHistory(): string | null {
+  const value = (
+    window.history.state as { [HISTORY_HANDOFF_KEY]?: unknown } | null
+  )?.[HISTORY_HANDOFF_KEY];
+  if (typeof value !== 'string' || value.length === 0) return null;
+  return value.length <= MAX_HANDOFF_LENGTH ? value : null;
+}
+
+/**
+ * Drops the used one-time code from the address bar. The code stays in this
+ * tab's history state (not the URL, so logs and Referers never see it) so a
+ * refresh resolves the cached session token instead of showing the expired
+ * copy.
+ */
+export function dropHandoffParam(handoff: string): void {
   const url = new URL(window.location.href);
   if (!url.searchParams.has('handoff')) return;
   url.searchParams.delete('handoff');
   window.history.replaceState(
-    window.history.state,
+    { ...(window.history.state ?? {}), [HISTORY_HANDOFF_KEY]: handoff },
     '',
     `${url.pathname}${url.search}${url.hash}`
   );

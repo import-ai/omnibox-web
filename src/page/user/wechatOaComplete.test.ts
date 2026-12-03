@@ -14,6 +14,7 @@ import {
   isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
+  readHandoffFromHistory,
   readHandoffToken,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
@@ -249,32 +250,60 @@ describe('wechatOaComplete helpers', () => {
 });
 
 describe('handoff URL cleanup', () => {
-  it('drops only the handoff parameter from the address bar', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('drops only the handoff parameter and keeps the code in history state', () => {
     window.history.replaceState(
-      null,
+      { usr: { path: '/user/auth/wechat-oa/complete' }, key: 'key-1', idx: 2 },
       '',
       '/user/auth/wechat-oa/complete?handoff=code-1&mp=1&lng=zh-CN'
     );
 
-    dropHandoffParam();
+    dropHandoffParam('code-1');
 
     expect(window.location.pathname).toBe('/user/auth/wechat-oa/complete');
     const params = new URLSearchParams(window.location.search);
     expect(params.get('handoff')).toBeNull();
     expect(params.get('mp')).toBe('1');
     expect(params.get('lng')).toBe('zh-CN');
+    expect(window.history.state).toEqual({
+      usr: { path: '/user/auth/wechat-oa/complete' },
+      key: 'key-1',
+      idx: 2,
+      wechatOaHandoff: 'code-1',
+    });
+    expect(readHandoffFromHistory()).toBe('code-1');
   });
 
   it('leaves a URL without a handoff parameter alone', () => {
     window.history.replaceState(
-      null,
+      { wechatOaHandoff: 'code-1' },
       '',
       '/user/auth/wechat-oa/complete?mp=1&lng=zh-CN'
     );
 
-    dropHandoffParam();
+    dropHandoffParam('code-1');
 
     expect(window.location.search).toBe('?mp=1&lng=zh-CN');
+    expect(readHandoffFromHistory()).toBe('code-1');
+  });
+
+  it('only reads a plausible handoff code from the history state', () => {
+    expect(readHandoffFromHistory()).toBeNull();
+
+    window.history.replaceState({ wechatOaHandoff: 42 }, '', '/');
+    expect(readHandoffFromHistory()).toBeNull();
+
+    window.history.replaceState({ wechatOaHandoff: '' }, '', '/');
+    expect(readHandoffFromHistory()).toBeNull();
+
+    window.history.replaceState({ wechatOaHandoff: 'x'.repeat(129) }, '', '/');
+    expect(readHandoffFromHistory()).toBeNull();
+
+    window.history.replaceState({ wechatOaHandoff: 'x'.repeat(128) }, '', '/');
+    expect(readHandoffFromHistory()).toBe('x'.repeat(128));
   });
 });
 

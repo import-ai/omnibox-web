@@ -23,6 +23,7 @@ import {
   isMiniProgramEnvironment,
   isUnauthorized,
   prepareWechatCloseWindow,
+  readHandoffFromHistory,
   readHandoffToken,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
@@ -124,8 +125,10 @@ export default function WechatOaCompletePage() {
   const urlError = completePageError(params.get('error'));
   // The one-time handoff code: the session token and the mini program proof
   // never travel in this page's URL (nginx logs full request URIs and
-  // Referer headers).
-  const handoff = params.get('handoff') ?? undefined;
+  // Referer headers). After a redeem the code is dropped from the address bar
+  // but kept in the tab's history state, so a refresh still finds it.
+  const handoff =
+    params.get('handoff') ?? readHandoffFromHistory() ?? undefined;
   const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
   const [token, setToken] = useState<string | null>(null);
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
@@ -196,14 +199,14 @@ export default function WechatOaCompletePage() {
     }
     const cached = readHandoffToken(handoff);
     if (cached) {
-      dropHandoffParam();
+      dropHandoffParam(handoff);
       setToken(cached);
       return;
     }
     redeemWechatOaHandoff(handoff)
       .then(result => {
         storeHandoffToken(handoff, result.token);
-        dropHandoffParam();
+        dropHandoffParam(handoff);
         setToken(result.token);
       })
       .catch(() => setFailure('expired'));
