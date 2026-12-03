@@ -51,6 +51,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import useUser from '@/hooks/useUser';
 import { UserBinding } from '@/interface';
 import { isEmoji } from '@/lib/emoji';
+import { syncProductAnalyticsUsername } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils.ts';
@@ -318,6 +319,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
     setSubmitting(true);
     try {
       await onChange({ username: data.username }, () => {
+        void syncProductAnalyticsUsername(user.id);
         showToast(t('profile.success'), 'success');
       });
       setUsernameDialogOpen(false);

@@ -20,6 +20,7 @@ import { removeGlobalCredential } from '@/page/user/util';
 
 export interface RequestConfig extends AxiosRequestConfig {
   traceScopeValid?: () => boolean;
+  onTraceId?: (traceId: string) => void;
   // Whether to show error messages, default is true
   mute?: boolean;
   // Leave the response handling to the caller. Used by background session
@@ -111,8 +112,22 @@ function handleTokenError(redirect: boolean) {
   }, 1000);
 }
 
+function reportResponseTrace(response: AxiosResponse) {
+  const callback = (response.config as RequestConfig).onTraceId;
+  const traceId = response.headers['x-trace-id'];
+  if (
+    callback &&
+    typeof traceId === 'string' &&
+    /^[0-9a-f]{32}$/.test(traceId) &&
+    traceId !== '0'.repeat(32)
+  ) {
+    callback(traceId);
+  }
+}
+
 request.interceptors.response.use(
   (response: AxiosResponse) => {
+    reportResponseTrace(response);
     rememberBehaviorUpload(
       response.config.url || '',
       response.config.headers as Record<string, string>,
@@ -125,6 +140,7 @@ request.interceptors.response.use(
       return Promise.reject(error);
     }
     const err = error as AxiosError;
+    if (err.response) reportResponseTrace(err.response);
     if (
       (err.response?.status ?? err.status) === 401 &&
       isMiniProgramAuthPath(window.location.pathname)
