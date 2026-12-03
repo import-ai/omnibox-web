@@ -6,7 +6,6 @@ import useConfig from '@/hooks/useConfig';
 import useUser from '@/hooks/useUser';
 import { getChatHomeDraftScope, setPendingChatPayload } from '@/lib/chatBridge';
 import { reportChatError } from '@/lib/chatErrorTracking';
-import { captureHomeViewed } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { AgentCredits } from '@/page/chat/agent-credits/AgentCredits';
 import { useAgentCredits } from '@/page/chat/agent-credits/useAgentCredits';
@@ -83,7 +82,6 @@ export default function ChatHomePage() {
   }, [namespaceId]);
 
   const historyScope = JSON.stringify([uid, namespaceId]);
-  const trackedHomeScope = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -94,28 +92,18 @@ export default function ChatHomePage() {
     }
 
     setHasConversationHistory(null);
-    let traceId: string | undefined;
-    const captureHomeVisit = () => {
-      if (!uid || trackedHomeScope.current === historyScope) return;
-      trackedHomeScope.current = historyScope;
-      captureHomeViewed(uid, traceId);
-    };
 
     http
       .get<{ data?: unknown[] }>(
         `/namespaces/${namespaceId}/conversations?offset=0&limit=1&order=desc`,
         {
           mute: true,
-          onTraceId: id => {
-            traceId = id;
-          },
         }
       )
       .then(conversations => {
         if (!active) {
           return;
         }
-        captureHomeVisit();
         setHasConversationHistory({
           scope: historyScope,
           exists: (conversations.data?.length ?? 0) > 0,
@@ -125,14 +113,13 @@ export default function ChatHomePage() {
         if (!active) {
           return;
         }
-        captureHomeVisit();
         setHasConversationHistory({ scope: historyScope, exists: true });
       });
 
     return () => {
       active = false;
     };
-  }, [historyScope, namespaceId, uid]);
+  }, [historyScope, namespaceId]);
 
   const canFetchOnboardingQuery =
     Boolean(uid && user.id === uid && !userLoading && !pendingMessage) &&

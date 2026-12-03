@@ -182,6 +182,7 @@ export default function Actions(props: IProps) {
       {compact && <ExpandCopilotButton namespaceId={namespaceId} />}
       {conversationsPage && onChatSearch && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-search"
           trackName="chat_search_open"
           label={t('chat.conversations.search')}
           size="sm"
@@ -193,6 +194,7 @@ export default function Actions(props: IProps) {
       )}
       {conversationId && !compact && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-share"
           trackName="chat_share_open"
           label={t('chat.share.action')}
           size="sm"
@@ -209,6 +211,7 @@ export default function Actions(props: IProps) {
       )}
       {!homePage && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-new-chat"
           trackName="chat_conversation_create"
           label={t('chat.conversations.new_chat')}
           size="sm"
@@ -220,6 +223,7 @@ export default function Actions(props: IProps) {
       )}
       {!conversationsPage && (compact || !conversationId) && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-history"
           trackName="chat_history_open"
           label={t('chat.conversations.history')}
           size="sm"

@@ -27,21 +27,36 @@ export function initProductAnalytics(
       api_host: host,
       defaults: '2026-08-30',
       person_profiles: 'identified_only',
-      autocapture: false,
-      capture_pageview: false,
+      autocapture: true,
+      mask_all_text: true,
+      mask_all_element_attributes: true,
+      capture_pageview: 'history_change',
       capture_pageleave: false,
       capture_dead_clicks: false,
-      capture_exceptions: false,
+      capture_exceptions: true,
       capture_performance: false,
       disable_session_recording: true,
-      advanced_disable_feature_flags: true,
+      // Self-hosted config can omit autocapture settings, so use the SDK options above.
+      advanced_disable_flags: true,
       disable_surveys: true,
       save_referrer: false,
       save_campaign_params: false,
-      property_denylist: ['$referrer', '$initial_current_url'],
+      property_denylist: [
+        '$referrer',
+        '$initial_current_url',
+        '$external_click_url',
+      ],
       before_send: event => {
-        if (event && event.event !== '$pageview') {
-          delete event.properties?.$current_url;
+        if (!event) return event;
+        if (event.event === '$pageview') {
+          const { $current_url } = event.properties;
+          if (typeof $current_url === 'string') {
+            event.properties.$current_url = $current_url.split(/[?#]/, 1)[0];
+          }
+          const userId = localStorage.getItem('uid');
+          if (userId) event.properties.user_id = userId;
+        } else {
+          delete event.properties.$current_url;
         }
         return event;
       },
@@ -122,20 +137,12 @@ export async function syncProductAnalyticsUsername(userId: string) {
   }
 }
 
-export function captureHomeViewed(userId: string, traceId?: string) {
+export function captureProductException(error: unknown) {
   if (!enabled) return;
 
-  const { origin, pathname } = window.location;
   try {
-    if (localStorage.getItem('uid') !== userId) return;
-    reconcileProductAnalyticsUser(userId);
-    posthog.capture('$pageview', {
-      $current_url: origin + pathname,
-      $pathname: pathname,
-      ...(traceId ? { trace_id: traceId } : {}),
-      user_id: userId,
-    });
-  } catch (error) {
-    console.error('Unable to capture PostHog pageview', error);
+    posthog.captureException(error);
+  } catch (reportingError) {
+    console.error('Unable to capture PostHog exception', reportingError);
   }
 }

@@ -1,5 +1,9 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  isRouteErrorResponse,
+  RouterProvider,
+} from 'react-router-dom';
 
 import Loading from '@/components/loading';
 import { PaywallProvider } from '@/components/paywall';
@@ -10,6 +14,7 @@ import { PublicSiteOriginContext } from '@/hooks/publicSiteContext';
 import Layout from '@/layout';
 import Error from '@/layout/ErrorPage';
 import { lazyRoute } from '@/lib/lazyRoute';
+import { captureProductException } from '@/lib/productAnalytics';
 import ChatPage from '@/page/chat';
 import ChatHomePage from '@/page/chat/ChatHomePage';
 import { CurrentDeviceContext } from '@/page/localRuntime/runtime';
@@ -65,6 +70,10 @@ const loadChatConversationPage = lazyRoute(
   () => import('@/page/chat/conversation')
 );
 const loadInviteReferralPage = lazyRoute(() => import('@/page/inviteReferral'));
+
+function reportRouteError(error: unknown) {
+  if (!isRouteErrorResponse(error)) captureProductException(error);
+}
 
 const app = new CoreApp();
 const router = createBrowserRouter([
@@ -228,7 +237,7 @@ export default function Main({
           <CurrentDeviceContext.Provider value={getCurrentDeviceId}>
             <PublicSiteOriginContext.Provider value={publicSiteOrigin}>
               <PaywallProvider>
-                <RouterProvider router={router} />
+                <RouterProvider router={router} onError={reportRouteError} />
               </PaywallProvider>
             </PublicSiteOriginContext.Provider>
           </CurrentDeviceContext.Provider>

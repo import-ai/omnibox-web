@@ -12,7 +12,7 @@ import {
 } from '@/page/user/util';
 
 import {
-  captureHomeViewed,
+  captureProductException,
   initProductAnalytics,
   syncProductAnalyticsUsername,
 } from './productAnalytics';
@@ -20,6 +20,7 @@ import {
 jest.mock('posthog-js', () => ({
   init: jest.fn(),
   capture: jest.fn(),
+  captureException: jest.fn(),
   identify: jest.fn(),
   get_property: jest.fn(),
   reset: jest.fn(),
@@ -30,7 +31,6 @@ jest.mock('@/page/chat/conversation/conversationCache', () => ({
   clearConversationCache: jest.fn(),
 }));
 
-const traceId = 'f12d2622366c90868b93cc99e97d78a9';
 const userId = 'user-123';
 const claims = Buffer.from(
   JSON.stringify({ sub: userId, username: '小黑' })
@@ -47,37 +47,36 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-it('identifies once on authentication and keeps the trace ID on each homepage visit', () => {
-  window.history.replaceState(null, '', '/X44WqF/chat?private_param=hidden');
+it('uses SDK route pageviews and removes OAuth data from pageview URLs', () => {
+  const options = jest.mocked(posthog.init).mock.calls[0][1];
+  expect(options?.capture_pageview).toBe('history_change');
+  expect(typeof options?.before_send).toBe('function');
 
+  localStorage.setItem('uid', userId);
+  const event = {
+    uuid: 'pageview-1',
+    event: '$pageview',
+    properties: {
+      $current_url:
+        'https://example.test/user/auth/confirm?code=secret#token=secret',
+    },
+  };
+  const beforeSend = options?.before_send;
+  if (typeof beforeSend === 'function') beforeSend(event);
+
+  expect(event.properties).toEqual({
+    $current_url: 'https://example.test/user/auth/confirm',
+    user_id: userId,
+  });
+  expect(posthog.identify).not.toHaveBeenCalled();
+});
+
+it('identifies once on authentication', () => {
   setGlobalCredential(userId, token);
-  captureHomeViewed(userId, traceId);
-  captureHomeViewed(userId, traceId);
 
   expect(posthog.identify).toHaveBeenCalledTimes(1);
   expect(posthog.identify).toHaveBeenCalledWith(userId, { username: '小黑' });
-  expect(posthog.capture).toHaveBeenCalledTimes(2);
-  expect(posthog.capture).toHaveBeenCalledWith('$pageview', {
-    $current_url: window.location.origin + '/X44WqF/chat',
-    $pathname: '/X44WqF/chat',
-    trace_id: traceId,
-    user_id: userId,
-  });
-});
-
-it('leaves a pre-existing session unbound when it visits the homepage', () => {
-  localStorage.setItem('uid', userId);
-  localStorage.setItem('token', token);
-  window.dispatchEvent(new StorageEvent('storage', { key: 'uid' }));
-
-  captureHomeViewed(userId, traceId);
-
-  expect(posthog.identify).not.toHaveBeenCalled();
-  expect(http.get).not.toHaveBeenCalled();
-  expect(posthog.capture).toHaveBeenCalledWith(
-    '$pageview',
-    expect.objectContaining({ trace_id: traceId })
-  );
+  expect(posthog.capture).not.toHaveBeenCalled();
 });
 
 it('waits for authentication to be confirmed and resets on logout', () => {
@@ -115,4 +114,12 @@ it('ignores a username response that finishes after the account has changed', as
   await rename;
 
   expect(posthog.setPersonProperties).not.toHaveBeenCalled();
+});
+
+it('reports a caught exception via the PostHog exception API', () => {
+  const error = new Error('Failed to render route');
+
+  captureProductException(error);
+
+  expect(posthog.captureException).toHaveBeenCalledWith(error);
 });
