@@ -1,4 +1,7 @@
-import { shouldSyncUserOptions } from './authStorage';
+import {
+  getAuthChangeRedirectPath,
+  shouldSyncUserOptions,
+} from './authStorage';
 
 describe('shouldSyncUserOptions', () => {
   it('syncs options for an authenticated app route', () => {
@@ -11,5 +14,61 @@ describe('shouldSyncUserOptions', () => {
 
   it('skips options for a share route with stored credentials', () => {
     expect(shouldSyncUserOptions('user-1', 'share-1')).toBe(false);
+  });
+
+  it('skips options on the onboarding completion page', () => {
+    expect(
+      shouldSyncUserOptions(
+        'user-1',
+        undefined,
+        '/user/auth/wechat-oa/complete'
+      )
+    ).toBe(false);
+    expect(
+      shouldSyncUserOptions(
+        'user-1',
+        undefined,
+        '/user/auth/wechat-oa/complete?token=token-1'
+      )
+    ).toBe(false);
+  });
+
+  it.each(['/user/sign-up', '/user/verify-otp', '/user/login'])(
+    'skips options on %s while an onboarding completion redirect is pending',
+    pathname => {
+      expect(
+        shouldSyncUserOptions(
+          'user-1',
+          undefined,
+          pathname,
+          '/user/auth/wechat-oa/complete?token=token-1'
+        )
+      ).toBe(false);
+    }
+  );
+
+  it('still syncs with an unrelated redirect', () => {
+    expect(
+      shouldSyncUserOptions(
+        'user-1',
+        undefined,
+        '/user/sign-up',
+        '/namespace-a'
+      )
+    ).toBe(true);
+  });
+});
+
+describe('getAuthChangeRedirectPath', () => {
+  it('does not redirect the onboarding completion page to a bare login', () => {
+    expect(
+      getAuthChangeRedirectPath('/user/auth/wechat-oa/complete', 'user-1', null)
+    ).toBeUndefined();
+  });
+
+  it('still redirects an ordinary page whose credential was cleared', () => {
+    expect(getAuthChangeRedirectPath('/namespace-a/chat', 'user-1', null)).toBe(
+      '/user/login'
+    );
   });
 });

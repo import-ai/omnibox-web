@@ -398,10 +398,11 @@ export default function Layout() {
   useEffect(() => {
     const searchParams = new URLSearchParams(loc.search);
     const langParam = searchParams.get('lang');
+    const onboardingRedirect = searchParams.get('redirect');
     const syncUserOptions =
       !isOAuthAuthorization &&
       !isMiniProgramAuth &&
-      shouldSyncUserOptions(uid, shareId);
+      shouldSyncUserOptions(uid, shareId, loc.pathname, onboardingRedirect);
 
     if (langParam) {
       const lang = langParam.includes('en') ? 'en-US' : 'zh-CN';
@@ -465,7 +466,15 @@ export default function Layout() {
       });
 
     return () => source.cancel();
-  }, [loc.search, isOAuthAuthorization, isMiniProgramAuth, uid, shareId, i18n]);
+  }, [
+    loc.search,
+    loc.pathname,
+    isOAuthAuthorization,
+    isMiniProgramAuth,
+    uid,
+    shareId,
+    i18n,
+  ]);
 
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>
