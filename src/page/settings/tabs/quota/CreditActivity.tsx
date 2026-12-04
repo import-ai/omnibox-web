@@ -171,9 +171,7 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                       {t(
                         item.source === 'admin_gift'
                           ? 'quota.activity_types.admin_gift'
-                          : item.source === 'subscription'
-                            ? 'quota.activity_types.gift_subscription'
-                            : `quota.activity_types.${item.event_type}`
+                          : `quota.activity_types.${item.event_type}`
                       )}
                       {item.event_type === 'agent' && item.thinking_level && (
                         <>
@@ -195,18 +193,12 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                         'yyyy-MM-dd HH:mm:ss'
                       )}
                     </time>
-                    {item.expires_at !== undefined && (
-                      <p className="text-xs text-muted-foreground">
-                        {item.expires_at
-                          ? t('quota.activity_valid_until', {
-                              date: format(
-                                new Date(item.expires_at),
-                                'yyyy-MM-dd HH:mm'
-                              ),
-                            })
-                          : t('quota.activity_permanent')}
-                      </p>
-                    )}
+                    {item.source === 'admin_gift' &&
+                      item.expires_at === null && (
+                        <p className="text-xs text-muted-foreground">
+                          {t('quota.activity_permanent')}
+                        </p>
+                      )}
                   </TableCell>
                   <TableCell
                     className={`text-right text-sm font-medium tabular-nums ${item.amount > 0 ? 'text-blue-500' : ''}`}

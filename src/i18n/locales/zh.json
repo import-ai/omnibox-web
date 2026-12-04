@@ -1631,7 +1631,6 @@
       "hours": "小时"
     },
     "credits_title": "猫粮",
-    "activity_valid_until": "有效期至 {{date}}",
     "activity_permanent": "永久有效",
     "ledger_title": "猫粮明细",
     "ledger_empty": "暂无猫粮明细",
@@ -1639,7 +1638,6 @@
     "ledger_total": "每页 20 条 · 共 {{total}} 条",
     "activity_types": {
       "admin_gift": "后台赠送",
-      "gift_subscription": "套餐周期发放",
       "reward": "奖励猫粮",
       "subscription": "订阅猫粮",
       "subscription_expired": "订阅猫粮过期",
