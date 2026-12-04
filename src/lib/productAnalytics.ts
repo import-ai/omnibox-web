@@ -8,6 +8,16 @@ import {
 } from '@/page/user/util';
 
 let enabled = false;
+let usernameRevision = 0;
+const urlProperties = [
+  '$current_url',
+  '$session_entry_url',
+  '$initial_current_url',
+  '$referrer',
+  '$session_entry_referrer',
+  '$initial_referrer',
+];
+
 export function initProductAnalytics(
   projectToken: string | undefined,
   host: string | undefined,
@@ -48,11 +58,16 @@ export function initProductAnalytics(
       ],
       before_send: event => {
         if (!event) return event;
-        if (event.event === '$pageview') {
-          const { $current_url } = event.properties;
-          if (typeof $current_url === 'string') {
-            event.properties.$current_url = $current_url.split(/[?#]/, 1)[0];
+        for (const properties of [event.properties, event.$set_once]) {
+          if (!properties) continue;
+          for (const key of urlProperties) {
+            const value = properties[key];
+            if (typeof value === 'string') {
+              properties[key] = value.split(/[?#]/, 1)[0];
+            }
           }
+        }
+        if (event.event === '$pageview') {
           const userId = localStorage.getItem('uid');
           if (userId) event.properties.user_id = userId;
         } else {
@@ -109,6 +124,7 @@ function identifySignedInUser() {
 
     reconcileProductAnalyticsUser(userId);
     const username = readLoginUsername(token, userId);
+    usernameRevision++;
     posthog.identify(userId, username ? { username } : undefined);
     if (!username) void syncProductAnalyticsUsername(userId);
   } catch (error) {
@@ -116,7 +132,10 @@ function identifySignedInUser() {
   }
 }
 
-export async function syncProductAnalyticsUsername(userId: string) {
+export async function syncProductAnalyticsUsername(
+  userId: string,
+  savedUsername?: string
+) {
   if (!enabled || !userId) return;
   try {
     const isCurrentPerson = () =>
@@ -124,12 +143,24 @@ export async function syncProductAnalyticsUsername(userId: string) {
       posthog.get_property('$user_id') === userId;
     if (!isCurrentPerson()) return;
 
+    if (savedUsername !== undefined) {
+      usernameRevision++;
+      posthog.setPersonProperties({ username: savedUsername });
+      return;
+    }
+
+    const revision = usernameRevision;
     const user: User = await http.get(`/user/${encodeURIComponent(userId)}`, {
       mute: true,
       skipAuthRedirect: true,
       timeout: 3_000,
     });
-    if (isCurrentPerson() && String(user.id) === userId && user.username) {
+    if (
+      revision === usernameRevision &&
+      isCurrentPerson() &&
+      String(user.id) === userId &&
+      user.username
+    ) {
       posthog.setPersonProperties({ username: user.username });
     }
   } catch (error) {

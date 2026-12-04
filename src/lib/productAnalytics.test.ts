@@ -47,7 +47,7 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-it('uses SDK route pageviews and removes OAuth data from pageview URLs', () => {
+it('uses SDK route pageviews and removes credentials from event and person URLs', () => {
   const options = jest.mocked(posthog.init).mock.calls[0][1];
   expect(options?.capture_pageview).toBe('history_change');
   expect(typeof options?.before_send).toBe('function');
@@ -62,11 +62,36 @@ it('uses SDK route pageviews and removes OAuth data from pageview URLs', () => {
     },
   };
   const beforeSend = options?.before_send;
-  if (typeof beforeSend === 'function') beforeSend(event);
+  if (typeof beforeSend !== 'function') throw new Error('Missing before_send');
+  beforeSend(event);
 
   expect(event.properties).toEqual({
     $current_url: 'https://example.test/user/auth/confirm',
     user_id: userId,
+  });
+
+  const inviteUrl = 'https://example.test/user/accept-invite';
+  const identify = {
+    uuid: 'identify-1',
+    event: '$identify',
+    properties: {
+      $current_url: inviteUrl + '?token=secret',
+      $session_entry_url: inviteUrl + '?token=secret',
+    },
+    $set_once: {
+      $current_url: inviteUrl + '?token=secret',
+      $initial_current_url: inviteUrl + '#token=secret',
+      $referrer: '$direct',
+      username: '小黑',
+    },
+  };
+  beforeSend(identify);
+  expect(identify.properties).toEqual({ $session_entry_url: inviteUrl });
+  expect(identify.$set_once).toEqual({
+    $current_url: inviteUrl,
+    $initial_current_url: inviteUrl,
+    $referrer: '$direct',
+    username: '小黑',
   });
   expect(posthog.identify).not.toHaveBeenCalled();
 });
@@ -91,17 +116,33 @@ it('waits for authentication to be confirmed and resets on logout', () => {
   expect(posthog.reset).toHaveBeenCalledTimes(1);
 });
 
-it('sets the saved username without re-identifying the user', async () => {
+it('sets the saved username without another request or identify call', async () => {
   localStorage.setItem('uid', userId);
   jest.mocked(posthog.get_property).mockReturnValue(userId);
-  jest.mocked(http.get).mockResolvedValue({ id: userId, username: 'Updated' });
 
-  await syncProductAnalyticsUsername(userId);
+  await syncProductAnalyticsUsername(userId, 'Updated');
 
   expect(posthog.setPersonProperties).toHaveBeenCalledWith({
     username: 'Updated',
   });
+  expect(http.get).not.toHaveBeenCalled();
   expect(posthog.identify).not.toHaveBeenCalled();
+});
+
+it('keeps a saved username when the login fallback finishes later', async () => {
+  localStorage.setItem('uid', userId);
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+  jest.mocked(http.get).mockResolvedValue({ id: userId, username: 'Old' });
+
+  const fallback = syncProductAnalyticsUsername(userId);
+  await syncProductAnalyticsUsername(userId, 'Updated');
+  await fallback;
+
+  expect(http.get).toHaveBeenCalledTimes(1);
+  expect(posthog.setPersonProperties).toHaveBeenCalledTimes(1);
+  expect(posthog.setPersonProperties).toHaveBeenCalledWith({
+    username: 'Updated',
+  });
 });
 
 it('ignores a username response that finishes after the account has changed', async () => {

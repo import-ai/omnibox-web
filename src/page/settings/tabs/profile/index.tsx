@@ -319,7 +319,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
     setSubmitting(true);
     try {
       await onChange({ username: data.username }, () => {
-        void syncProductAnalyticsUsername(user.id);
+        void syncProductAnalyticsUsername(user.id, data.username);
         showToast(t('profile.success'), 'success');
       });
       setUsernameDialogOpen(false);
