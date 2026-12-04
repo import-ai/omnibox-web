@@ -156,6 +156,17 @@ describe('Layout authentication storage changes', () => {
     container.remove();
   });
 
+  it('keeps older account initialization out of the mini-program handoff', async () => {
+    mockLocation = { pathname: '/user/auth/miniprogram', search: '' };
+    mockParams = {};
+    localStorage.setItem('token', 'expired-token-a');
+    await act(async () => root.render(<Layout />));
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+    expect(localStorage.getItem('token')).toBe('expired-token-a');
+  });
+
   it.each(['flarum-test', 'omnibox-desktop'])(
     'keeps %s OAuth free of unrelated authenticated initialization',
     async clientId => {

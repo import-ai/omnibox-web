@@ -10,6 +10,7 @@ import { isUndefined } from 'lodash-es';
 import { toast } from 'sonner';
 
 import { API_BASE_URL } from '@/const';
+import { isMiniProgramAuthPath } from '@/layout/authStorage';
 import {
   behaviorRequestHeaders,
   rememberBehaviorUpload,
@@ -104,7 +105,9 @@ function handleTokenError(redirect: boolean) {
     : '/user/login';
   removeGlobalCredential();
   setTimeout(() => {
-    window.location.href = target;
+    if (!isMiniProgramAuthPath(window.location.pathname)) {
+      window.location.href = target;
+    }
   }, 1000);
 }
 
@@ -122,6 +125,12 @@ request.interceptors.response.use(
       return Promise.reject(error);
     }
     const err = error as AxiosError;
+    if (
+      (err.response?.status ?? err.status) === 401 &&
+      isMiniProgramAuthPath(window.location.pathname)
+    ) {
+      return Promise.reject(error);
+    }
     const config = (err.config as RequestConfig) || {};
     const skipAuthRedirect = config.skipAuthRedirect === true;
     // @ts-ignore

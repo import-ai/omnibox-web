@@ -14,9 +14,16 @@ const PUBLIC_AUTH_PATH_PREFIXES = [
   '/user/account/delete/confirm',
   '/user/auth/confirm',
   WECHAT_OA_COMPLETE_PATH,
+  '/user/auth/miniprogram',
   '/oauth/authorize',
   '/invite/',
 ];
+
+export function isMiniProgramAuthPath(pathname: string): boolean {
+  return (
+    pathname.replace(/\/+$/, '').toLowerCase() === '/user/auth/miniprogram'
+  );
+}
 
 export function isAuthStorageKey(key: string | null): boolean {
   return Boolean(key && AUTH_STORAGE_KEYS.has(key));

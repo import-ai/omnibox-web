@@ -19,7 +19,7 @@ function add(source?: string, delta?: string): string | undefined {
 export interface MessageOperator {
   isUserMessage?: (id?: string) => boolean;
   update: (delta: ChatDeltaResponse, id?: string) => void;
-  add: (chatResponse: ChatBOSResponse) => string;
+  add: (chatResponse: ChatBOSResponse, activate?: boolean) => string;
   done: (id?: string) => void;
   stop: (id?: string) => void;
   error: (errorResponse: ChatErrorResponse, id?: string) => void;
@@ -159,7 +159,7 @@ export function createMessageOperator(
       });
     },
 
-    add: (chatResponse: ChatBOSResponse): string => {
+    add: (chatResponse: ChatBOSResponse, activate = true): string => {
       setConversation(prev => {
         const pendingId = chatResponse.attrs?.client_request_id;
         const pending = pendingId ? prev.mapping[pendingId] : undefined;
@@ -216,7 +216,11 @@ export function createMessageOperator(
             };
           }
         }
-        return { ...prev, mapping: newMapping, current_node: message.id };
+        return {
+          ...prev,
+          mapping: newMapping,
+          current_node: activate ? message.id : prev.current_node,
+        };
       });
       return chatResponse.id;
     },

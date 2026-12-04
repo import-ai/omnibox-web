@@ -531,6 +531,8 @@
     }
   },
   "login": {
+    "clip_login_failed": "此链接已失效或无法验证微信身份。你仍可使用原账号进入小黑。",
+    "clip_account_switched": "已切换至『{{nickname}}』",
     "product_name": "小黑",
     "logout": "退出登录",
     "submit": "登录",
