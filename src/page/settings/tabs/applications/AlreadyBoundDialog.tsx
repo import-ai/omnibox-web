@@ -34,6 +34,8 @@ export function AlreadyBoundDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-business-target="application_binding"
+        data-business-app={appId}
         data-product-dialog="app_already_bound_dialog"
         data-dialog-params={JSON.stringify({
           app_id: appId,

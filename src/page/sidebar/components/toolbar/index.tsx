@@ -120,6 +120,7 @@ export function Toolbar({
               onClick={onBatchCreate}
               label={t('batch.create_tooltip')}
               disabledLabel={disabledLabel || unsupportedLabel('create')}
+              businessEntry="batch_folder"
               trackName="sidebar_batch_create"
             />
             <ToolbarButton

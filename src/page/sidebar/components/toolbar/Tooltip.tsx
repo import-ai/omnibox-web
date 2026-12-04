@@ -11,6 +11,7 @@ interface IProps {
   disabled?: boolean;
   destructive?: boolean;
   trackName?: string;
+  businessEntry?: string;
 }
 
 export function ToolbarButton({
@@ -23,11 +24,14 @@ export function ToolbarButton({
   disabled = false,
   destructive = false,
   trackName,
+  businessEntry,
 }: IProps) {
   const unavailable = !!disabledLabel || loading || disabled;
 
   return (
     <IconButton
+      data-business-entry={businessEntry}
+      data-business-placement="sidebar_toolbar"
       size="xs"
       tone="sidebar"
       destructive={destructive}

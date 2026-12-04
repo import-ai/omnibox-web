@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ImagePreviewDialog } from '@/components/ImagePreviewDialog';
 import { trackInputActivation } from '@/lib/behaviorTracking';
+import { inputActivated } from '@/lib/businessSurfaces';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
@@ -140,6 +141,7 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
           />
           <textarea
             ref={composer.textareaRef}
+            data-business-target={props.readOnly ? undefined : 'ai_composer'}
             value={composer.displayText}
             rows={1}
             readOnly={props.readOnly}
@@ -149,7 +151,8 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
               composerTextLayoutClassName,
               'caret-foreground placeholder:text-muted-foreground selection:bg-[#117bfa]/20 selection:text-transparent'
             )}
-            onFocus={() => {
+            onFocus={event => {
+              if (!props.readOnly) inputActivated(event.currentTarget);
               if (!props.readOnly) trackInputActivation('ai_composer');
             }}
             onBlur={composer.rememberSelection}

@@ -161,6 +161,7 @@ export function Header(props: IProps) {
         >
           <div
             className="flex cursor-pointer items-center gap-2"
+            data-business-target="invite_referral"
             ref={inviteEntryRef}
             data-product-button="sidebar_referral_button"
             onClick={onInviteReferral}

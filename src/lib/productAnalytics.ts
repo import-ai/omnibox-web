@@ -9,6 +9,8 @@ import {
   CREDENTIAL_CHANGED_EVENT,
 } from '@/page/user/util';
 
+import { observeBusinessDuration } from './businessDuration';
+import { observeBusinessSurfaces } from './businessSurfaces';
 import { installButtonTracking } from './buttonInteraction';
 import { observeDialogs } from './dialogAnalytics';
 import { resolveProductButton } from './productButtons';
@@ -79,9 +81,9 @@ export function initProductAnalytics(
       capture_dead_clicks: false,
       capture_exceptions: true,
       capture_performance: false,
-      disable_session_recording: true,
-      // Self-hosted config can omit autocapture settings, so use the SDK options above.
-      advanced_disable_flags: true,
+      disable_session_recording: false,
+      // Replay needs remote configuration even when feature flags are disabled.
+      advanced_disable_feature_flags: true,
       disable_surveys: true,
       save_referrer: false,
       save_campaign_params: false,
@@ -119,6 +121,11 @@ export function initProductAnalytics(
         return event;
       },
     });
+    if (!enabled) {
+      observeBusinessDuration();
+      if (typeof IntersectionObserver !== 'undefined')
+        observeBusinessSurfaces();
+    }
     enabled = true;
     observeDialogs(properties => posthog.capture('dialog_open', properties));
     installButtonTracking(

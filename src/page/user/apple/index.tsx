@@ -156,7 +156,7 @@ export default function Apple(props: IProps) {
           { headers: traceHeadersRef.current }
         )
         .then(async res => {
-          await completeAuthRedirect(res, redirect);
+          await completeAuthRedirect(res, redirect, 'apple');
         });
     };
     const handleFailure = (event: CustomEvent) => {

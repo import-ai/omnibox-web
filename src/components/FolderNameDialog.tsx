@@ -13,6 +13,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/Label';
 import { beginEditorInput } from '@/lib/behaviorRequest';
 import { useBehaviorSurface } from '@/lib/behaviorTracking';
+import {
+  discardResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
 import { overlayCloseName } from '@/lib/trackButtonClick';
 
 interface FolderNameDialogProps {
@@ -66,6 +70,7 @@ export function FolderNameDialog({
 
   const handleCancel = () => {
     if (submitting) return;
+    if (resourceId) discardResourceDraft(resourceId, 'edit');
     setFolderName('');
     onOpenChange(false);
   };
@@ -83,7 +88,10 @@ export function FolderNameDialog({
       onOpenChange={open => {
         if (!open && submitting) return;
         onOpenChange(open);
-        if (!open) setFolderName('');
+        if (!open) {
+          if (resourceId) discardResourceDraft(resourceId, 'edit');
+          setFolderName('');
+        }
       }}
     >
       <DialogContent
@@ -114,7 +122,10 @@ export function FolderNameDialog({
               value={folderName}
               onChange={e => {
                 setFolderName(e.target.value);
-                if (resourceId) beginEditorInput(resourceId);
+                if (resourceId) {
+                  startResourceDraft(resourceId, 'edit');
+                  beginEditorInput(resourceId);
+                }
               }}
               onKeyDown={handleKeyDown}
               placeholder={t('folder.create_dialog.placeholder')}

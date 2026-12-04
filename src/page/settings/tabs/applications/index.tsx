@@ -457,7 +457,10 @@ export function ApplicationsForm({
 
   return (
     <>
-      <div className="space-y-2">
+      <div
+        data-business-target={active ? 'applications' : undefined}
+        className="space-y-2"
+      >
         <div className="flex flex-col gap-2.5">
           <h3 className="text-base font-semibold text-foreground">
             {t('applications.title')}

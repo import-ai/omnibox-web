@@ -3,6 +3,8 @@ import { t } from 'i18next';
 import { IResourceData, UploadFileInfo } from '@/interface';
 import { http } from '@/lib/request';
 
+import { trackFileAddition } from './resourceBusinessEvents';
+
 export interface UploadProgress {
   done: number;
   total: number;
@@ -93,7 +95,9 @@ export async function uploadFiles(
 
   for (let i = 0; i < total; i++) {
     const file = fileArray[i];
-    const res = await uploadFile(args.namespaceId, args.parentId, file);
+    const res = await trackFileAddition(() =>
+      uploadFile(args.namespaceId, args.parentId, file)
+    );
     results.push(res);
     args.onProgress?.({
       done: i + 1,

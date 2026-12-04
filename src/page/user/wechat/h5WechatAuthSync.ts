@@ -80,7 +80,7 @@ async function pollH5WechatOAuthOnce(
 
   if (response.status === 'success' && response.user) {
     clearH5WechatOAuthPoll();
-    await completeAuthRedirect(response.user, session.redirect);
+    await completeAuthRedirect(response.user, session.redirect, 'wechat');
     return true;
   }
 

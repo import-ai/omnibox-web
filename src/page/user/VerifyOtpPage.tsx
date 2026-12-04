@@ -83,7 +83,11 @@ export default function VerifyOtpPage() {
     is_new_user?: boolean;
   }) => {
     restoreInviteFromUrl(params.toString());
-    await completeAuthRedirect(response, redirect);
+    await completeAuthRedirect(
+      response,
+      redirect,
+      isPhoneVerification ? 'phone' : 'email'
+    );
   };
 
   const verifyMagicLink = async (token: string) => {

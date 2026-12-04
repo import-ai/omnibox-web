@@ -137,7 +137,7 @@ export function LoginForm({
     access_token: string;
     is_new_user?: boolean;
   }) => {
-    await completeAuthRedirect(response, redirect);
+    await completeAuthRedirect(response, redirect, contactMethod);
   };
 
   const onEmailSubmit = async (

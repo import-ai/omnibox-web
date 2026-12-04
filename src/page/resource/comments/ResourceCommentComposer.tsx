@@ -3,6 +3,11 @@ import { useTranslation } from 'react-i18next';
 
 import { type AutosizeTextAreaRef } from '@/components/autosize-textarea';
 import { Button } from '@/components/Button';
+import {
+  discardResourceDraft,
+  forgetResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
 
 import { imageCommentLabel } from './commentQuote';
 import { ResourceCommentInput } from './ResourceCommentInput';
@@ -31,6 +36,10 @@ export function ResourceCommentComposer({
   const closeTimerRef = useRef<number | null>(null);
   const previousSelectionRef = useRef(selection);
   const selectionKey = selection ? `${selection.from}:${selection.to}` : null;
+  useEffect(
+    () => () => forgetResourceDraft(controller.resourceId, 'annotation'),
+    [controller.resourceId, selectionKey]
+  );
   const {
     content,
     setContent,
@@ -75,6 +84,7 @@ export function ResourceCommentComposer({
     if (controller.submitting || isClosing) {
       return;
     }
+    discardResourceDraft(controller.resourceId, 'annotation');
     setIsClosing(true);
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
@@ -132,6 +142,9 @@ export function ResourceCommentComposer({
     <aside
       data-product-dialog="comment_compose_dialog"
       ref={surfaceRef}
+      onInputCapture={() =>
+        startResourceDraft(controller.resourceId, 'annotation')
+      }
       className="omnibox-comment-surface resource-comments-draft-surface"
       aria-label={t('resource_comments.write_comment')}
       data-closing={isClosing ? '' : undefined}

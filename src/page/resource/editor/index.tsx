@@ -23,6 +23,7 @@ import { ImagePreviewDialog } from '@/components/ImagePreviewDialog';
 import useTheme from '@/hooks/useTheme';
 import type { Resource } from '@/interface';
 import { beginEditorInput } from '@/lib/behaviorRequest';
+import { startResourceDraft } from '@/lib/resourceBusinessEvents';
 import {
   clearCacheTitle,
   getCache,
@@ -171,6 +172,7 @@ export default function Editor(props: IEditorProps) {
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newTitle = normalizeTitleInput(e.target.value);
+    if (newTitle !== title) startResourceDraft(resource.id, 'edit');
     onTitle(newTitle);
     const baseline = baselineRef.current;
     if (baseline && newTitle.trim() === baseline.originalName) {
@@ -191,6 +193,7 @@ export default function Editor(props: IEditorProps) {
         baseline.comparableDocument,
         payload.json
       );
+      if (bodyChanged) startResourceDraft(resource.id, 'edit');
       onContentDirtyChange(bodyChanged);
       updateResourceEditorDraft({
         resourceId: resource.id,

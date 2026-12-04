@@ -40,6 +40,7 @@ import {
   supportsResourceHistory,
   useResourceHistoryStore,
 } from './history/resourceHistoryStore';
+import { useQualifiedResourceRead } from './useQualifiedResourceRead';
 import Wrapper from './Wrapper';
 
 interface ResourceDetailViewProps extends IUseResource {
@@ -182,6 +183,21 @@ function ResourceDetailContent({
   const isFolderResource = isFolderLikeResourceType(
     currentResource?.resource_type
   );
+  useQualifiedResourceRead(
+    scrollContainerRef,
+    resourceId,
+    currentResource &&
+      !citationPreview &&
+      !editPage &&
+      !loading &&
+      !error &&
+      !forbidden &&
+      !notFound &&
+      !isFolderResource &&
+      currentResource.current_permission !== 'no_access'
+      ? currentResource.resource_type
+      : undefined
+  );
   const useFullWidth = shouldUseFullWidthResourcePane(
     currentResource?.resource_type
   );
@@ -302,6 +318,17 @@ function ResourceDetailContent({
             // Wide mode needs the default left padding so body clears the TOC rail.
             editPage && !wide && 'pl-2'
           )}
+          data-business-resource={
+            !citationPreview &&
+            currentResource &&
+            !loading &&
+            !error &&
+            !forbidden &&
+            !notFound &&
+            currentResource.current_permission !== 'no_access'
+              ? currentResource.id
+              : undefined
+          }
           data-resource-scroll
           ref={scrollContainerRef}
         >

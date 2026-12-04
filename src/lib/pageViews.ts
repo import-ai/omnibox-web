@@ -92,6 +92,7 @@ export function capturePageView(
   pathname: string
 ) {
   const changed = activePage?.page !== page || activePage.pathname !== pathname;
+  if (changed) window.dispatchEvent(new Event('product-view-leaving'));
   activePage = { page, pathname, params };
   if (changed) window.dispatchEvent(new Event('product-page-ready'));
   if (
@@ -106,6 +107,9 @@ export function capturePageView(
       ...params,
     });
     lastView = { page, pathname };
+    window.dispatchEvent(
+      new CustomEvent('product-view-captured', { detail: { page, params } })
+    );
   } catch (error) {
     console.error('Unable to capture PostHog pageview', error);
   }

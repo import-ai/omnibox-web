@@ -6,6 +6,11 @@ import { toast } from 'sonner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import type { ResourceCommentThread } from '@/interface';
 import { trackProductAction } from '@/lib/buttonInteraction';
+import {
+  discardResourceDraft,
+  forgetResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import { imageCommentLabel } from './commentQuote';
@@ -97,7 +102,18 @@ export function ResourceCommentThreadItem({
     };
   }, [active, setActiveThreadId, thread.id]);
 
+  const changeReply = (value: string) => {
+    if (value)
+      startResourceDraft(controller.resourceId, 'annotation', thread.id);
+    setReply(value);
+  };
+  useEffect(
+    () => () =>
+      forgetResourceDraft(controller.resourceId, 'annotation', thread.id),
+    [controller.resourceId, thread.id, active]
+  );
   const closeReply = () => {
+    discardResourceDraft(controller.resourceId, 'annotation', thread.id);
     setReply('');
     setReplying(false);
     setActiveThreadId(null);
@@ -372,7 +388,7 @@ export function ResourceCommentThreadItem({
           reply={reply}
           submitting={controller.submitting}
           onCancel={closeReply}
-          onChange={setReply}
+          onChange={changeReply}
           onSubmit={submitReply}
           onUploadImage={controller.uploadCommentImage}
         />
@@ -391,7 +407,7 @@ export function ResourceCommentThreadItem({
               reply={reply}
               submitting={controller.submitting}
               onCancel={closeReply}
-              onChange={setReply}
+              onChange={changeReply}
               onSubmit={submitReply}
               onUploadImage={controller.uploadCommentImage}
             />

@@ -62,6 +62,8 @@ export function BindDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-business-target="application_binding"
+        data-business-app={appId}
         data-product-dialog="app_bind_code_dialog"
         data-dialog-params={JSON.stringify({
           app_id: appId,

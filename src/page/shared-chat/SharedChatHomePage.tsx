@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { ShareResourcePicker } from '@/components/resourcePicker';
 import { Typewriter } from '@/components/typewriter';
+import { beginHomeChat, finishChat } from '@/lib/chatBusinessEvents';
 import { http } from '@/lib/request';
 import { setDocumentTitle } from '@/lib/utils';
 import ChatArea from '@/page/chat/chat-input';
@@ -40,6 +41,7 @@ export default function SharedChatHomePage() {
     displayParts,
     approvalMode,
   }: SendMessageParams) => {
+    const businessRequestId = beginHomeChat('conversation', traceparent);
     return http
       .post(
         `/shares/${shareId}/conversations`,
@@ -51,6 +53,7 @@ export default function SharedChatHomePage() {
         sessionStorage.setItem(
           'shared-chat-create-payload',
           JSON.stringify({
+            ...(businessRequestId && { businessRequestId }),
             ...(traceparent && { traceparent }),
             mode,
             query,
@@ -66,6 +69,10 @@ export default function SharedChatHomePage() {
           } as ChatCreatePayload)
         );
         navigate(`/s/${shareId}/chat/${conversation.id}`);
+      })
+      .catch(error => {
+        finishChat(businessRequestId, 'failed');
+        throw error;
       });
   };
 

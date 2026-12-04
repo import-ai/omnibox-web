@@ -38,13 +38,13 @@ const importActionWidthLabel = 'Extension';
 function ImportActionButton({
   tooltip,
   tooltipDelay,
-  behaviorEntry,
+  entry,
   children,
   ...props
 }: React.ComponentProps<typeof Button> & {
   tooltip: React.ReactNode;
   tooltipDelay?: number;
-  behaviorEntry?: string;
+  entry?: string;
 }) {
   return (
     <div className="relative">
@@ -63,14 +63,16 @@ function ImportActionButton({
         <TooltipTrigger asChild>
           <BehaviorExposure
             target="resource_creation_entry"
-            active={!!behaviorEntry}
-            props={{ entry: behaviorEntry, location: 'home' }}
+            active={!!entry}
+            props={{ entry: entry, location: 'home' }}
           >
             <Button
               type="button"
               variant="outline"
               size="sm"
               {...props}
+              data-business-entry={entry}
+              data-business-placement="home"
               className="absolute inset-0"
             >
               {children}
@@ -261,7 +263,7 @@ export default function FeatureCards() {
               >
                 {uploading ? (
                   <ImportActionButton
-                    behaviorEntry="upload_file"
+                    entry="upload_file"
                     tooltip={progress || t('chat.home.upload.local_tooltip')}
                     tooltipDelay={0}
                     disabled
@@ -271,7 +273,7 @@ export default function FeatureCards() {
                   </ImportActionButton>
                 ) : (
                   <ImportActionButton
-                    behaviorEntry="upload_file"
+                    entry="upload_file"
                     tooltip={t('chat.home.upload.local_tooltip')}
                     trackName="chat_file_upload"
                     onClick={() => openFilePicker(fileInputRef.current)}
@@ -281,7 +283,7 @@ export default function FeatureCards() {
                   </ImportActionButton>
                 )}
                 <ImportActionButton
-                  behaviorEntry="add_link"
+                  entry="add_link"
                   tooltip={t('chat.home.upload.link_tooltip')}
                   trackName="chat_link_open"
                   onClick={() => setLinkMode(true)}
