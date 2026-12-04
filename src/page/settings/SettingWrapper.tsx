@@ -189,7 +189,10 @@ export default function SettingWrapper({
 
   return (
     <SettingsToastProvider>
-      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[12px] bg-card lg:flex-row">
+      <div
+        data-dialog-surface={activeKey}
+        className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[12px] bg-card lg:flex-row"
+      >
         {/* Sidebar */}
         <div className="w-full shrink-0 lg:w-[247px]">
           <SettingsSidebar

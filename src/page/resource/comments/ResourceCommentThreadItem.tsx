@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import type { ResourceCommentThread } from '@/interface';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import { imageCommentLabel } from './commentQuote';
@@ -164,7 +165,10 @@ export function ResourceCommentThreadItem({
       controller.canComment &&
       !editingCommentId
     ) {
+      trackProductAction('product:comment_reply', { comment_id: thread.id });
       setReplying(true);
+    } else {
+      trackProductAction('product:comment_thread', { comment_id: thread.id });
     }
   };
 
@@ -218,6 +222,8 @@ export function ResourceCommentThreadItem({
                 <button
                   type="button"
                   aria-label={t('resource_comments.next_thread')}
+                  data-product-button="thread_next"
+                  data-product-value={nextThreadId}
                   disabled={!nextThreadId}
                   onClick={event => {
                     trackButtonClick('resource_comment_navigate');
@@ -245,6 +251,8 @@ export function ResourceCommentThreadItem({
                 <button
                   type="button"
                   aria-label={t('resource_comments.previous_thread')}
+                  data-product-button="thread_previous"
+                  data-product-value={previousThreadId}
                   disabled={!previousThreadId}
                   onClick={event => {
                     trackButtonClick('resource_comment_navigate');
@@ -292,6 +300,10 @@ export function ResourceCommentThreadItem({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    data-product-button={
+                      thread.resolved ? 'thread_reopen' : 'thread_resolve'
+                    }
+                    data-product-value={thread.id}
                     className="omnibox-comment-thread__resolve"
                     aria-label={
                       thread.resolved

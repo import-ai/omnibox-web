@@ -57,6 +57,7 @@ import {
   normalizeTitleInput,
   ResourceTitleTextarea,
 } from './ResourceTitleTextarea';
+import { useEditorButtonTracking } from './useEditorButtonTracking';
 
 interface IEditorProps {
   comments: ResourceCommentsController;
@@ -102,6 +103,7 @@ export default function Editor(props: IEditorProps) {
   const bodyEditorRef = useRef<BodyEditorFocus | null>(null);
   const titleRef = useRef<AutosizeTextAreaRef | null>(null);
   const editorSurfaceRef = useRef<HTMLDivElement>(null);
+  useEditorButtonTracking(editorSurfaceRef, i18n.language, true);
   useFocusNewFileTitle(titleRef);
   const navigate = useNavigate();
   const loc = useLocation();
@@ -340,7 +342,7 @@ export default function Editor(props: IEditorProps) {
         } as React.CSSProperties
       }
     >
-      <ImagePreviewDialog {...imagePreviewProps} />
+      <ImagePreviewDialog entry="resource" {...imagePreviewProps} />
       <div className="resource-editable-title">
         <ResourceTitleTextarea
           ref={titleRef}

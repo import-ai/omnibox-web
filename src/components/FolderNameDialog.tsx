@@ -87,6 +87,11 @@ export function FolderNameDialog({
       }}
     >
       <DialogContent
+        data-product-dialog="folder_name_dialog"
+        data-dialog-params={JSON.stringify({
+          resource_id: resourceId,
+          mode: resourceId ? 'edit' : 'create',
+        })}
         closeDisabled={submitting}
         className="sm:max-w-[425px]"
         outsideCloseTrackName={

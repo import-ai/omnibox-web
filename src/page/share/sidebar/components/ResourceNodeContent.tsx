@@ -96,7 +96,7 @@ export function ResourceNodeContent({
   };
 
   const handleActive = () => {
-    trackButtonClick('share_resource_select');
+    trackButtonClick('share_resource_select', { id: nodeId });
     if (canExpand) {
       if (isActive) {
         handleExpand();

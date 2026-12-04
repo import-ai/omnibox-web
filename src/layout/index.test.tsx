@@ -4,6 +4,7 @@ import { act, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import { restoreProductAnalyticsUser } from '@/lib/productAnalytics';
 import { clearConversationCache } from '@/page/chat/conversation/conversationCache';
 import { retryPendingInviteRegistration } from '@/page/inviteReferral/registration';
 import OAuthAuthorizePage from '@/page/oauth/OAuthAuthorizePage';
@@ -76,6 +77,10 @@ jest.mock('@/lib/request', () => ({
   },
 }));
 jest.mock('@/lib/sendTrackEvent', () => ({ track: jest.fn() }));
+jest.mock('@/lib/productAnalytics', () => ({
+  reconcileProductAnalyticsUser: jest.fn(),
+  restoreProductAnalyticsUser: jest.fn(),
+}));
 jest.mock('@/page/chat/chatStore', () => ({
   useChatStore: {
     getState: () => ({ clearContext: mockClearChatContext }),
@@ -144,6 +149,7 @@ describe('Layout authentication storage changes', () => {
     mockClearSidebar.mockClear();
     mockResetResourcePreviews.mockClear();
     mockEstablishServerSession.mockReset();
+    jest.mocked(restoreProductAnalyticsUser).mockClear();
     mockEstablishServerSession.mockResolvedValue('user-a');
     mockReadSessionUser.mockReset();
     container = document.createElement('div');
@@ -154,6 +160,14 @@ describe('Layout authentication storage changes', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('does not identify a cached user when session verification fails', async () => {
+    mockEstablishServerSession.mockRejectedValue(new Error('unauthorized'));
+    await act(async () => root.render(<Layout />));
+
+    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(restoreProductAnalyticsUser).not.toHaveBeenCalled();
   });
 
   it('keeps older account initialization out of the mini-program handoff', async () => {
@@ -630,6 +644,7 @@ describe('Layout authentication storage changes', () => {
       await act(async () => root.render(<Layout />));
 
       expect(localStorage.getItem('uid')).toBe('user-a');
+      expect(restoreProductAnalyticsUser).toHaveBeenCalledWith('user-a');
       expect(mockNavigate).toHaveBeenCalledWith('/namespace-a/chat', {
         replace: true,
       });
@@ -666,6 +681,7 @@ describe('Layout authentication storage changes', () => {
 
       expect(localStorage.getItem('uid')).toBe('user-b');
       expect(localStorage.getItem('token')).toBe('token-b');
+      expect(restoreProductAnalyticsUser).not.toHaveBeenCalled();
     });
 
     it('ignores a session response after an auth storage change', async () => {

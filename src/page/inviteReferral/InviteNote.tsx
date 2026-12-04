@@ -15,6 +15,7 @@ export function InviteNote({ note }: InviteNoteProps) {
         ),
         a: ({ href, children }) => (
           <a
+            data-product-button="rule_reference"
             href={href}
             target="_blank"
             rel="noopener noreferrer"

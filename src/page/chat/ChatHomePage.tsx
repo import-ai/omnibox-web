@@ -166,6 +166,7 @@ export default function ChatHomePage() {
       : undefined;
 
   const sendMessage = async ({
+    traceparent,
     query,
     isOnboardingQuery,
     edition,
@@ -189,9 +190,13 @@ export default function ChatHomePage() {
       // Uploading images delays navigation; dismiss the keyboard before awaiting it.
       (document.activeElement as HTMLElement | null)?.blur();
       const conversation = await http.post<ConversationEntity>(
-        `/namespaces/${namespaceId}/conversations`
+        `/namespaces/${namespaceId}/conversations`,
+        ...(traceparent
+          ? ([undefined, { headers: { traceparent } }] as const)
+          : ([] as const))
       );
       const payload = {
+        ...(traceparent && { traceparent }),
         query,
         edition,
         level,
@@ -209,6 +214,7 @@ export default function ChatHomePage() {
       sessionStorage.setItem(
         'chat-create-payload',
         JSON.stringify({
+          ...(traceparent && { traceparent }),
           mode,
           query,
           edition,

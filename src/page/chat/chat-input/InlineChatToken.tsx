@@ -96,6 +96,7 @@ export function InlineChatToken({
       if (resourceId) {
         return (
           <ChatResourceLink
+            data-product-button="context_open"
             className={`${inlineChatTokenClassName} hover:underline`}
             href={href}
             resourceId={resourceId}

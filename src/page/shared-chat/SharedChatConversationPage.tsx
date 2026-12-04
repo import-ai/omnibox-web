@@ -128,6 +128,7 @@ export default function SharedChatConversationPage() {
   const recover = recovery.recover;
 
   const sendMessage = async ({
+    traceparent,
     query,
     edition,
     level,
@@ -166,7 +167,8 @@ export default function SharedChatConversationPage() {
           undefined,
           undefined,
           edition,
-          level
+          level,
+          ...(traceparent ? ([{ traceparent }] as const) : [])
         );
         recovery.reset();
         recovery.track(askFN);

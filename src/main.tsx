@@ -1,6 +1,6 @@
 import { configureBehaviorTracking } from '@/lib/behaviorTracking';
-import { initProductAnalytics } from '@/lib/productAnalytics';
 import { track } from '@/lib/sendTrackEvent';
+import { startWebAnalytics } from '@/lib/startWebAnalytics';
 
 import { mountApp } from './Bootstrap';
 
@@ -9,11 +9,7 @@ configureBehaviorTracking(
   track
 );
 
-initProductAnalytics(
-  import.meta.env.VITE_POSTHOG_PROJECT_TOKEN,
-  import.meta.env.VITE_POSTHOG_HOST,
-  import.meta.env.DEV
-);
+startWebAnalytics();
 
 mountApp(document.getElementById('root')!);
 

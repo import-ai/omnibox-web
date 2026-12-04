@@ -198,6 +198,7 @@ export function InvitePhoneBindingDialog({
     >
       <DialogPortal>
         <DialogPrimitive.Content
+          data-product-dialog="referral_phone_binding_dialog"
           className="fixed inset-0 z-50 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none border-0 bg-background p-4 shadow-none outline-hidden"
           onOpenAutoFocus={event => event.preventDefault()}
           onCloseAutoFocus={event => event.preventDefault()}

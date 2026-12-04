@@ -48,6 +48,7 @@ import { useIsMobile } from '@/hooks/useMobile';
 import useProNamespaces from '@/hooks/useProNamespaces';
 import { IUseResource } from '@/hooks/userResource';
 import useSmartFolderEntitlements from '@/hooks/useSmartFolderEntitlements';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { downloadFile } from '@/lib/downloadFile';
 import { openFilePicker } from '@/lib/openFilePicker';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
@@ -335,6 +336,7 @@ export default function Actions(props: IActionProps) {
       add_link: 'resource_link_open',
     };
     const menuTrackName = menuTrackNames[id];
+    if (id === 'retry') trackProductAction('product:retry');
     if (menuTrackName) trackButtonClick(menuTrackName);
     if (id === 'wide') {
       onWide(!wide);

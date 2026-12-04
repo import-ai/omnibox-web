@@ -34,6 +34,13 @@ export function AlreadyBoundDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="app_already_bound_dialog"
+        data-dialog-params={JSON.stringify({
+          app_id: appId,
+          entry: location.pathname.includes('/invite-referral')
+            ? 'referral'
+            : 'settings',
+        })}
         outsideCloseTrackName="settings_overlay_close"
         outsideCloseTarget="binding"
         closeTrackProps={{ app_id: appId, action: 'already_bound' }}

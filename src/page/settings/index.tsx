@@ -69,6 +69,10 @@ export default function Setting() {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        data-product-dialog="workspace_settings_dialog"
+        data-dialog-params={JSON.stringify({
+          initial_tab: initialTab ?? 'profile',
+        })}
         outsideCloseTrackName="settings_overlay_close"
         outsideCloseTarget="settings"
         onCloseAutoFocus={event => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { BIND_CHECK_INTERVAL } from '@/const';
+import type { AuthTraceHeaders } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
 
@@ -162,10 +163,12 @@ export function useH5WechatAuthPoll(): void {
 }
 
 export async function prepareH5WechatOAuthState(
-  redirect?: string | null
+  redirect?: string | null,
+  headers?: AuthTraceHeaders
 ): Promise<H5WechatOAuthPollSession> {
   const deviceToken = generateDeviceToken();
   const authUrl = (await http.get('/wechat/auth-url', {
+    headers,
     params: {
       source: 'h5',
       device_token: deviceToken,

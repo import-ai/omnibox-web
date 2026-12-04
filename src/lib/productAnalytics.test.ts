@@ -11,9 +11,12 @@ import {
   setGlobalCredential,
 } from '@/page/user/util';
 
+import { capturePageView, resourcePageType } from './pageViews';
 import {
+  captureAuthButton,
   captureProductException,
   initProductAnalytics,
+  restoreProductAnalyticsUser,
   syncProductAnalyticsUsername,
 } from './productAnalytics';
 
@@ -47,9 +50,11 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-it('uses SDK route pageviews and removes credentials from event and person URLs', () => {
+it('uses explicit pageviews and removes titles and credentials from event and person URLs', () => {
   const options = jest.mocked(posthog.init).mock.calls[0][1];
-  expect(options?.capture_pageview).toBe('history_change');
+  expect(options?.autocapture).toBe(false);
+  expect(options?.capture_pageview).toBe(false);
+  expect(options?.capture_pageleave).toBe(true);
   expect(typeof options?.before_send).toBe('function');
 
   localStorage.setItem('uid', userId);
@@ -68,6 +73,37 @@ it('uses SDK route pageviews and removes credentials from event and person URLs'
   expect(event.properties).toEqual({
     $current_url: 'https://example.test/user/auth/confirm',
     user_id: userId,
+  });
+
+  const registration = {
+    ...event,
+    properties: {
+      $pathname: '/user/sign-up/',
+      $current_url: 'https://example.test/user/sign-up/?invite_code=test',
+      title: '创建账户',
+      page_id: 'register_page',
+      page_name: '注册页',
+    },
+  };
+  beforeSend(registration);
+  expect(registration.properties).toEqual({
+    $pathname: '/user/sign-up/',
+    $current_url: 'https://example.test/user/sign-up/',
+    page_id: 'register_page',
+    page_name: '注册页',
+    user_id: userId,
+  });
+
+  capturePageView('register_page', {}, window.location.pathname);
+  const leave = beforeSend({
+    event: '$pageleave',
+    uuid: 'pageleave-1',
+    properties: { $prev_pageview_duration: 8.5 },
+  });
+  expect(leave?.properties).toEqual({
+    page_id: 'register_page',
+    page_name: '注册页',
+    $prev_pageview_duration: 8.5,
   });
 
   const inviteUrl = 'https://example.test/user/accept-invite';
@@ -96,12 +132,103 @@ it('uses SDK route pageviews and removes credentials from event and person URLs'
   expect(posthog.identify).not.toHaveBeenCalled();
 });
 
+it('classifies resource metadata without sending filenames or URLs as the type', () => {
+  expect(
+    resourcePageType({
+      id: 'file',
+      resource_type: 'file',
+      attrs: { original_name: '测试.PDF' },
+    })
+  ).toBe('pdf');
+  expect(
+    resourcePageType({
+      id: 'file',
+      resource_type: 'file',
+      attrs: { mimetype: 'application/pdf' },
+    })
+  ).toBe('pdf');
+  expect(
+    resourcePageType({
+      id: 'link',
+      resource_type: 'link',
+      url: 'https://www.zhihu.com/question/1',
+    })
+  ).toBe('zhihu');
+  expect(
+    resourcePageType({
+      id: 'link',
+      resource_type: 'link',
+      attrs: { url: 'https://notgithub.com' },
+    })
+  ).toBe('link');
+});
+
+it('sends registration IDs and Chinese names and includes the method on submit', () => {
+  expect(captureAuthButton('register', 'email')).toBeUndefined();
+  const headers = captureAuthButton('register', 'submit', 'email');
+  expect(headers?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  expect(jest.mocked(posthog.capture).mock.calls).toEqual([
+    [
+      'button_click',
+      {
+        page_id: 'register_page',
+        page_name: '注册页',
+        button_id: 'register_page_email_button',
+        button_name: '注册页_使用邮箱注册',
+      },
+    ],
+    [
+      'button_click',
+      {
+        page_id: 'register_page',
+        page_name: '注册页',
+        button_id: 'register_page_submit_button',
+        button_name: '注册页_注册',
+        method: 'email',
+        trace_id: headers?.traceparent.split('-')[1],
+      },
+    ],
+  ]);
+  const next = captureAuthButton('login', 'submit', 'phone');
+  const nextId = next?.traceparent.split('-')[1];
+  expect(nextId).toMatch(/^[a-f0-9]{32}$/);
+  expect(nextId).not.toBe(headers?.traceparent.split('-')[1]);
+  expect(posthog.capture).toHaveBeenLastCalledWith('button_click', {
+    page_id: 'login_page',
+    page_name: '登录页',
+    button_id: 'login_page_submit_button',
+    button_name: '登录页_使用密码登录',
+    method: 'phone',
+    trace_id: nextId,
+  });
+});
+
 it('identifies once on authentication', () => {
   setGlobalCredential(userId, token);
 
   expect(posthog.identify).toHaveBeenCalledTimes(1);
   expect(posthog.identify).toHaveBeenCalledWith(userId, { username: '小黑' });
   expect(posthog.capture).not.toHaveBeenCalled();
+});
+
+it('identifies a restored cookie session only once', () => {
+  restoreProductAnalyticsUser(userId);
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+  restoreProductAnalyticsUser(userId);
+
+  expect(posthog.identify).toHaveBeenCalledTimes(1);
+  expect(posthog.identify).toHaveBeenCalledWith(userId);
+  expect(posthog.reset).not.toHaveBeenCalled();
+});
+
+it('resets a different identity before identifying the restored account', () => {
+  jest.mocked(posthog.get_property).mockReturnValue('previous-user');
+  restoreProductAnalyticsUser(userId);
+
+  expect(posthog.identify).toHaveBeenCalledWith(userId);
+  expect(jest.mocked(posthog.reset).mock.invocationCallOrder[0]).toBeLessThan(
+    jest.mocked(posthog.identify).mock.invocationCallOrder[0]
+  );
 });
 
 it('waits for authentication to be confirmed and resets on logout', () => {

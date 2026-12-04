@@ -238,6 +238,7 @@ export interface AskOutcome {
 }
 
 export interface AskOptions {
+  traceparent?: string;
   approvalMode?: ChatRequestBody['approval_mode'];
   // Report a pending decision in the outcome instead of showing it as an
   // error, so the caller can decide it and send the message again.
@@ -459,7 +460,9 @@ export function ask(
         pendingDisplayParts = undefined;
       }
     },
-    streamCancelUrl(url)
+    streamCancelUrl(url),
+    undefined,
+    options.traceparent
   );
   return {
     ...transport,

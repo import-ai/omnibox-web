@@ -102,6 +102,8 @@ function NewcomerTasks({
                     locked &&
                       'border-border bg-background text-muted-foreground hover:bg-background hover:text-muted-foreground'
                   )}
+                  data-product-button="task"
+                  data-product-value={task.task_code}
                   disabled={completed || wechatBusy}
                   onClick={() => {
                     trackInviteReferralTaskClick(
@@ -241,6 +243,7 @@ export function InviteActivityPanel({
         <div className="px-2">
           <Button
             type="button"
+            data-product-button="invite"
             className="mt-3 h-12 w-full text-base shadow-none"
             onClick={() => {
               trackInviteReferralInviteNowClick();

@@ -16,6 +16,10 @@ import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
 interface ActionDialogProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   title: string;
   children?: ReactNode | ((close: () => void) => ReactNode);
   trigger?: ReactNode;
@@ -52,6 +56,7 @@ export default function ActionDialog(props: ActionDialogProps) {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
       <DialogContent
+        {...props.dialogAnalytics}
         className={cn(contentClassName, '[&>button]:hidden')}
         onEscapeKeyDown={() => handleOpenChange(false)}
         {...contentProps}

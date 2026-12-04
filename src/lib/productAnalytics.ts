@@ -1,14 +1,48 @@
 import posthog from 'posthog-js';
+import { v4 as uuidv4 } from 'uuid';
 
 import type { User } from '@/interface';
+import { currentProductPage, pageNames } from '@/lib/pageViews';
 import { http } from '@/lib/request';
 import {
   AUTHENTICATION_COMPLETED_EVENT,
   CREDENTIAL_CHANGED_EVENT,
 } from '@/page/user/util';
 
+import { installButtonTracking } from './buttonInteraction';
+import { observeDialogs } from './dialogAnalytics';
+import { resolveProductButton } from './productButtons';
+import { resolveProductLink } from './productLinks';
+
 let enabled = false;
 let usernameRevision = 0;
+const authButtonLabels = {
+  login: {
+    submit: '使用密码登录',
+    send_code: '获取登录验证码',
+    email: '使用邮箱登录',
+    phone: '使用手机号登录',
+    wechat: '使用微信登录',
+    google: '使用 Google 登录',
+    apple: '使用 Apple 登录',
+    invite_code: '填写邀请码',
+    register: '注册',
+    password_mode: '使用密码登录',
+    otp_mode: '使用验证码登录',
+  },
+  register: {
+    submit: '注册',
+    email: '使用邮箱注册',
+    phone: '使用手机号注册',
+    wechat: '使用微信注册',
+    google: '使用 Google 注册',
+    apple: '使用 Apple 注册',
+    invite_code: '填写邀请码',
+    login: '登录',
+  },
+} as const;
+
+export type AuthTraceHeaders = { traceparent: string };
 const urlProperties = [
   '$current_url',
   '$session_entry_url',
@@ -37,11 +71,11 @@ export function initProductAnalytics(
       api_host: host,
       defaults: '2026-08-30',
       person_profiles: 'identified_only',
-      autocapture: true,
+      autocapture: false,
       mask_all_text: true,
       mask_all_element_attributes: true,
-      capture_pageview: 'history_change',
-      capture_pageleave: false,
+      capture_pageview: false,
+      capture_pageleave: true,
       capture_dead_clicks: false,
       capture_exceptions: true,
       capture_performance: false,
@@ -68,15 +102,35 @@ export function initProductAnalytics(
           }
         }
         if (event.event === '$pageview') {
+          delete event.properties.title;
+
           const userId = localStorage.getItem('uid');
           if (userId) event.properties.user_id = userId;
         } else {
           delete event.properties.$current_url;
         }
+        if (event.event === '$pageleave') {
+          const page = currentProductPage();
+          if (page) {
+            event.properties.page_id = page;
+            event.properties.page_name = pageNames[page];
+          }
+        }
         return event;
       },
     });
     enabled = true;
+    observeDialogs(properties => posthog.capture('dialog_open', properties));
+    installButtonTracking(
+      resolveProductButton,
+      properties => posthog.capture('button_click', properties),
+      (action, href, target, id) => {
+        const properties = resolveProductLink(action, href, target, id);
+        if (!properties) return false;
+        posthog.capture('link_click', properties);
+        return true;
+      }
+    );
     window.addEventListener(
       AUTHENTICATION_COMPLETED_EVENT,
       identifySignedInUser
@@ -89,6 +143,40 @@ export function initProductAnalytics(
   }
 }
 
+export function captureAuthButton<M extends keyof typeof authButtonLabels>(
+  mode: M,
+  button: keyof (typeof authButtonLabels)[M] & string,
+  method?: 'phone' | 'email'
+): AuthTraceHeaders | undefined {
+  if (!enabled) return;
+  try {
+    const pageId = `${mode}_page` as const;
+    const pageName = pageNames[pageId];
+    const hasRequest = [
+      'submit',
+      'send_code',
+      'wechat',
+      'apple',
+      'google',
+    ].includes(button);
+    const traceId = hasRequest ? uuidv4().replaceAll('-', '') : undefined;
+    posthog.capture('button_click', {
+      page_id: pageId,
+      page_name: pageName,
+      button_id: `${pageId}_${button}_button`,
+      button_name: `${pageName}_${authButtonLabels[mode][button]}`,
+      ...(method && { method }),
+      ...(traceId && { trace_id: traceId }),
+    });
+    if (traceId) {
+      const parentId = uuidv4().replaceAll('-', '').slice(-16);
+      return { traceparent: `00-${traceId}-${parentId}-01` };
+    }
+  } catch (error) {
+    console.error('Unable to capture PostHog authentication click', error);
+  }
+}
+
 export function reconcileProductAnalyticsUser(userId: string | null) {
   if (!enabled) return;
   try {
@@ -96,6 +184,18 @@ export function reconcileProductAnalyticsUser(userId: string | null) {
     if (previousUserId && previousUserId !== userId) posthog.reset();
   } catch (error) {
     console.error('Unable to reset PostHog identity', error);
+  }
+}
+
+export function restoreProductAnalyticsUser(sessionUid: string) {
+  if (!enabled) return;
+  try {
+    const previousUserId = posthog.get_property('$user_id');
+    if (previousUserId === sessionUid) return;
+    if (previousUserId) posthog.reset();
+    posthog.identify(sessionUid);
+  } catch (error) {
+    console.error('Unable to restore PostHog identity', error);
   }
 }
 

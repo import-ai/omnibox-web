@@ -101,6 +101,9 @@ export function Header(props: IProps) {
       </SidebarMenuItem>
       <SidebarMenuItem>
         <ActionDialog
+          dialogAnalytics={{
+            'data-product-dialog': 'notification_center_dialog',
+          }}
           contentClassName={notificationDialogContentClassName}
           closeClassName="mr-2"
           titleClassName="text-card-foreground pb-2 pl-2"
@@ -159,6 +162,7 @@ export function Header(props: IProps) {
           <div
             className="flex cursor-pointer items-center gap-2"
             ref={inviteEntryRef}
+            data-product-button="sidebar_referral_button"
             onClick={onInviteReferral}
           >
             <Gift className="size-4 text-blue-500" />

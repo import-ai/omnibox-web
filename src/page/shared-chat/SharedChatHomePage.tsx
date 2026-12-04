@@ -30,6 +30,7 @@ export default function SharedChatHomePage() {
   }, [t]);
 
   const sendMessage = ({
+    traceparent,
     query,
     edition,
     level,
@@ -40,11 +41,17 @@ export default function SharedChatHomePage() {
     approvalMode,
   }: SendMessageParams) => {
     return http
-      .post(`/shares/${shareId}/conversations`)
+      .post(
+        `/shares/${shareId}/conversations`,
+        ...(traceparent
+          ? ([undefined, { headers: { traceparent } }] as const)
+          : ([] as const))
+      )
       .then((conversation: ConversationEntity) => {
         sessionStorage.setItem(
           'shared-chat-create-payload',
           JSON.stringify({
+            ...(traceparent && { traceparent }),
             mode,
             query,
             edition,

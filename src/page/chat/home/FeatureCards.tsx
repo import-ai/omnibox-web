@@ -344,6 +344,8 @@ export default function FeatureCards() {
                 return (
                   <div
                     key={item.id}
+                    data-product-button="recent_resource"
+                    data-product-value={item.id}
                     className="group flex cursor-pointer items-center justify-between rounded-lg p-2 transition-colors hover:bg-accent/50"
                     onClick={() =>
                       navigateToResource(navigate, `/${namespaceId}/${item.id}`)

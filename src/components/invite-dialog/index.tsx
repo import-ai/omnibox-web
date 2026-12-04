@@ -8,6 +8,7 @@ import ActionDialog from './ActionDialog';
 import InviteForm from './people/InviteForm';
 
 interface IProps {
+  entry?: string;
   onFinish?: () => void;
   children?: React.ReactNode;
 }
@@ -58,6 +59,12 @@ export default function Invite(props: IProps) {
     <>
       {trigger}
       <ActionDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'workspace_member_invite_dialog',
+          'data-dialog-params': JSON.stringify({
+            entry: props.entry ?? 'sidebar',
+          }),
+        }}
         open={open}
         onOpenChange={setOpen}
         title={t('invite.add')}

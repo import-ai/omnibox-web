@@ -67,6 +67,7 @@ export function InviteShareDialog({
       }}
     >
       <DialogContent
+        data-product-dialog="referral_share_dialog"
         className="w-[510px] max-w-[calc(100vw-32px)] sm:max-w-[calc(100vw-32px)] gap-5 rounded-xl p-6 sm:p-8"
         onOpenAutoFocus={event => event.preventDefault()}
       >
@@ -88,6 +89,7 @@ export function InviteShareDialog({
               <Button
                 type="button"
                 className="h-10 min-w-[70px] px-4"
+                data-dialog-button="copy_code"
                 onClick={() => {
                   trackInviteReferralShareCopyClick('code');
                   copyValue(inviteCode);
@@ -113,6 +115,7 @@ export function InviteShareDialog({
                 type="button"
                 className="h-10 min-w-[70px] px-4"
                 disabled={!invitationText}
+                data-dialog-button="copy_invitation"
                 onClick={() => {
                   trackInviteReferralShareCopyClick('link');
                   copyValue(invitationText);

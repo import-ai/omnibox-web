@@ -50,6 +50,7 @@ import { Separator } from '@/components/ui/Separator';
 import { Spinner } from '@/components/ui/Spinner';
 import useUser from '@/hooks/useUser';
 import { UserBinding } from '@/interface';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import { isEmoji } from '@/lib/emoji';
 import { syncProductAnalyticsUsername } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
@@ -135,6 +136,7 @@ function SectionHeader({
 }
 
 function BindingRow({
+  provider,
   icon,
   label,
   value,
@@ -147,6 +149,7 @@ function BindingRow({
   label: string;
   value: string;
   isBound: boolean;
+  provider: string;
   onUnbind?: () => void;
   onBind?: React.ReactNode;
   unbinding?: boolean;
@@ -182,7 +185,10 @@ function BindingRow({
         }
       />
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="profile_unbind_dialog"
+          data-dialog-params={JSON.stringify({ provider })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('setting.third_party_account.confirm_unbind')}
@@ -498,6 +504,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
 
             return (
               <BindingRow
+                provider={item.login_type}
                 key={item.login_type}
                 icon={item.icon}
                 label={t(`setting.third_party_account.${item.login_type}`)}
@@ -515,6 +522,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
         {/* Username Change Dialog */}
         <Dialog open={usernameDialogOpen} onOpenChange={setUsernameDialogOpen}>
           <DialogContent
+            data-product-dialog="profile_username_dialog"
             outsideCloseTrackName="settings_overlay_close"
             outsideCloseTarget="username"
             className="w-[90%] max-w-md sm:max-w-md sm:w-1/2"
@@ -529,7 +537,11 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
             </DialogHeader>
             <Form {...usernameForm}>
               <form
-                onSubmit={usernameForm.handleSubmit(handleUsernameSubmit)}
+                onSubmit={dialogFormSubmit(
+                  'save',
+                  usernameForm.handleSubmit,
+                  handleUsernameSubmit
+                )}
                 className="space-y-4"
               >
                 <FormField
@@ -586,6 +598,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
           }}
         >
           <DialogContent
+            data-product-dialog="profile_password_dialog"
             outsideCloseTrackName="settings_overlay_close"
             outsideCloseTarget="password"
             className="w-[90%] max-w-md sm:max-w-md sm:w-1/2"
@@ -600,7 +613,11 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
             </DialogHeader>
             <Form {...passwordForm}>
               <form
-                onSubmit={passwordForm.handleSubmit(handlePasswordSubmit)}
+                onSubmit={dialogFormSubmit(
+                  'save',
+                  passwordForm.handleSubmit,
+                  handlePasswordSubmit
+                )}
                 className="space-y-4"
               >
                 <FormField
@@ -721,6 +738,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
         {/* Email Validation Dialog */}
         <Dialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
           <DialogContent
+            data-product-dialog="profile_email_dialog"
             outsideCloseTrackName="settings_overlay_close"
             outsideCloseTarget="email"
             className="w-[90%] max-w-[445px] sm:max-w-[445px] border-none bg-transparent p-0 shadow-none lg:w-[445px]"
@@ -740,6 +758,7 @@ export default function ProfileForm({ autoAction }: ProfileFormProps) {
         {/* Phone Binding Dialog */}
         <Dialog open={phoneDialogOpen} onOpenChange={setPhoneDialogOpen}>
           <DialogContent
+            data-product-dialog="profile_phone_dialog"
             outsideCloseTrackName="settings_overlay_close"
             outsideCloseTarget="phone"
             className="w-[90%] max-w-[445px] sm:max-w-[445px] border-none bg-transparent p-0 shadow-none dark:bg-transparent lg:w-[445px]"

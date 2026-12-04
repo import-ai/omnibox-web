@@ -18,6 +18,8 @@ import {
 import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
+import { buttonTraceHeaders } from './buttonInteraction';
+
 export interface RequestConfig extends AxiosRequestConfig {
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
@@ -196,34 +198,47 @@ request.interceptors.response.use(
   }
 );
 
+function tracedConfig(url: string, config?: RequestConfig) {
+  if (
+    /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
+    /^\/?trace(?:[/?#]|$)/.test(url) ||
+    config?.headers?.traceparent
+  )
+    return config;
+  const headers = buttonTraceHeaders();
+  return headers
+    ? { ...config, headers: { ...config?.headers, ...headers } }
+    : config;
+}
+
 // Encapsulated request methods
 export const http = {
   get: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.get<T>(url, config);
+    return request.get<T>(url, tracedConfig(url, config));
   },
   post: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.post<T>(url, data, config);
+    return request.post<T>(url, data, tracedConfig(url, config));
   },
   put: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.put<T>(url, data, config);
+    return request.put<T>(url, data, tracedConfig(url, config));
   },
   patch: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.patch<T>(url, data, config);
+    return request.patch<T>(url, data, tracedConfig(url, config));
   },
   delete: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.delete<T>(url, config);
+    return request.delete<T>(url, tracedConfig(url, config));
   },
 };
 

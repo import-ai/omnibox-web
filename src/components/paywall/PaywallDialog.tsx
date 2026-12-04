@@ -188,6 +188,11 @@ export function PaywallDialog() {
       }}
     >
       <DialogContent
+        data-product-dialog="paywall_dialog"
+        data-dialog-params={JSON.stringify({
+          scene: request?.scene,
+          trigger: request?.trigger,
+        })}
         data-paywall-dialog=""
         className="w-[337px] max-w-[calc(100vw-32px)] gap-0 rounded-[12px] p-5 ring-0 [&>[data-slot=dialog-close]]:right-3 [&>[data-slot=dialog-close]]:top-[22px] [&>[data-slot=dialog-close]]:text-muted-foreground [&>[data-slot=dialog-close]]:hover:text-foreground"
         aria-describedby={undefined}

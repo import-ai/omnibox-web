@@ -57,6 +57,7 @@ export default function WrapperPage(props: WrapperPageProps) {
   );
   const logo = (
     <a
+      data-product-button="auth_header_brand_home_button"
       href={i18n.language.includes('zh') ? '/zh-cn' : '/'}
       className="flex items-center gap-2 font-medium text-foreground"
     >

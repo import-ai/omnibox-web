@@ -146,6 +146,7 @@ export function defaultRejectDecisions(count: number): Decision[] {
 export type ApprovalMode = 'manual' | 'auto_approve' | 'auto_reject';
 
 export interface SendMessageParams {
+  traceparent?: string;
   query: string;
   isOnboardingQuery?: boolean;
   tools: ToolType[];

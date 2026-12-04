@@ -11,6 +11,7 @@ import {
   captureBehaviorCorrelation,
   restoreBehaviorHeaders,
 } from '@/lib/behaviorRequest';
+import { buttonTraceHeaders } from '@/lib/buttonInteraction';
 import {
   chatErrorDetails,
   isChatCancellation,
@@ -563,7 +564,11 @@ export default function useContext() {
           retryId
         );
         uploadRetries.current.set(pendingId, async () => {
-          const outcome = await sendTurn(params, parentMessageId, {
+          const retryParams = {
+            ...params,
+            traceparent: buttonTraceHeaders()?.traceparent,
+          };
+          const outcome = await sendTurn(retryParams, parentMessageId, {
             retryId: pendingId,
           });
           if (outcome?.alreadyDecided && parentMessageId)
@@ -586,6 +591,7 @@ export default function useContext() {
               images,
               false,
               {
+                ...(params.traceparent && { traceparent: params.traceparent }),
                 requestId: pendingId,
                 parentMessageId,
                 channel,
@@ -624,6 +630,7 @@ export default function useContext() {
             {
               approvalMode,
               deferPendingInterrupt,
+              traceparent: params.traceparent,
               reportAlreadyDecided: true,
               // A new question continues from the newest message once any
               // running reply finished; edits and retries keep their parent.
@@ -920,7 +927,9 @@ export default function useContext() {
     retry.images ??= await resolveConversationImages(
       namespaceId,
       conversationId,
-      params.images
+      params.images,
+      true,
+      { traceparent: params.traceparent }
     );
     const saved = await http.post(
       submissionUrl + '/messages',
@@ -929,7 +938,12 @@ export default function useContext() {
         images: retry.images,
         client_request_id: retry.id,
       },
-      { headers: restoreBehaviorHeaders(retry.behavior) }
+      {
+        headers: {
+          ...restoreBehaviorHeaders(retry.behavior),
+          ...(params.traceparent && { traceparent: params.traceparent }),
+        },
+      }
     );
     const parts = withUploadedImageParts(params.displayParts, retry.images);
     if (parts) cacheMessageDisplayParts(saved.id ?? retry.id, parts);

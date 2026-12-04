@@ -313,6 +313,13 @@ export default function Actions(props: IProps) {
         </DropdownMenu>
       )}
       <ConfirmDeleteDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'conversation_delete_dialog',
+          'data-dialog-params': JSON.stringify({
+            conversation_id: conversationId,
+            entry: 'header',
+          }),
+        }}
         open={removeOpen}
         targetName={t('chat.conversations.name')}
         itemTitle={removeTarget?.title ?? ''}

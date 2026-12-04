@@ -40,6 +40,7 @@ export function DeleteAccountDialog({
 
   return (
     <ConfirmInputDialog
+      dialogAnalytics={{ 'data-product-dialog': 'account_delete_dialog' }}
       open={open}
       onOpenChange={onOpenChange}
       title={t('setting.delete_account.title')}

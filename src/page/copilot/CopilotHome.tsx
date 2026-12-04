@@ -44,12 +44,20 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
   }, [namespaceId]);
   const sendMessage = (params: SendMessageParams) => {
     return http
-      .post(`/namespaces/${namespaceId}/conversations`)
+      .post(
+        `/namespaces/${namespaceId}/conversations`,
+        undefined,
+        params.traceparent
+          ? { headers: { traceparent: params.traceparent } }
+          : undefined
+      )
       .then(async (conversation: ConversationEntity) => {
         const images = await resolveConversationImages(
           namespaceId,
           conversation.id,
-          params.images
+          params.images,
+          true,
+          { traceparent: params.traceparent }
         );
         params.onImagesUploaded?.();
         sessionStorage.setItem(

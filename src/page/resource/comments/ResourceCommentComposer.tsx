@@ -130,6 +130,7 @@ export function ResourceCommentComposer({
 
   return (
     <aside
+      data-product-dialog="comment_compose_dialog"
       ref={surfaceRef}
       className="omnibox-comment-surface resource-comments-draft-surface"
       aria-label={t('resource_comments.write_comment')}
@@ -186,6 +187,10 @@ export function ResourceCommentComposer({
             {t('resource_comments.cancel')}
           </Button>
           <Button
+            data-dialog-values={JSON.stringify({
+              has_value: Boolean(content.trim()),
+              has_attachment: Boolean(attachmentId),
+            })}
             trackName="resource_comment_submit"
             type="submit"
             size="sm"

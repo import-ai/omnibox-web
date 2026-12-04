@@ -117,6 +117,7 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
           </div>
         )}
         <ImagePreviewDialog
+          entry="composer"
           items={props.images.map(image => ({
             id: image.id,
             src: image.url,

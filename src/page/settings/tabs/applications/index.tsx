@@ -680,7 +680,14 @@ export function ApplicationsForm({
           }
         }}
       >
-        <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+        <AlertDialogContent
+          data-product-dialog="app_binding_confirm_dialog"
+          data-dialog-params={JSON.stringify({
+            app_id: currentAppId,
+            mode: confirmAction,
+          })}
+          className="w-[85%] max-w-sm sm:max-w-sm"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(

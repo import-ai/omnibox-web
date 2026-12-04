@@ -3,6 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { TooltipProvider } from '@/components/tooltip';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { isValidInviteCode } from '@/page/inviteReferral/registrationPolicy';
 
 import {
@@ -23,7 +27,7 @@ import { RegisterForm } from './RegisterForm';
 export type ContactMethod = 'email' | 'phone';
 
 export default function RegisterPage() {
-  const [scan, onScan] = useState(false);
+  const [scan, setScan] = useState<{ headers?: AuthTraceHeaders }>();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -40,6 +44,11 @@ export default function RegisterPage() {
 
   useH5WechatAuthPoll();
 
+  const switchContactMethod = (method: ContactMethod) => {
+    captureAuthButton('register', method);
+    setContactMethod(method);
+  };
+
   useEffect(() => {
     // Layout verifies the authenticated account for invitation links.
     if (isValidInviteCode(params.get('invite_code') ?? '')) return;
@@ -55,7 +64,7 @@ export default function RegisterPage() {
     >
       <WrapperPage layout="split" extra={<AgreementCheckbox />} showAppDownload>
         {scan ? (
-          <Scan onScan={onScan} />
+          <Scan headers={scan.headers} onScan={() => setScan(undefined)} />
         ) : (
           <RegisterForm contactMethod={contactMethod}>
             <Available>
@@ -71,19 +80,23 @@ export default function RegisterPage() {
                       <div className="grid grid-cols-4 gap-2">
                         {contactMethod === 'phone' ? (
                           <Email
-                            onClick={() => setContactMethod('email')}
+                            onClick={() => switchContactMethod('email')}
                             mode="register"
                             iconOnly
                           />
                         ) : (
                           <Phone
-                            onClick={() => setContactMethod('phone')}
+                            onClick={() => switchContactMethod('phone')}
                             mode="register"
                             iconOnly
                           />
                         )}
                         {available.wechat && (
-                          <WeChat onScan={onScan} mode="register" iconOnly />
+                          <WeChat
+                            onScan={headers => setScan({ headers })}
+                            mode="register"
+                            iconOnly
+                          />
                         )}
                         {available.google && (
                           <Google mode="register" iconOnly />
