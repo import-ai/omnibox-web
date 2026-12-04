@@ -99,11 +99,17 @@ it('does not refetch on focus and keeps the empty state unfilled', async () => {
 });
 
 it.each([
-  ['en', 'Subscription Kibble Expired', 'Subscription Kibble'],
-  ['zh', '订阅猫粮过期', '订阅猫粮'],
+  [
+    'en',
+    'Basic Subscription Kibble',
+    'Pro Subscription Kibble',
+    'Subscription Kibble',
+    'Subscription Kibble Expired',
+  ],
+  ['zh', '基础版订阅猫粮', '高级版订阅猫粮', '订阅猫粮', '订阅猫粮过期'],
 ] as const)(
-  'renders the expiry and grant in API order in %s',
-  async (language, expiry, grant) => {
+  'renders subscription grants by tier and preserves expiry in API order in %s',
+  async (language, basic, premium, fallback, expiry) => {
     const container = document.createElement('div');
     const root = createRoot(container);
     const locales = { en, zh };
@@ -118,20 +124,30 @@ it.each([
     const occurred_at = '2026-11-11T00:00:00Z';
     (http.get as jest.Mock).mockReset().mockResolvedValue({
       items: [
+        { id: 'basic', event_type: 'subscription', subscription_tier: 'basic' },
+        {
+          id: 'premium',
+          event_type: 'subscription',
+          subscription_tier: 'premium',
+        },
+        { id: 'missing', event_type: 'subscription' },
+        { id: 'null', event_type: 'subscription', subscription_tier: null },
+        {
+          id: 'unknown',
+          event_type: 'subscription',
+          subscription_tier: 'other',
+        },
         {
           id: 'expiry',
           event_type: 'subscription_expired',
-          occurred_at,
-          amount: -2_300_000_000,
+          subscription_tier: 'basic',
         },
-        {
-          id: 'grant',
-          event_type: 'subscription',
-          occurred_at,
-          amount: 100_000_000,
-        },
-      ],
-      total: 2,
+      ].map(item => ({
+        ...item,
+        occurred_at,
+        amount: item.id === 'expiry' ? -2_300_000_000 : 100_000_000,
+      })),
+      total: 6,
     });
     try {
       await act(async () => root.render(<CreditActivity namespaceId="test" />));
@@ -141,8 +157,12 @@ it.each([
           row.querySelector('td:last-child')?.textContent,
         ])
       ).toEqual([
+        [basic, '+100.00'],
+        [premium, '+100.00'],
+        [fallback, '+100.00'],
+        [fallback, '+100.00'],
+        [fallback, '+100.00'],
         [expiry, '−2,300.00'],
-        [grant, '+100.00'],
       ]);
     } finally {
       await act(async () => root.unmount());
