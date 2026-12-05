@@ -29,7 +29,7 @@ export const productButtonSignals: Readonly<Record<string, string>> = {
   chat_image_remove: 'remove_image',
   chat_usage_open: 'credits',
   chat_plan_upgrade: 'upgrade',
-  chat_file_upload: 'local_update',
+  chat_file_upload: 'local_upload',
   chat_link_open: 'add_link',
   chat_link_select: 'import_mode',
   chat_link_remove: 'remove_link',

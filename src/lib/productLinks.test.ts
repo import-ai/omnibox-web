@@ -125,24 +125,59 @@ it('limits rich text, image and desktop links to their defined destinations and 
   });
 });
 
-it('recognizes the known same-origin Discord redirect only on its settings control', () => {
+it.each([
+  [
+    'workspace_settings_dialog_open_github_repo',
+    'workspace_settings_dialog',
+    '工作空间设置弹窗',
+    '工作空间设置弹窗_打开 OmniBox GitHub 仓库',
+    'https://github.com/import-ai/omnibox',
+  ],
+  [
+    'workspace_settings_dialog_open_discord',
+    'workspace_settings_dialog',
+    '工作空间设置弹窗',
+    '工作空间设置弹窗_打开 Discord',
+    '/links/discord',
+  ],
+  [
+    'app_bind_code_dialog_open_telegram_bot',
+    'app_bind_code_dialog',
+    '应用绑定码弹窗',
+    '应用绑定码弹窗_打开 Telegram 机器人',
+    'https://t.me/example',
+  ],
+])(
+  'attributes %s to its owning dialog on the current page',
+  (action, dialog, dialogName, linkName, href) => {
+    capturePageView('resource_detail_page', {}, location.pathname);
+    const anchor = `<a data-product-link="${action}" href="${href}"><span>Open</span></a>`;
+    clickAnchor(
+      `<div data-product-dialog="notification_center_dialog">${anchor}</div>`
+    );
+    clickAnchor(`<div data-product-dialog="${dialog}">${anchor}</div>`);
+    expect(links.mock.calls).toEqual([
+      [
+        {
+          page_id: 'resource_detail_page',
+          page_name: '资源详情页',
+          dialog_id: dialog,
+          dialog_name: dialogName,
+          link_id: action + '_link',
+          link_name: linkName,
+        },
+      ],
+    ]);
+    expect(buttons).not.toHaveBeenCalled();
+  }
+);
+
+it('ignores other same-origin Discord destinations', () => {
   capturePageView('chat_home_page', {}, location.pathname);
   clickAnchor(
-    '<a data-product-link="sidebar_settings_discord" href="/links/discord">Discord</a>'
+    '<div data-product-dialog="workspace_settings_dialog"><a data-product-link="workspace_settings_dialog_open_discord" href="/another-path">Internal</a></div>'
   );
-  clickAnchor(
-    '<a data-product-link="sidebar_settings_discord" href="/another-path">Internal</a>'
-  );
-  expect(links.mock.calls).toEqual([
-    [
-      {
-        page_id: 'chat_home_page',
-        page_name: '对话首页',
-        link_id: 'sidebar_settings_discord_link',
-        link_name: '侧边栏_打开 Discord',
-      },
-    ],
-  ]);
+  expect(links).not.toHaveBeenCalled();
 });
 
 it('emits one external notification link with its ID and preserves the internal selection button', () => {
@@ -152,7 +187,11 @@ it('emits one external notification link with its ID and preserves the internal 
   const button = document.querySelector('button')!;
   let href = 'https://other.example/notice?token=secret';
   button.onclick = () => {
-    trackProductLink('sidebar_notification_item', href, 'n1');
+    trackProductLink(
+      'notification_center_dialog_open_notification',
+      href,
+      'n1'
+    );
     trackProductAction('notification_item_open', { id: 'n1' });
     if (href.startsWith('https:')) expect(buttonTraceHeaders()).toBeUndefined();
   };
@@ -164,8 +203,10 @@ it('emits one external notification link with its ID and preserves the internal 
       {
         page_id: 'chat_home_page',
         page_name: '对话首页',
-        link_id: 'sidebar_notification_item_link',
-        link_name: '侧边栏_打开通知外链',
+        dialog_id: 'notification_center_dialog',
+        dialog_name: '通知中心弹窗',
+        link_id: 'notification_center_dialog_open_notification_link',
+        link_name: '通知中心弹窗_打开通知外链',
         id: 'n1',
       },
     ],

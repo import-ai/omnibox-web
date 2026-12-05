@@ -165,7 +165,7 @@ test('uses the SDK observer for all fourteen controls and links clicks to the vi
         .sort()
     ).toEqual(
       [
-        'chat_home_page_local_update_button',
+        'chat_home_page_local_upload_button',
         'chat_home_page_add_link_button',
         'sidebar_file_upload_button',
         'sidebar_link_open_button',

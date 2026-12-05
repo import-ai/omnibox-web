@@ -43,7 +43,7 @@ export default function Contact() {
             className="text-foreground!"
           >
             <a
-              data-product-link="sidebar_settings_discord"
+              data-product-link="workspace_settings_dialog_open_discord"
               href={DISCORD_LINK}
               target="_blank"
               rel="noopener noreferrer"

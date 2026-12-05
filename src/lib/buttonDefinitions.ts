@@ -177,7 +177,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   download_menu: { name: '展开下载格式', pages: resourceDetailsPages },
   download_markdown: { name: '下载 Markdown', pages: resourceDetailsPages },
   wide: { name: '切换宽屏', pages: resourceWorkspacePages },
-  local_update: { name: '本地上传', pages: chatHomePages },
+  local_upload: { name: '本地上传', pages: chatHomePages },
   add_link: { name: '添加链接', pages: copilotEntryPages },
   import_mode: {
     name: '选择链接导入方式',

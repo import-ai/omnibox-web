@@ -27,6 +27,20 @@ function render(markup: string) {
   return document.querySelector<HTMLElement>('#control')!;
 }
 
+it('reports the local upload button on chat home', () => {
+  capturePageView('chat_home_page', {}, location.pathname);
+  const button = render('<button id="control"></button>');
+  button.onclick = () => trackProductAction('chat_file_upload');
+  button.click();
+  jest.runOnlyPendingTimers();
+  expect(capture).toHaveBeenCalledWith(
+    expect.objectContaining({
+      button_id: 'chat_home_page_local_upload_button',
+      button_name: '对话首页_本地上传',
+    })
+  );
+});
+
 it('uses the catalog button in a docked conversation and attributes it to the host page', () => {
   const button = render(
     '<div data-product-panel><div data-product-surface="chat_detail_page"><button id="control" data-product-button="send"></button></div></div>'

@@ -23,7 +23,7 @@ export default function About() {
         </div>
         <div>
           <a
-            data-product-link="sidebar_settings_project"
+            data-product-link="workspace_settings_dialog_open_github_repo"
             href="https://github.com/import-ai/omnibox"
             target="_blank"
             rel="noopener noreferrer"

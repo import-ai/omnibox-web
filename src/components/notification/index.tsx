@@ -69,7 +69,11 @@ function Notification({ onClose }: { onClose?: () => void }) {
       const source = item?.target?.type;
 
       if (source === 'link' && url)
-        trackProductLink('sidebar_notification_item', url, item.id);
+        trackProductLink(
+          'notification_center_dialog_open_notification',
+          url,
+          item.id
+        );
       trackButtonClick('notification_item_open', { id: item.id });
       if (source === 'link' && url) {
         window.open(url, '_blank', 'noopener,noreferrer');

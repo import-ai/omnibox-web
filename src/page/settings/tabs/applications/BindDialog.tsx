@@ -124,7 +124,7 @@ export function BindDialog({
                 className="w-full max-w-48"
               >
                 <a
-                  data-product-link="sidebar_settings_qrcode"
+                  data-product-link="app_bind_code_dialog_open_telegram_bot"
                   href={qrCodeUrl}
                   target="_blank"
                   rel="noreferrer"

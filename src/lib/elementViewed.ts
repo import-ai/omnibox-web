@@ -1,5 +1,5 @@
 const elements = {
-  chat_home_page_local_update_button: ['对话首页_本地上传', 'button'],
+  chat_home_page_local_upload_button: ['对话首页_本地上传', 'button'],
   chat_home_page_add_link_button: ['对话首页_添加链接', 'button'],
   sidebar_file_upload_button: ['侧边栏_上传文件', 'button'],
   sidebar_link_open_button: ['侧边栏_添加链接', 'button'],

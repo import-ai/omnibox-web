@@ -38,7 +38,7 @@ export function buttonExposureId(
 ): ElementId | undefined {
   if (!entry) return;
   if (placement === 'home') {
-    if (entry === 'upload_file') return 'chat_home_page_local_update_button';
+    if (entry === 'upload_file') return 'chat_home_page_local_upload_button';
     if (entry === 'add_link') return 'chat_home_page_add_link_button';
     return;
   }

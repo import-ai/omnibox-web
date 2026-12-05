@@ -1,3 +1,4 @@
+import { dialogDefinitions } from './dialogDefinitions';
 import { currentProductPage, type PageId, pageNames } from './pageViews';
 
 const auth: PageId[] = [
@@ -23,7 +24,10 @@ const sidebar: PageId[] = [
   'resource_not_found_page',
 ];
 
-const definitions: Record<string, { name: string; pages: PageId[] }> = {
+const definitions: Record<
+  string,
+  { name: string; pages: PageId[]; dialog?: string }
+> = {
   terms: { name: '服务协议（外链）', pages: auth },
   privacy: { name: '隐私政策（外链）', pages: auth },
   return_to_app: { name: '打开桌面客户端', pages: ['oauth_authorize_page'] },
@@ -39,16 +43,26 @@ const definitions: Record<string, { name: string; pages: PageId[] }> = {
     name: '打开外部原图',
     pages: ['chat_detail_page', 'resource_detail_page', 'resource_edit_page'],
   },
-  sidebar_settings_project: {
-    name: '侧边栏_打开 OmniBox GitHub 仓库',
+  workspace_settings_dialog_open_github_repo: {
+    name: '工作空间设置弹窗_打开 OmniBox GitHub 仓库',
     pages: sidebar,
+    dialog: 'workspace_settings_dialog',
   },
-  sidebar_settings_discord: { name: '侧边栏_打开 Discord', pages: sidebar },
-  sidebar_settings_qrcode: {
-    name: '侧边栏_打开 Telegram 机器人',
+  workspace_settings_dialog_open_discord: {
+    name: '工作空间设置弹窗_打开 Discord',
     pages: sidebar,
+    dialog: 'workspace_settings_dialog',
   },
-  sidebar_notification_item: { name: '侧边栏_打开通知外链', pages: sidebar },
+  app_bind_code_dialog_open_telegram_bot: {
+    name: '应用绑定码弹窗_打开 Telegram 机器人',
+    pages: sidebar,
+    dialog: 'app_bind_code_dialog',
+  },
+  notification_center_dialog_open_notification: {
+    name: '通知中心弹窗_打开通知外链',
+    pages: sidebar,
+    dialog: 'notification_center_dialog',
+  },
 };
 
 export function resolveProductLink(
@@ -60,11 +74,19 @@ export function resolveProductLink(
   const page = currentProductPage();
   if (!page || !href) return;
   const definition = definitions[action];
-  const shared = action.startsWith('sidebar_');
+  if (!definition) return;
+  const { dialog } = definition;
+  if (
+    dialog &&
+    target
+      .closest('[data-product-dialog]')
+      ?.getAttribute('data-product-dialog') !== dialog
+  )
+    return;
   const surface = target.closest<HTMLElement>('[data-product-surface]')?.dataset
     .productSurface as PageId | undefined;
-  const owner = shared ? page : (surface ?? page);
-  if (!definition?.pages?.includes(owner)) return;
+  const owner = dialog ? page : (surface ?? page);
+  if (!definition.pages.includes(owner)) return;
   let url: URL;
   try {
     url = new URL(href, document.baseURI);
@@ -78,7 +100,7 @@ export function resolveProductLink(
     if (
       url.origin === location.origin &&
       !(
-        action === 'sidebar_settings_discord' &&
+        action === 'workspace_settings_dialog_open_discord' &&
         url.pathname === '/links/discord'
       )
     )
@@ -88,11 +110,16 @@ export function resolveProductLink(
   return {
     page_id: page,
     page_name: pageNames[page],
-    link_id: (shared ? action : owner + '_' + action) + '_link',
-    link_name: shared
+    ...(dialog && {
+      dialog_id: dialog,
+      dialog_name: dialogDefinitions[dialog].name,
+    }),
+    link_id: (dialog ? action : owner + '_' + action) + '_link',
+    link_name: dialog
       ? definition.name
       : pageNames[owner] + '_' + definition.name,
-    ...(action === 'sidebar_notification_item' && notificationId
+    ...(action === 'notification_center_dialog_open_notification' &&
+    notificationId
       ? { id: notificationId }
       : {}),
   };
