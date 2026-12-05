@@ -2,17 +2,14 @@ import posthog from 'posthog-js';
 import { v4 as uuid } from 'uuid';
 
 import { captureBusiness } from './businessEvents';
+import { elementProperties } from './elementViewed';
 import { currentProductPage } from './pageViews';
-
-const addEntries: Record<string, [string, string]> = {
-  upload_file: ['file', 'sidebar_file_upload_button'],
-  add_link: ['link', 'sidebar_link_open_button'],
-  create_file: ['doc', 'sidebar_file_create_button'],
-  create_folder: ['folder', 'sidebar_folder_create_button'],
-  create_smart_folder: ['smart_folder', 'sidebar_smart_folder_create_button'],
-  create_rss_folder: ['rss_folder', 'sidebar_rss_folder_create_button'],
-  batch_folder: ['folder', 'sidebar_batch_create_button'],
-};
+import {
+  hasPendingWebExposures,
+  refreshWebExposures,
+  resetWebExposures,
+  resourceEntryClick,
+} from './webExposures';
 
 function surface(element: Element) {
   return element.closest('[data-product-panel]') ? 'copilot' : 'conversation';
@@ -52,50 +49,16 @@ export function observeBusinessSurfaces() {
   const presentations = new WeakMap<Element, string>();
   let view: string | undefined;
   function describe(el: HTMLElement) {
-    const entry = el.dataset.businessEntry;
     const target = el.dataset.businessTarget;
-    const placement =
-      el.dataset.businessPlacement ??
-      (surface(el) === 'copilot' ? 'copilot_panel' : 'page_main');
-    if (
-      entry &&
-      (addEntries[entry] || (entry === 'duplicate' && el.dataset.businessType))
-    ) {
-      const [resource_type, sidebarButton] = addEntries[entry] ?? [
-        el.dataset.businessType!,
-        '',
-      ];
-      const button_id = el.dataset.businessButton
-        ? currentProductPage() + '_' + el.dataset.businessButton + '_button'
-        : placement === 'home'
-          ? 'chat_home_page_' +
-            (entry === 'upload_file' ? 'local_update' : 'add_link') +
-            '_button'
-          : sidebarButton;
-      return {
-        event: 'ui_exposure' as const,
-        props: {
-          target: 'resource_creation_entry',
-          entry,
-          resource_type,
-          placement,
-          button_id,
-        },
-      };
-    }
-    if (target === 'ai_composer')
-      return {
-        event: 'ui_exposure' as const,
-        props: { target, placement, surface: surface(el) },
-      };
+    if (target === 'ai_composer') return;
     if (target === 'invite_referral')
       return {
-        event: 'referral_entry_exposed' as const,
+        elementId: 'referral_entry' as const,
         props: { target, entry: 'sidebar', placement: 'sidebar' },
       };
     if (target)
       return {
-        event: 'assistant_surface_exposed' as const,
+        elementId: 'assistant_surface' as const,
         props: {
           target,
           dialog_id: el.dataset.productDialog,
@@ -113,13 +76,18 @@ export function observeBusinessSurfaces() {
       view = id;
     }
     const key = JSON.stringify(info.props);
-    if (info.event === 'assistant_surface_exposed') {
+    if (info.elementId === 'assistant_surface') {
       if (presentations.get(el) === key) return;
       presentations.set(el, key);
     } else if (seen.has(key)) return seen.get(key);
     const exposure_id = uuid();
     seen.set(key, exposure_id);
-    captureBusiness(info.event, { ...info.props, exposure_id });
+    captureBusiness('$element_viewed', {
+      ...elementProperties(info.elementId),
+      ...info.props,
+      exposure_id,
+      $pageview_id: id,
+    });
     return exposure_id;
   }
   const watched = new Set<HTMLElement>();
@@ -134,7 +102,10 @@ export function observeBusinessSurfaces() {
         observer.unobserve(node);
         presentations.delete(node);
       }
-    for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+    const elements = [...document.querySelectorAll<HTMLElement>(selector)];
+    refreshWebExposures();
+    for (const el of elements) {
+      if (!describe(el)) continue;
       if (!watched.has(el)) {
         watched.add(el);
         observer.observe(el);
@@ -152,9 +123,13 @@ export function observeBusinessSurfaces() {
   };
   const mutations = new MutationObserver(records => {
     if (
+      hasPendingWebExposures() ||
       records.some(
         record =>
-          record.type === 'attributes' ||
+          (record.type === 'attributes' &&
+            !['class', 'style', 'hidden'].includes(
+              record.attributeName ?? ''
+            )) ||
           [...record.addedNodes, ...record.removedNodes].some(
             n =>
               n instanceof Element &&
@@ -169,8 +144,17 @@ export function observeBusinessSurfaces() {
     subtree: true,
     attributes: true,
     attributeFilter: [
+      'class',
+      'style',
+      'hidden',
+      'data-business-entry',
+      'data-business-placement',
+      'data-business-button',
+      'data-business-type',
+      'data-product-panel',
       'data-business-target',
       'data-business-app',
+      'data-business-conversation',
       'aria-hidden',
       'inert',
     ],
@@ -180,6 +164,12 @@ export function observeBusinessSurfaces() {
   window.addEventListener('product-view-captured', schedule, { signal });
   document.addEventListener('visibilitychange', schedule, { signal });
   window.addEventListener('focus', schedule, { signal });
+  const retryBlocked = () => {
+    if (hasPendingWebExposures()) schedule();
+  };
+  for (const type of ['scroll', 'transitionend', 'animationend'])
+    document.addEventListener(type, retryBlocked, { signal, capture: true });
+  window.addEventListener('resize', retryBlocked, { signal });
   document.addEventListener(
     'click',
     event => {
@@ -189,17 +179,14 @@ export function observeBusinessSurfaces() {
           : null;
       if (!el || el.matches(':disabled,[aria-disabled="true"],[data-disabled]'))
         return;
-      const info = describe(el);
-      if (info)
-        captureBusiness('resource_add_entry_clicked', {
-          ...info.props,
-          exposure_id: exposure(el),
-        });
+      const props = resourceEntryClick(el);
+      if (props) captureBusiness('resource_add_entry_clicked', props);
     },
     { capture: true, signal }
   );
   scan();
   return () => {
+    resetWebExposures();
     listeners.abort();
     mutations.disconnect();
     observer.disconnect();

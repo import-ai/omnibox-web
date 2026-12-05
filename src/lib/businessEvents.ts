@@ -1,6 +1,7 @@
 import posthog from 'posthog-js';
 import { v4 as uuid } from 'uuid';
 
+import { elementViewedName } from './elementViewed';
 import { currentProductPage, pageNames } from './pageViews';
 
 type Props = Record<string, string | number | boolean | undefined>;
@@ -8,19 +9,16 @@ type Props = Record<string, string | number | boolean | undefined>;
 const businessEventNames = {
   resource_read_qualified: '资源有效阅读',
   active_duration: '前台有效停留时长片段',
-  ui_exposure: '业务入口或区域实际曝光',
   resource_add_entry_clicked: '资源新增入口点击',
   resource_edit_started: '资源编辑发起',
   input_activation: 'AI 输入框激活',
   conversation_left: '离开 AI 会话',
   registration_completed: '注册成功',
   paywall_suppressed: '付费墙触发后未展示',
-  paywall_exposed: '付费墙实际曝光',
+  $element_viewed: elementViewedName,
   paywall_upgrade_clicked: '付费墙升级入口点击',
   paywall_dismiss: '付费墙关闭',
-  referral_entry_exposed: '拉新入口实际曝光',
   referral_task_interacted: '拉新任务操作',
-  assistant_surface_exposed: '助手管理界面曝光',
   resource_add_started: '资源新增发起',
   resource_add_result: '资源新增结果',
   resource_edit_result: '资源编辑结果',

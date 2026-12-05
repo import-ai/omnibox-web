@@ -15,6 +15,7 @@ import { installButtonTracking } from './buttonInteraction';
 import { observeDialogs } from './dialogAnalytics';
 import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
+import { prepareViewedEvent } from './webExposures';
 
 let enabled = false;
 let usernameRevision = 0;
@@ -118,7 +119,7 @@ export function initProductAnalytics(
             event.properties.page_name = pageNames[page];
           }
         }
-        return event;
+        return prepareViewedEvent(event);
       },
     });
     if (!enabled) {

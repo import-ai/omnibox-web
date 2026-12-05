@@ -1,5 +1,8 @@
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
+
 import { IconButton } from '@/components/omnibox/IconButton';
 import { Spinner } from '@/components/ui/Spinner';
+import { buttonExposureId, useWebExposure } from '@/lib/webExposures';
 
 interface IProps {
   label: string;
@@ -28,7 +31,10 @@ export function ToolbarButton({
 }: IProps) {
   const unavailable = !!disabledLabel || loading || disabled;
 
-  return (
+  const exposure = useWebExposure(
+    buttonExposureId(businessEntry, 'sidebar_toolbar')
+  );
+  const control = (
     <IconButton
       data-business-entry={businessEntry}
       data-business-placement="sidebar_toolbar"
@@ -42,5 +48,12 @@ export function ToolbarButton({
     >
       {loading ? <Spinner /> : <Icon className={iconClassName ?? 'size-4'} />}
     </IconButton>
+  );
+  return exposure ? (
+    <PostHogCaptureOnViewed {...exposure} className="inline-flex">
+      {control}
+    </PostHogCaptureOnViewed>
+  ) : (
+    control
   );
 }

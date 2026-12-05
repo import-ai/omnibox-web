@@ -184,9 +184,14 @@ test('distinguishes an unshown paywall from a real presentation and dismissal', 
     attempt_id: expect.any(String),
   });
   expect(shown).toMatchObject({
-    event: 'paywall_exposed',
-    event_name: '付费墙实际曝光',
-    exposure_id: expect.any(String),
+    event: '$element_viewed',
+    event_name: '元素曝光',
+    element_id: 'paywall',
+    element_name: '付费墙',
+    element_type: 'dialog',
+    scene: 'credits_limit',
+    trigger: 'send',
+    exposure_id,
   });
   expect(closed).toMatchObject({
     event: 'paywall_dismiss',

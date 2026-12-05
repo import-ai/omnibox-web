@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { ChevronRight, FileUp, Link, MessageCircle } from 'lucide-react';
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -27,6 +28,7 @@ import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
+import { buttonExposureId, useWebExposure } from '@/lib/webExposures';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { getTime } from '@/page/resource/utils';
 
@@ -46,6 +48,31 @@ function ImportActionButton({
   tooltipDelay?: number;
   entry?: string;
 }) {
+  const exposure = useWebExposure(buttonExposureId(entry, 'home'));
+  const action = (
+    <Tooltip delayDuration={tooltipDelay}>
+      <TooltipTrigger asChild>
+        <BehaviorExposure
+          target="resource_creation_entry"
+          active={!!entry}
+          props={{ entry: entry, location: 'home' }}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            {...props}
+            data-business-entry={entry}
+            data-business-placement="home"
+            className="absolute inset-0"
+          >
+            {children}
+          </Button>
+        </BehaviorExposure>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
   return (
     <div className="relative">
       <Button
@@ -59,28 +86,13 @@ function ImportActionButton({
         <ExtensionIcon />
         {importActionWidthLabel}
       </Button>
-      <Tooltip delayDuration={tooltipDelay}>
-        <TooltipTrigger asChild>
-          <BehaviorExposure
-            target="resource_creation_entry"
-            active={!!entry}
-            props={{ entry: entry, location: 'home' }}
-          >
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              {...props}
-              data-business-entry={entry}
-              data-business-placement="home"
-              className="absolute inset-0"
-            >
-              {children}
-            </Button>
-          </BehaviorExposure>
-        </TooltipTrigger>
-        <TooltipContent>{tooltip}</TooltipContent>
-      </Tooltip>
+      {exposure ? (
+        <PostHogCaptureOnViewed {...exposure} className="absolute inset-0">
+          {action}
+        </PostHogCaptureOnViewed>
+      ) : (
+        action
+      )}
     </div>
   );
 }

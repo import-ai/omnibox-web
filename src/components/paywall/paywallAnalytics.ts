@@ -2,6 +2,7 @@ import posthog from 'posthog-js';
 import { v4 as uuid } from 'uuid';
 
 import { captureBusiness } from '@/lib/businessEvents';
+import { elementProperties } from '@/lib/elementViewed';
 
 import type { PaywallRequest } from './paywallTypes';
 
@@ -15,7 +16,8 @@ export function exposePaywall(
   if (!posthog.__loaded || exposures.has(request) || document.hidden) return;
   const exposure_id = uuid();
   exposures.set(request, exposure_id);
-  captureBusiness('paywall_exposed', {
+  captureBusiness('$element_viewed', {
+    ...elementProperties('paywall'),
     exposure_id,
     scene: request.scene,
     trigger: request.trigger ?? request.scene,
