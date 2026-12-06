@@ -82,8 +82,7 @@ export function initProductAnalytics(
       capture_dead_clicks: false,
       capture_exceptions: true,
       capture_performance: false,
-      disable_session_recording: false,
-      // Replay needs remote configuration even when feature flags are disabled.
+      disable_session_recording: true,
       advanced_disable_feature_flags: true,
       disable_surveys: true,
       save_referrer: false,
