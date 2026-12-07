@@ -110,16 +110,10 @@ export default function Layout() {
   useEffect(() => {
     // Embedded OAuth may only have a cookie scoped to the authorize endpoint.
     // Do not widen it or hydrate unrelated account data on this public route.
-    // The mini-program handoff owns its session exchange. A concurrent
-    // bootstrap from the old account must not reissue its cookie. The
-    // onboarding completion is the same, except that a local bearer may
-    // re-establish the cookie the completion is about to use; without one a
-    // cookie-only visitor must log in instead of resuming the old account.
-    if (
-      isOAuthAuthorization ||
-      isMiniProgramAuth ||
-      (isWechatOaComplete && !localStorage.getItem('token'))
-    ) {
+    // The mini-program handoff and the onboarding completion own their session
+    // exchanges. A concurrent bootstrap from the old account must not reissue
+    // its cookie beside the page's own bearer-first exchange.
+    if (isOAuthAuthorization || isMiniProgramAuth || isWechatOaComplete) {
       return;
     }
     if (!isInviteAuth) setInviteSessionChecked(false);

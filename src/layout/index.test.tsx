@@ -181,7 +181,7 @@ describe('Layout authentication storage changes', () => {
     expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
   });
 
-  it('reissues the onboarding completion cookie from a local bearer', async () => {
+  it('leaves the onboarding completion exchange to its page even with a local bearer', async () => {
     mockLocation = {
       pathname: '/user/auth/wechat-oa/complete',
       search: '?handoff=code-1&mp=1',
@@ -191,10 +191,33 @@ describe('Layout authentication storage changes', () => {
 
     await act(async () => root.render(<Layout />));
 
-    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
     expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
     expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
     expect(mockNavigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem('token')).toBe('token-a');
+  });
+
+  it('resumes account initialization after leaving the onboarding completion', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?handoff=code-1&mp=1',
+    };
+    mockParams = {};
+    localStorage.setItem('token', 'token-a');
+    await act(async () => root.render(<Layout />));
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+
+    mockLocation = defaultLocation;
+    mockParams = { namespace_id: 'namespace-a' };
+    await act(async () => root.render(<Layout />));
+
+    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(mockHttpGet).toHaveBeenCalledWith(
+      '/user/option/list',
+      expect.any(Object)
+    );
+    expect(retryPendingInviteRegistration).toHaveBeenCalledWith('user-a');
   });
 
   it('skips docs appearance writes on the onboarding completion path', async () => {

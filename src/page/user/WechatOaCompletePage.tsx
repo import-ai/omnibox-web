@@ -12,6 +12,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/Button';
 import { Spinner } from '@/components/ui/Spinner';
 
+import { establishServerSession } from './session';
+import { CREDENTIAL_CHANGED_EVENT } from './util';
 import {
   clearCredentialAndRequireLogin,
   closeWechatWindow,
@@ -27,8 +29,10 @@ import {
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
+  readRecoverableHandoff,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
+  rememberCurrentHandoff,
   restartWechatOaOnboarding,
   storeHandoffToken,
   switchAccountToOnboarding,
@@ -128,9 +132,13 @@ export default function WechatOaCompletePage() {
   // The one-time handoff code: the session token and the mini program proof
   // never travel in this page's URL (nginx logs full request URIs and
   // Referer headers). After a redeem the code is dropped from the address bar
-  // but kept in the tab's history state, so a refresh still finds it.
+  // but kept in the tab's history state, so a refresh still finds it, and in a
+  // per-tab pointer so the return from the login page finds it too.
   const handoff =
-    params.get('handoff') ?? readHandoffFromHistory() ?? undefined;
+    params.get('handoff') ??
+    readHandoffFromHistory() ??
+    readRecoverableHandoff() ??
+    undefined;
   const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
   const [token, setToken] = useState<string | null>(null);
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
@@ -139,10 +147,12 @@ export default function WechatOaCompletePage() {
   const [rebinding, setRebinding] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [retryAction, setRetryAction] = useState<
-    'complete' | 'rebind' | 'switch'
+    'complete' | 'rebind' | 'switch' | 'session'
   >('complete');
   const started = useRef(false);
   const startedComplete = useRef(false);
+  const exchangeAbortRef = useRef<AbortController | null>(null);
+  const beginning = useRef(false);
 
   const complete = useCallback(() => {
     if (!token) return Promise.resolve();
@@ -187,16 +197,51 @@ export default function WechatOaCompletePage() {
     if (!miniProgram) void prepareWechatCloseWindow();
   }, [miniProgram]);
 
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    if (urlError) return;
+  const begin = useCallback(async () => {
+    if (beginning.current) return;
     if (!handoff) {
       setFailure('expired');
       return;
     }
     if (!hasStoredCredential()) {
       clearCredentialAndRequireLogin();
+      return;
+    }
+    beginning.current = true;
+    exchangeAbortRef.current?.abort();
+    const controller = new AbortController();
+    exchangeAbortRef.current = controller;
+    const bearerAtStart = localStorage.getItem('token');
+    const isStillCurrent = () =>
+      exchangeAbortRef.current === controller &&
+      !controller.signal.aborted &&
+      localStorage.getItem('token') === bearerAtStart;
+    let exchangeError: unknown = null;
+    try {
+      // The onboarding endpoints read the session cookie before the bearer,
+      // so an old account's cookie must be replaced before redeem or complete
+      // can run; only this awaited exchange can set the new cookie.
+      await establishServerSession(controller.signal);
+    } catch (error) {
+      exchangeError = error;
+    }
+    beginning.current = false;
+    if (!isStillCurrent()) {
+      // The credential changed in this tab or another one while the exchange
+      // was in flight: its outcome belongs to the previous session.
+      exchangeAbortRef.current = null;
+      setRetryAction('session');
+      setFailure('unavailable');
+      return;
+    }
+    exchangeAbortRef.current = null;
+    if (exchangeError) {
+      if (isUnauthorized(exchangeError)) {
+        clearCredentialAndRequireLogin();
+        return;
+      }
+      setRetryAction('session');
+      setFailure('unavailable');
       return;
     }
     const cached = readHandoffToken(handoff);
@@ -214,8 +259,9 @@ export default function WechatOaCompletePage() {
       })
       .catch((error: unknown) => {
         if (isUnauthorized(error)) {
-          // A stale JWT makes redeem 401; the handoff is still in the URL, so
-          // clear the credential and let the login return redeem it.
+          // A stale JWT makes redeem 401; the handoff is still in the URL (or
+          // the tab pointer), so clear the credential and let the login return
+          // redeem it.
           clearCredentialAndRequireLogin();
           return;
         }
@@ -229,7 +275,38 @@ export default function WechatOaCompletePage() {
         }
         setFailure('expired');
       });
-  }, [handoff, urlError]);
+  }, [handoff]);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (urlError) return;
+    if (!handoff) {
+      setFailure('expired');
+      return;
+    }
+    rememberCurrentHandoff(handoff);
+    void begin();
+  }, [begin, handoff, urlError]);
+
+  useEffect(() => {
+    // A credential change in this tab or another one makes the session being
+    // exchanged belong to the previous account. Abort it; the bearer snapshot
+    // in begin() drops any response that still arrives.
+    const abortExchange = () => {
+      exchangeAbortRef.current?.abort();
+      exchangeAbortRef.current = null;
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'uid' || event.key === 'token') abortExchange();
+    };
+    window.addEventListener(CREDENTIAL_CHANGED_EVENT, abortExchange);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(CREDENTIAL_CHANGED_EVENT, abortExchange);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!token || startedComplete.current) return;
@@ -270,6 +347,13 @@ export default function WechatOaCompletePage() {
     }
     if (retryAction === 'switch') {
       switchAccount();
+      return;
+    }
+    if (retryAction === 'session') {
+      if (retrying) return;
+      setRetrying(true);
+      setFailure(null);
+      void begin().finally(() => setRetrying(false));
       return;
     }
     if (!token || retrying) return;
