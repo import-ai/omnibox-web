@@ -43,6 +43,9 @@ const WechatMiniProgramAuthPage = lazy(
   () => import('@/page/user/wechat/MiniProgramAuthPage')
 );
 const LoginLinkPage = lazy(() => import('@/page/user/LoginLinkPage'));
+const WechatOaCompletePage = lazy(
+  () => import('@/page/user/WechatOaCompletePage')
+);
 const GoogleAuthConfirmPage = lazy(
   () => import('@/page/user/google/AuthConfirmPage')
 );
@@ -144,6 +147,10 @@ const router = createBrowserRouter([
           'wechat_official_account_login_page',
           <LoginLinkPage />
         ),
+      },
+      {
+        path: 'user/auth/wechat-oa/complete',
+        element: <WechatOaCompletePage />,
       },
       {
         path: 'user/auth/confirm/google',

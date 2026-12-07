@@ -21,6 +21,7 @@ describe('nginx routes', () => {
       '/user/auth/confirm',
       '/user/auth/miniprogram',
       '/user/auth/login-link',
+      '/user/auth/wechat-oa/complete',
       '/user/auth/confirm/google',
       '/user/sign-up',
       '/user/verify-otp',
@@ -68,6 +69,47 @@ describe('nginx routes', () => {
     expect(notFoundPage).toContain('href="/"');
     expect(notFoundPage).toContain("localStorage.getItem('i18nextLng')");
     expect(notFoundPage).toContain('404 页面未找到');
+  });
+
+  it('redacts onboarding credentials from access logs', () => {
+    expect(config).toMatch(/"uri":"\$log_uri",/);
+    expect(config).toMatch(/"referer":"\$log_referer",/);
+
+    const mapBlock = (name: string) =>
+      config.split(`map ${name} {`)[1]?.split('}')[0] ?? '';
+    const uriMap = mapBlock('$request_uri $log_uri');
+    const redactedPaths = [
+      '/user/auth/wechat-oa/complete',
+      '/user/login',
+      '/user/sign-up',
+      '/user/verify-otp',
+      '/api/v1/wechat-oa/onboarding/authorize',
+      '/api/v1/wechat/js-sdk/signature',
+    ];
+    for (const path of redactedPaths) {
+      expect(uriMap).toContain(`~^${path} $uri;`);
+    }
+    expect(uriMap).toContain('default $request_uri;');
+    const refererMap = mapBlock('$http_referer $log_referer');
+    expect(refererMap).toContain(
+      '~/user/auth/wechat-oa/complete "[redacted]";'
+    );
+    expect(refererMap).toContain(
+      '~*%2fuser%2fauth%2fwechat-oa%2fcomplete "[redacted]";'
+    );
+    expect(refererMap).toContain('~*handoff%3d "[redacted]";');
+
+    // A login/sign-up URL percent-encodes the completion redirect in its
+    // Referer; the literal pattern does not match it.
+    const refererPatterns = [
+      ...refererMap.matchAll(/~[*]?(\S+) "\[redacted\]";/g),
+    ].map(match => new RegExp(match[1], 'i'));
+    const encodedReferer =
+      'https://www.omnibox.pro/user/login?redirect=' +
+      '%2Fuser%2Fauth%2Fwechat-oa%2Fcomplete%3Fhandoff%3Dcode-1%26mp%3D1%26lng%3Dzh-CN';
+    expect(refererPatterns.some(pattern => pattern.test(encodedReferer))).toBe(
+      true
+    );
   });
 
   it('falls back to the browser language when storage is unavailable', () => {

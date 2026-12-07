@@ -20,9 +20,11 @@ import { Available } from '../available';
 import Email from '../email';
 import Google from '../google';
 import Phone from '../phone';
+import { removeGlobalCredential } from '../util';
 import WeChat from '../wechat';
 import { useH5WechatAuthPoll } from '../wechat/h5WechatAuthSync';
 import Scan from '../wechat/Scan';
+import { isMiniProgramOnboardingRedirect } from '../wechatOaPaths';
 import WrapperPage from '../WrapperPage';
 import { LoginForm } from './LoginForm';
 
@@ -34,7 +36,13 @@ export default function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [hasStoredUid] = useState(() => Boolean(localStorage.getItem('uid')));
+  const hideExternalOauth = isMiniProgramOnboardingRedirect(
+    params.get('redirect')
+  );
+  const [hasStoredUid] = useState(() => {
+    if (params.get('switch') === '1') removeGlobalCredential();
+    return Boolean(localStorage.getItem('uid'));
+  });
   const hasExistingSession =
     hasStoredUid && !isValidInviteCode(params.get('invite_code') ?? '');
   const modeParam = params.get('mode');
@@ -95,11 +103,13 @@ export default function LoginPage() {
               {available => {
                 return (
                   <div className="grid gap-6">
-                    <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
-                      <span className="bg-background text-muted-foreground relative z-10 px-2">
-                        {t('login.or_continue')}
-                      </span>
-                    </div>
+                    {!hideExternalOauth && (
+                      <div className="after:border-border relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t">
+                        <span className="bg-background text-muted-foreground relative z-10 px-2">
+                          {t('login.or_continue')}
+                        </span>
+                      </div>
+                    )}
                     <TooltipProvider>
                       <div className="grid grid-cols-4 gap-2">
                         {contactMethod === 'phone' ? (
@@ -121,14 +131,18 @@ export default function LoginPage() {
                             iconOnly
                           />
                         )}
-                        {available.wechat && (
+                        {!hideExternalOauth && available.wechat && (
                           <WeChat
                             onScan={headers => setScan({ headers })}
                             iconOnly
                           />
                         )}
-                        {available.google && <Google iconOnly />}
-                        {available.apple && <Apple iconOnly />}
+                        {!hideExternalOauth && available.google && (
+                          <Google iconOnly />
+                        )}
+                        {!hideExternalOauth && available.apple && (
+                          <Apple iconOnly />
+                        )}
                       </div>
                     </TooltipProvider>
                   </div>

@@ -102,7 +102,7 @@ it.each([
   ['en', 'Subscription Kibble Expired', 'Subscription Kibble'],
   ['zh', '订阅猫粮过期', '订阅猫粮'],
 ] as const)(
-  'renders the expiry and grant in API order in %s',
+  'renders subscription grants without an expiry field in %s',
   async (language, expiry, grant) => {
     const container = document.createElement('div');
     const root = createRoot(container);
@@ -125,24 +125,51 @@ it.each([
           amount: -2_300_000_000,
         },
         {
-          id: 'grant',
+          id: 'legacy-grant',
           event_type: 'subscription',
           occurred_at,
           amount: 100_000_000,
         },
+        ...[100, 4_300].map(amount => ({
+          id: `grant-${amount}`,
+          event_type: 'subscription',
+          source: 'subscription',
+          expires_at: '2026-12-12T00:00:00Z',
+          occurred_at,
+          amount: amount * 1_000_000,
+        })),
+        {
+          id: 'admin-gift',
+          event_type: 'reward',
+          source: 'admin_gift',
+          expires_at: null,
+          occurred_at,
+          amount: 500_000_000,
+        },
       ],
-      total: 2,
+      total: 5,
     });
     try {
       await act(async () => root.render(<CreditActivity namespaceId="test" />));
       expect(
         [...container.querySelectorAll('tbody tr')].map(row => [
-          row.querySelector('p')?.textContent,
+          [...row.querySelectorAll('p')].map(p => p.textContent),
+          row.querySelector('time')?.dateTime,
           row.querySelector('td:last-child')?.textContent,
         ])
       ).toEqual([
-        [expiry, '−2,300.00'],
-        [grant, '+100.00'],
+        [[expiry], occurred_at, '−2,300.00'],
+        [[grant], occurred_at, '+100.00'],
+        [[grant], occurred_at, '+100.00'],
+        [[grant], occurred_at, '+4,300.00'],
+        [
+          [
+            i18n.t('quota.activity_types.admin_gift'),
+            i18n.t('quota.activity_permanent'),
+          ],
+          occurred_at,
+          '+500.00',
+        ],
       ]);
     } finally {
       await act(async () => root.unmount());

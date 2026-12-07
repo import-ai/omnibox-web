@@ -1,3 +1,8 @@
+import {
+  WECHAT_OA_COMPLETE_PATH,
+  wechatOaOnboardingRedirectTarget,
+} from '@/page/user/wechatOaPaths';
+
 const AUTH_STORAGE_KEYS = new Set(['uid', 'token']);
 const PUBLIC_AUTH_PATH_PREFIXES = [
   '/s/',
@@ -8,6 +13,7 @@ const PUBLIC_AUTH_PATH_PREFIXES = [
   '/user/accept-invite',
   '/user/account/delete/confirm',
   '/user/auth/confirm',
+  WECHAT_OA_COMPLETE_PATH,
   '/user/auth/miniprogram',
   '/oauth/authorize',
   '/invite/',
@@ -25,8 +31,17 @@ export function isAuthStorageKey(key: string | null): boolean {
 
 export function shouldSyncUserOptions(
   uid: string | null,
-  shareId?: string
+  shareId?: string,
+  pathname?: string,
+  redirect?: string | null
 ): boolean {
+  // The completion page clears a stale credential itself; syncing account
+  // options there would 401 and schedule a bare login redirect.
+  if (pathname?.startsWith(WECHAT_OA_COMPLETE_PATH)) return false;
+  // The same applies to the login/sign-up/verify pages while they carry an
+  // onboarding completion redirect: a stale bearer 401 there would replace
+  // that redirect with a bare login before the page can honor it.
+  if (wechatOaOnboardingRedirectTarget(redirect ?? null)) return false;
   return Boolean(uid && !shareId);
 }
 

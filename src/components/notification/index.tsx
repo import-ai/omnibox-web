@@ -1,8 +1,18 @@
-import { type UIEvent, useCallback, useState } from 'react';
+import {
+  type UIEvent,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 
+import useApp from '@/hooks/useApp';
 import { trackProductLink } from '@/lib/buttonInteraction';
+import { resetChatForNamespaceSwitch } from '@/lib/chatBridge';
+import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import { useNotifications } from './hooks/useNotifications';
@@ -21,11 +31,20 @@ import { isCampaignRewardNotification, mergeNotificationDetail } from './utils';
 function Notification({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const app = useApp();
   const params = useParams();
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [detail, setDetail] = useState<NotificationDetail | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const detailRequest = useRef(0);
   const namespaceId = params.namespace_id || '';
+
+  useLayoutEffect(() => {
+    return () => {
+      detailRequest.current += 1;
+    };
+  }, [namespaceId]);
+
   const {
     items,
     loading,
@@ -61,9 +80,15 @@ function Notification({ onClose }: { onClose?: () => void }) {
     [loadMore]
   );
 
+  function handleDetailOpenChange(open: boolean) {
+    if (!open) detailRequest.current += 1;
+    setDetailOpen(open);
+  }
+
   // Handle notification click behavior based on the configured action type.
   const handleOpenDetail = useCallback(
     async (item: NotificationItem) => {
+      const requestId = ++detailRequest.current;
       const shouldMarkRead = item.status === 'unread';
       const { url } = item?.target || {};
       const source = item?.target?.type;
@@ -82,6 +107,8 @@ function Notification({ onClose }: { onClose?: () => void }) {
       if (shouldMarkRead) {
         await markNotificationRead(item);
       }
+
+      if (requestId !== detailRequest.current) return;
 
       switch (source) {
         case 'resource': {
@@ -104,6 +131,7 @@ function Notification({ onClose }: { onClose?: () => void }) {
       }
 
       const notificationDetail = await fetchNotificationDetail(item.id);
+      if (requestId !== detailRequest.current) return;
 
       setDetail({
         ...mergeNotificationDetail(notificationDetail, item),
@@ -126,6 +154,50 @@ function Notification({ onClose }: { onClose?: () => void }) {
       onClose,
     ]
   );
+
+  const openGiftTarget = async () => {
+    const target = detail?.target;
+    if (
+      target?.type !== 'entitlement_gift' ||
+      !target.namespace_id ||
+      !target.section
+    )
+      return;
+    const { namespace_id: targetSpace, section } = target;
+    if (
+      section !== 'home' &&
+      section !== 'basic' &&
+      section !== 'premium' &&
+      section !== 'credits'
+    ) {
+      return;
+    }
+    const requestId = detailRequest.current;
+    try {
+      await http.get('/namespaces/' + encodeURIComponent(targetSpace) + '/me', {
+        mute: true,
+      });
+    } catch {
+      if (requestId === detailRequest.current) {
+        toast.error(t('notification_modal.gift_space_unavailable'));
+      }
+      return;
+    }
+    if (requestId !== detailRequest.current) return;
+    handleDetailOpenChange(false);
+    const targetHome = '/' + encodeURIComponent(targetSpace) + '/chat';
+    if (namespaceId && targetSpace !== namespaceId) {
+      resetChatForNamespaceSwitch(namespaceId);
+    }
+    onClose?.();
+    if (section === 'home') {
+      navigate(targetHome);
+    } else if (targetSpace === namespaceId) {
+      app.fire('open_settings', { tab: 'usage', usageSection: section });
+    } else {
+      navigate(targetHome, { state: { giftUsageSection: section } });
+    }
+  };
 
   return (
     <div className="mt-2 flex h-full min-h-0 w-full flex-col bg-popover">
@@ -174,17 +246,19 @@ function Notification({ onClose }: { onClose?: () => void }) {
       </div>
 
       {detail?.notification_type === 'system' ||
+      detail?.notification_type === 'entitlement_gift' ||
       (detail && isCampaignRewardNotification(detail)) ? (
         <SystemNotificationDetailDialog
           detail={detail}
+          onGiftTarget={() => void openGiftTarget()}
           open={detailOpen}
-          onOpenChange={setDetailOpen}
+          onOpenChange={handleDetailOpenChange}
         />
       ) : (
         <NotificationDetailDialog
           detail={detail}
           open={detailOpen}
-          onOpenChange={setDetailOpen}
+          onOpenChange={handleDetailOpenChange}
         />
       )}
     </div>

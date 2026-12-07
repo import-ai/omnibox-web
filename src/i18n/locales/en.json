@@ -156,6 +156,7 @@
     "back": "Back",
     "expand_tags": "Show all tags",
     "collapse_tags": "Collapse tags",
+    "gift_space_unavailable": "This space is unavailable or you no longer have access.",
     "notification_type": "Tags",
     "created_at": "Created at",
     "tags": {
@@ -165,7 +166,8 @@
       "marketing": "Campaign",
       "changelog": "Changelog",
       "survey": "Survey",
-      "activity_reward": "Bonus"
+      "activity_reward": "Bonus",
+      "entitlement_gift": "Entitlement gift"
     }
   },
   "welcome": {
@@ -1629,11 +1631,13 @@
       "hours": "hrs"
     },
     "credits_title": "Kibble",
+    "activity_permanent": "Never expires",
     "ledger_title": "Kibble activity",
     "ledger_empty": "No Kibble activity yet",
     "ledger_failed": "Could not load Kibble activity. Please try again later.",
     "ledger_total": "20 per page · {{total}} total",
     "activity_types": {
+      "admin_gift": "Admin gift",
       "reward": "Reward Kibble",
       "subscription": "Subscription Kibble",
       "subscription_expired": "Subscription Kibble Expired",
@@ -2083,5 +2087,71 @@
         "description": "Each image counts as one page. PDFs are billed by the pages submitted for parsing."
       }
     ]
+  },
+  "wechat_oa_onboarding": {
+    "title_bound": "Binding successful",
+    "title_success": "Signed in",
+    "title_failure": "Binding failed",
+    "wechat": {
+      "linked_title": "WeChat sign-in linked",
+      "linked_desc": "You can use this WeChat to sign in to this OmniBox account next time.",
+      "conflict_account_title": "This account is already linked to another WeChat",
+      "conflict_wechat_title": "This WeChat is already linked to another account",
+      "unverified_title": "We can't verify this WeChat yet",
+      "unverified_desc": "Go back to the OmniBox official account, tap the link again, or retry.",
+      "bind_current": "Link this WeChat",
+      "switch_account": "Switch account",
+      "or": "or",
+      "retry": "Retry"
+    },
+    "assistant": {
+      "bound_title": "WeChat AI Assistant bound",
+      "bound_desc": "Bound to「{{namespace}}」.",
+      "bound_created_desc": "Created and bound to「{{namespace}}」.",
+      "pending_title": "WeChat AI Assistant not bound yet",
+      "select_desc": "Go back to the official account and tap the space you want to bind.",
+      "create_desc": "Go back to the official account and tap「创建个人空间」.",
+      "unbound_title": "WeChat AI Assistant not bound",
+      "paused_desc": "The existing WeChat link was kept; the assistant was not bound automatically.",
+      "failure_title": "WeChat AI Assistant",
+      "failure_desc": "Go back to the official account to see the binding result.",
+      "elsewhere_desc": "This WeChat's assistant is bound to another account. Unbind it in that account first.",
+      "blocked_desc": "This account's spaces are bound to another WeChat. Unbind in OmniBox assistant management, or send「/解绑」from the bound WeChat, then return to the official account.",
+      "pending_reload_desc": "Go back to the official account and tap the link again."
+    },
+    "errors": {
+      "expired": {
+        "title": "This link has expired",
+        "desc": "Send a message in the OmniBox official account to get a new entry."
+      },
+      "not_wechat": {
+        "title": "Open this in WeChat",
+        "desc": "Reopen the link from the OmniBox official account conversation."
+      },
+      "oauth_failed": {
+        "title": "WeChat authorization failed",
+        "desc": "Tap the link in the OmniBox official account again."
+      },
+      "identity_mismatch": {
+        "title": "WeChat identity mismatch",
+        "desc": "Tap the link in the OmniBox official account again."
+      },
+      "unverified": {
+        "title": "We can't verify this WeChat yet",
+        "desc": "Go back to the OmniBox official account, tap the link again, or retry."
+      },
+      "account_changed": {
+        "title": "This link was completed by another account",
+        "desc": "Reopen the entry from the OmniBox official account."
+      },
+      "unavailable": {
+        "title": "The service is temporarily unavailable",
+        "desc": "Retry in a moment, or continue in the OmniBox official account."
+      }
+    },
+    "loading": "Checking the binding result…",
+    "return_button": "Back to the OmniBox WeChat AI Assistant",
+    "return_hint": "If it does not return automatically, close this page and go back to the OmniBox official account conversation.",
+    "return_hint_mp": "Or tap「Close」in the top-right corner to return to the conversation."
   }
 }
