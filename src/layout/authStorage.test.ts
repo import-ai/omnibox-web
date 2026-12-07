@@ -33,6 +33,16 @@ describe('shouldSyncUserOptions', () => {
     ).toBe(false);
   });
 
+  it('skips options on the reminder detail page', () => {
+    expect(
+      shouldSyncUserOptions(
+        'user-1',
+        undefined,
+        '/user/reminder/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+      )
+    ).toBe(false);
+  });
+
   it.each(['/user/sign-up', '/user/verify-otp', '/user/login'])(
     'skips options on %s while an onboarding completion redirect is pending',
     pathname => {
@@ -63,6 +73,16 @@ describe('getAuthChangeRedirectPath', () => {
   it('does not redirect the onboarding completion page to a bare login', () => {
     expect(
       getAuthChangeRedirectPath('/user/auth/wechat-oa/complete', 'user-1', null)
+    ).toBeUndefined();
+  });
+
+  it('does not redirect the reminder detail page to a bare login', () => {
+    expect(
+      getAuthChangeRedirectPath(
+        '/user/reminder/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        'user-1',
+        null
+      )
     ).toBeUndefined();
   });
 

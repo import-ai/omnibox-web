@@ -2030,6 +2030,11 @@
     "failed": "Could not open the page. Go back to the OmniBox official account and tap the link again.",
     "go_pricing": "Go to pricing"
   },
+  "reminder_detail": {
+    "bubble": "⏰「{{item}}」Time's up!",
+    "not_found": "This reminder does not exist or you do not have access to it.",
+    "open_failed": "Please reopen the link from the OmniBox official account."
+  },
   "billing_rules": {
     "title": "Kibble billing rules",
     "sections": [
