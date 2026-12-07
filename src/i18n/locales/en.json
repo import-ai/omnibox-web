@@ -2096,6 +2096,7 @@
     "payment": {
       "amount_label": "Amount due",
       "qr_placeholder": "QR code",
+      "choose_addon": "Select an add-on",
       "select_addon": "Select an add-on before paying",
       "use": "Pay with",
       "wechat": "WeChat /",

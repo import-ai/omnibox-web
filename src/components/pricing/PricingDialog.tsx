@@ -73,6 +73,7 @@ export function PricingDialogBody({
     UPGRADE_PLANS.find(item => item.id === planId) ?? UPGRADE_PLANS[0];
   const addonTotal = addonAmount(quantities);
   const amount = tab === 'upgrade' ? plan.amount : addonTotal;
+  const addonUnselected = tab === 'addon' && addonTotal === 0;
   const payLabelKey =
     tab === 'addon'
       ? 'pricing.payment.pay_addon'
@@ -252,7 +253,7 @@ export function PricingDialogBody({
             <AddonCards quantities={quantities} onChange={changeQuantity} />
           )}
 
-          <div className="grid gap-x-5 gap-y-6 md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-5">
+          <div className="grid gap-x-5 gap-y-6 md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-x-[30px] md:pr-2">
             <div className="order-2 md:order-1">
               {tab === 'upgrade' ? (
                 <BenefitTable />
@@ -275,7 +276,8 @@ export function PricingDialogBody({
                   amount={amount}
                   phase={paymentPhase}
                   failureMessage={paymentMessage}
-                  blocked={tab === 'addon' && amount === 0}
+                  blocked={addonUnselected}
+                  autoRenewal={tab === 'upgrade' && planId === 'monthly_auto'}
                   onRefresh={() => setPaymentPhase('idle')}
                   onRetry={() => setPaymentPhase('idle')}
                 />
@@ -284,15 +286,20 @@ export function PricingDialogBody({
           </div>
         </div>
 
-        <footer className="border-t border-neutral-200 bg-background px-4 pt-3 pb-4 md:hidden">
+        <footer className="min-h-[107px] border-t border-neutral-200 bg-background px-4 pt-3 pb-4 md:hidden">
           <button
             type="button"
+            disabled={addonUnselected}
             onClick={openSheet}
-            className="flex h-[46px] w-full items-center justify-center rounded-full bg-foreground text-[15px] font-semibold text-neutral-50"
+            className="flex h-[46px] w-full items-center justify-center rounded-full bg-foreground text-[15px] font-semibold text-neutral-50 disabled:bg-neutral-300 disabled:text-neutral-500"
           >
-            {t(payLabelKey, { amount: formatYuan(amount) })}
+            {addonUnselected
+              ? t('pricing.payment.choose_addon')
+              : t(payLabelKey, { amount: formatYuan(amount) })}
           </button>
-          <Agreement className="mt-2.5 text-center text-[11px] leading-4" />
+          {!addonUnselected && (
+            <Agreement className="mt-2.5 text-center text-[11px] leading-4" />
+          )}
         </footer>
 
         {sheetOpen && (

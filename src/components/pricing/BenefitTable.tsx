@@ -49,7 +49,7 @@ export function BenefitTable() {
             alt=""
             width={57}
             height={54}
-            className="absolute -top-7 left-1/2 h-[44px] w-[47px] -translate-x-1/2 object-contain md:-top-[29px] md:h-[54px] md:w-[57px]"
+            className="absolute -top-7 right-1.5 h-[44px] w-[47px] object-contain md:-top-[29px] md:right-[11px] md:h-[54px] md:w-[57px]"
           />
         </div>
       </div>

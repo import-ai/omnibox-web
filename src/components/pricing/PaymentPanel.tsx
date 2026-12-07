@@ -7,13 +7,17 @@ import paymentFailed from '@/assets/pricing/payment-failed.png';
 import { cn } from '@/lib/utils';
 
 import { formatYuan, type PaymentPhase } from './catalog';
-import { MEMBERSHIP_AGREEMENT_URL } from './PaymentSheet';
+import {
+  AUTO_RENEWAL_AGREEMENT_URL,
+  MEMBERSHIP_AGREEMENT_URL,
+} from './PaymentSheet';
 
 interface PaymentPanelProps {
   amount: number;
   phase: PaymentPhase;
   failureMessage?: string;
   blocked?: boolean;
+  autoRenewal?: boolean;
   onRefresh: () => void;
   onRetry: () => void;
 }
@@ -23,6 +27,7 @@ export function PaymentPanel({
   phase,
   failureMessage,
   blocked = false,
+  autoRenewal = false,
   onRefresh,
   onRetry,
 }: PaymentPanelProps) {
@@ -60,6 +65,16 @@ export function PaymentPanel({
           </p>
           <PaymentMethods />
           <Agreement className="mt-[3px] leading-normal" />
+          {autoRenewal && (
+            <a
+              href={AUTO_RENEWAL_AGREEMENT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 block text-xs text-slate-700 underline"
+            >
+              {t('pricing.payment.auto_agreement')}
+            </a>
+          )}
         </div>
       )}
     </section>
@@ -130,7 +145,7 @@ function FailedPayment({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex w-full min-h-[140px] flex-col items-center">
+    <div className="flex min-h-[280px] w-full flex-col items-center pt-7">
       <img
         src={paymentFailed}
         alt=""
@@ -145,7 +160,7 @@ function FailedPayment({
       <button
         type="button"
         onClick={onRetry}
-        className="mt-4 mb-2 h-9 w-full rounded-lg bg-foreground text-sm font-medium text-background"
+        className="mt-auto mb-2 h-9 w-full rounded-lg bg-foreground text-sm font-medium text-background"
       >
         {t('pricing.payment.retry')}
       </button>

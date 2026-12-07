@@ -2098,6 +2098,7 @@
     "payment": {
       "amount_label": "实付金额",
       "qr_placeholder": "二维码示意",
+      "choose_addon": "请选择加油包",
       "select_addon": "请选择加油包后再付款",
       "use": "使用",
       "wechat": "微信 /",

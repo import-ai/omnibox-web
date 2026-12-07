@@ -163,6 +163,26 @@ describe('PricingDialog', () => {
     expect(container.textContent).toContain('pricing.promo.invalid');
   });
 
+  it('shows the desktop renewal agreement only for continuous monthly billing', async () => {
+    await renderDialog();
+    const agreement = () =>
+      container.querySelector('a[href="https://www.omnibox.pro/s/y8pkn5o6Oj"]');
+    const card = (key: string) =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>('[data-plan-card]'),
+      ].find(button => button.textContent?.includes(key));
+
+    const scroller = card('pricing.plans.auto_price')?.parentElement;
+    expect(scroller).not.toBeNull();
+    if (scroller) scroller.scrollTo = jest.fn();
+
+    expect(agreement()).toBeNull();
+    await act(async () => card('pricing.plans.auto_price')?.click());
+    expect(agreement()?.textContent).toBe('pricing.payment.auto_agreement');
+    await act(async () => card('pricing.plans.yearly_price')?.click());
+    expect(agreement()).toBeNull();
+  });
+
   it('selects one kibble pack when its card is clicked', async () => {
     await renderDialog();
     const addon = [...container.querySelectorAll('[role="tab"]')].find(tab =>
@@ -171,6 +191,14 @@ describe('PricingDialog', () => {
     await act(async () =>
       addon?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     );
+
+    const footer = container.querySelector('footer');
+    const checkout = footer?.querySelector('button');
+    expect(checkout?.disabled).toBe(true);
+    expect(checkout?.textContent).toBe('pricing.payment.choose_addon');
+    expect(footer?.querySelector('a')).toBeNull();
+    await act(async () => checkout?.click());
+    expect(container.querySelector('[data-pricing-pay-method]')).toBeNull();
 
     const card = [...container.querySelectorAll('[role="button"]')].find(item =>
       item.textContent?.includes('pricing.addon.credits_title')
@@ -181,5 +209,15 @@ describe('PricingDialog', () => {
 
     expect(container.textContent).toContain('pricing.addon.summary_title');
     expect(container.textContent).toContain('¥ 1');
+    expect(checkout?.disabled).toBe(false);
+    expect(footer?.querySelector('a')).not.toBeNull();
+
+    const decrease = card?.querySelector<HTMLButtonElement>(
+      '[aria-label="pricing.addon.decrease"]'
+    );
+    expect(decrease).not.toBeNull();
+    await act(async () => decrease?.click());
+    expect(checkout?.disabled).toBe(true);
+    expect(footer?.querySelector('a')).toBeNull();
   });
 });
