@@ -56,6 +56,10 @@ jest.mock('@/lib/sendTrackEvent', () => ({
   track: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('@/components/pricing/pricingContext', () => ({
+  usePricing: () => ({ showPricing: jest.fn() }),
+}));
+
 jest.mock('@/page/user/util', () => ({
   subscribeCredentials: jest.fn(() => () => undefined),
 }));
