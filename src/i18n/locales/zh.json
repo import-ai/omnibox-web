@@ -531,6 +531,8 @@
     }
   },
   "login": {
+    "clip_login_failed": "此链接已失效或无法验证微信身份。你仍可使用原账号进入小黑。",
+    "clip_account_switched": "已切换至『{{nickname}}』",
     "product_name": "小黑",
     "logout": "退出登录",
     "submit": "登录",
@@ -2219,5 +2221,71 @@
         "description": "每张图片按 1 页计费；PDF 按本次提交解析的页数计费。"
       }
     ]
+  },
+  "wechat_oa_onboarding": {
+    "title_bound": "绑定成功",
+    "title_success": "登录成功",
+    "title_failure": "绑定失败",
+    "wechat": {
+      "linked_title": "微信登录方式已关联",
+      "linked_desc": "下次可用当前微信登录该小黑账号。",
+      "conflict_account_title": "当前账号已关联其他微信",
+      "conflict_wechat_title": "当前微信已关联其他账号",
+      "unverified_title": "暂时无法验证微信身份",
+      "unverified_desc": "请回到服务号「小黑 OmniBox」重新点击链接，或点击重试。",
+      "bind_current": "绑定当前微信",
+      "switch_account": "切换账号",
+      "or": "或",
+      "retry": "重试"
+    },
+    "assistant": {
+      "bound_title": "微信 AI 对话助手已绑定",
+      "bound_desc": "已绑定到「{{namespace}}」。",
+      "bound_created_desc": "已创建并绑定到「{{namespace}}」。",
+      "pending_title": "微信 AI 对话助手待绑定",
+      "select_desc": "请返回服务号，点击要绑定的空间名称。",
+      "create_desc": "请返回服务号，点击「创建个人空间」。",
+      "unbound_title": "微信 AI 对话助手未绑定",
+      "paused_desc": "已保留原有微信登录关联，未自动绑定助手。",
+      "failure_title": "微信 AI 对话助手",
+      "failure_desc": "请返回服务号查看绑定结果。",
+      "elsewhere_desc": "该微信已绑定其他账号的微信 AI 对话助手，请先在对应账号中解绑后再试。",
+      "blocked_desc": "当前账号的空间已绑定其他微信，请先在 OmniBox 助手管理中解绑，或让已绑定的微信发送「/解绑」，然后回到服务号继续。",
+      "pending_reload_desc": "请回到服务号重新点击链接。"
+    },
+    "errors": {
+      "expired": {
+        "title": "链接已失效",
+        "desc": "请回到服务号「小黑 OmniBox」发送消息重新获取入口。"
+      },
+      "not_wechat": {
+        "title": "请在微信中打开",
+        "desc": "请从服务号「小黑 OmniBox」的对话中重新打开链接。"
+      },
+      "oauth_failed": {
+        "title": "微信授权失败",
+        "desc": "请回到服务号「小黑 OmniBox」重新点击链接。"
+      },
+      "identity_mismatch": {
+        "title": "微信身份不匹配",
+        "desc": "请回到服务号「小黑 OmniBox」重新点击链接。"
+      },
+      "unverified": {
+        "title": "暂时无法验证微信身份",
+        "desc": "请回到服务号「小黑 OmniBox」重新点击链接，或点击重试。"
+      },
+      "account_changed": {
+        "title": "链接已由其他账号完成",
+        "desc": "请回到服务号「小黑 OmniBox」重新获取入口。"
+      },
+      "unavailable": {
+        "title": "服务暂时不可用",
+        "desc": "请稍后点击重试，或回到服务号「小黑 OmniBox」继续。"
+      }
+    },
+    "loading": "正在确认绑定结果……",
+    "return_button": "返回小黑微信 AI 对话助手",
+    "return_hint": "若未自动返回，请关闭当前页面，返回刚才的小黑服务号会话。",
+    "return_hint_mp": "或点击右上角「关闭」返回对话"
   }
 }

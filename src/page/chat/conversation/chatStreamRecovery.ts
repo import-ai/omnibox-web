@@ -89,7 +89,8 @@ export function resumeStreamCursor(conversation: ConversationDetail) {
 
 export function findAcceptedRequest(
   conversation: ConversationDetail,
-  local: MessageDetail
+  local: MessageDetail,
+  requireRequestId = false
 ): MessageDetail | undefined {
   const byRequestId = Object.values(conversation.mapping).find(
     message =>
@@ -97,7 +98,7 @@ export function findAcceptedRequest(
       message.message.role === OpenAIMessageRole.USER &&
       message.attrs?.client_request_id === local.id
   );
-  if (byRequestId) return byRequestId;
+  if (byRequestId || requireRequestId) return byRequestId;
   // Older backends do not echo the client request ID. The question itself is
   // still a new user message under the same parent with the same text.
   // Older identical siblings cannot prove delivery of this request.

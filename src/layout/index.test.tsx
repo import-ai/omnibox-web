@@ -156,6 +156,17 @@ describe('Layout authentication storage changes', () => {
     container.remove();
   });
 
+  it('keeps older account initialization out of the mini-program handoff', async () => {
+    mockLocation = { pathname: '/user/auth/miniprogram', search: '' };
+    mockParams = {};
+    localStorage.setItem('token', 'expired-token-a');
+    await act(async () => root.render(<Layout />));
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+    expect(localStorage.getItem('token')).toBe('expired-token-a');
+  });
+
   it.each(['flarum-test', 'omnibox-desktop'])(
     'keeps %s OAuth free of unrelated authenticated initialization',
     async clientId => {
@@ -248,6 +259,43 @@ describe('Layout authentication storage changes', () => {
     expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
     expect(mockHttpGet).not.toHaveBeenCalled();
   });
+
+  it('skips account option sync on the onboarding completion page', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?token=token-1',
+    };
+    mockParams = {};
+
+    await act(async () => root.render(<Layout />));
+
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).not.toContain(
+      '/user/option/list'
+    );
+  });
+
+  it.each(['/user/sign-up', '/user/verify-otp'])(
+    'does not bare-redirect a stale credential on %s with an onboarding redirect',
+    async pathname => {
+      // The option sync's 401 would replace this redirect with a bare login.
+      mockLocation = {
+        pathname,
+        search: `?redirect=${encodeURIComponent(
+          '/user/auth/wechat-oa/complete?token=token-1'
+        )}`,
+      };
+      mockParams = {};
+
+      await act(async () => root.render(<Layout />));
+
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).not.toContain(
+        '/user/option/list'
+      );
+      expect(mockNavigate).not.toHaveBeenCalledWith('/user/login', {
+        replace: true,
+      });
+    }
+  );
 
   it('restores the account color theme together with appearance', async () => {
     mockHttpGet.mockResolvedValue([
