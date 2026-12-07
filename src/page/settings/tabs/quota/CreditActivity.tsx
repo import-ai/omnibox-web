@@ -28,6 +28,7 @@ import { formatCreditAmount } from './utils';
 interface Activity {
   id: string;
   event_type: string;
+  expiry_reason?: string | null;
   thinking_level?: string | null;
   occurred_at: string;
   amount: number;
@@ -166,7 +167,10 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                 <TableRow key={item.id} className="h-[68px]">
                   <TableCell>
                     <p className="text-sm leading-[21px]">
-                      {t(`quota.activity_types.${item.event_type}`)}
+                      {item.event_type === 'subscription_expired' &&
+                      item.expiry_reason === 'plan_upgrade'
+                        ? t('quota.activity_types.subscription_upgrade_expiry')
+                        : t(`quota.activity_types.${item.event_type}`)}
                       {item.event_type === 'agent' && item.thinking_level && (
                         <>
                           {' '}

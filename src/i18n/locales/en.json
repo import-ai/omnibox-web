@@ -1637,6 +1637,7 @@
       "reward": "Reward Kibble",
       "subscription": "Subscription Kibble",
       "subscription_expired": "Subscription Kibble Expired",
+      "subscription_upgrade_expiry": "Basic Kibble Deactivated on Upgrade",
       "topup": "Add-on",
       "pdf": "PDF parsing",
       "image": "Image parsing",

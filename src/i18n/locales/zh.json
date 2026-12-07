@@ -1639,6 +1639,7 @@
       "reward": "奖励猫粮",
       "subscription": "订阅猫粮",
       "subscription_expired": "订阅猫粮过期",
+      "subscription_upgrade_expiry": "升级停用基础版订阅猫粮",
       "topup": "加油包",
       "pdf": "PDF 解析",
       "image": "图片解析",

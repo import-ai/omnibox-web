@@ -99,11 +99,25 @@ it('does not refetch on focus and keeps the empty state unfilled', async () => {
 });
 
 it.each([
-  ['en', 'Subscription Kibble Expired', 'Subscription Kibble'],
-  ['zh', '订阅猫粮过期', '订阅猫粮'],
+  [
+    'en',
+    'Subscription Kibble Expired',
+    'Basic Kibble Deactivated on Upgrade',
+    'Subscription Kibble',
+    'Reward Kibble',
+    'Add-on',
+  ],
+  [
+    'zh',
+    '订阅猫粮过期',
+    '升级停用基础版订阅猫粮',
+    '订阅猫粮',
+    '奖励猫粮',
+    '加油包',
+  ],
 ] as const)(
-  'renders the expiry and grant in API order in %s',
-  async (language, expiry, grant) => {
+  'labels only upgrade-related expiry and preserves amounts and API order in %s',
+  async (language, expiry, upgrade, grant, reward, topup) => {
     const container = document.createElement('div');
     const root = createRoot(container);
     const locales = { en, zh };
@@ -116,22 +130,36 @@ it.each([
       .spyOn(jest.requireMock('react-i18next'), 'useTranslation')
       .mockReturnValue({ t: i18n.t.bind(i18n) });
     const occurred_at = '2026-11-11T00:00:00Z';
+    const items = [
+      {
+        id: 'upgrade',
+        event_type: 'subscription_expired',
+        expiry_reason: 'plan_upgrade',
+        amount: -100_000_000,
+      },
+      { id: 'grant', event_type: 'subscription', amount: 4_300_000_000 },
+      {
+        id: 'expiry',
+        event_type: 'subscription_expired',
+        amount: -100_000_000,
+      },
+      {
+        id: 'unknown',
+        event_type: 'subscription_expired',
+        expiry_reason: 'unknown',
+        amount: -2_300_000_000,
+      },
+      {
+        id: 'reward',
+        event_type: 'reward',
+        expiry_reason: 'plan_upgrade',
+        amount: 2_000_000,
+      },
+      { id: 'topup', event_type: 'topup', amount: 50_000_000 },
+    ];
     (http.get as jest.Mock).mockReset().mockResolvedValue({
-      items: [
-        {
-          id: 'expiry',
-          event_type: 'subscription_expired',
-          occurred_at,
-          amount: -2_300_000_000,
-        },
-        {
-          id: 'grant',
-          event_type: 'subscription',
-          occurred_at,
-          amount: 100_000_000,
-        },
-      ],
-      total: 2,
+      items: items.map(item => ({ ...item, occurred_at })),
+      total: items.length,
     });
     try {
       await act(async () => root.render(<CreditActivity namespaceId="test" />));
@@ -141,8 +169,12 @@ it.each([
           row.querySelector('td:last-child')?.textContent,
         ])
       ).toEqual([
+        [upgrade, '−100.00'],
+        [grant, '+4,300.00'],
+        [expiry, '−100.00'],
         [expiry, '−2,300.00'],
-        [grant, '+100.00'],
+        [reward, '+2.00'],
+        [topup, '+50.00'],
       ]);
     } finally {
       await act(async () => root.unmount());
