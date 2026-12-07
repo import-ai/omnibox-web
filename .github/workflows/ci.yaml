@@ -87,8 +87,8 @@ jobs:
       - name: Test anonymous captcha entry
         run: pnpm exec jest src/page/captcha/CaptchaPage.test.tsx src/hooks/useCaptcha.test.tsx src/lib/captcha.test.ts --runInBand
 
-      - name: Test auth agreement consent
-        run: pnpm exec jest src/page/user --runInBand
+      - name: Test user authentication and request handling
+        run: pnpm exec jest src/page/user src/lib/request.test.ts --runInBand
 
       - name: Test non-button behavior tracking
         run: pnpm exec jest src/components/BehaviorExposure.test.tsx src/page/chat/home/FeatureCards.test.tsx src/lib/behaviorEngine.test.ts src/lib/behaviorRequest.test.ts src/lib/behaviorTracking.test.tsx src/lib/sendTrackEvent.behavior.test.ts src/page/chat/chat-input/ThinkingLevelSelector.exposure.test.tsx --runInBand
@@ -149,6 +149,4 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VITE_CHAT_HOME_DEFAULT_INPUT_ZH=${{ vars.VITE_CHAT_HOME_DEFAULT_INPUT_ZH }}
-            VITE_CHAT_HOME_DEFAULT_INPUT_EN=${{ vars.VITE_CHAT_HOME_DEFAULT_INPUT_EN }}
           platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}

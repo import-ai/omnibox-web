@@ -31,13 +31,14 @@ export function subscribeCredentials(
   };
 }
 
-export function setGlobalCredential(userId: string, token: string) {
+export function setGlobalCredential(userId: string, token: string | null) {
   const previousUserId = localStorage.getItem('uid');
   if (previousUserId !== userId) {
     clearConversationCache();
   }
   localStorage.setItem('uid', userId);
-  localStorage.setItem('token', token);
+  if (token === null) localStorage.removeItem('token');
+  else localStorage.setItem('token', token);
   // The httpOnly token cookie belongs to the backend. Writing it here would
   // create a second, javascript-readable cookie with a different SameSite
   // policy and let the two copies drift out of sync.

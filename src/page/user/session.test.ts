@@ -42,6 +42,24 @@ describe('readSessionUser', () => {
     });
   });
 
+  it('verifies a bearer without sending the browser cookie', async () => {
+    fetchAccount.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 'bearer-user' }),
+    });
+
+    await expect(readSessionUser(signal, 'original-token')).resolves.toBe(
+      'bearer-user'
+    );
+    expect(fetchAccount).toHaveBeenCalledWith('/api/v1/user/me', {
+      credentials: 'omit',
+      headers: { Authorization: 'Bearer original-token' },
+      cache: 'no-store',
+      signal,
+    });
+  });
+
   it('ignores an incomplete local account when the backend returns 401', async () => {
     localStorage.setItem('uid', 'stale-user');
     fetchAccount.mockResolvedValue({ ok: false, status: 401 });

@@ -97,6 +97,7 @@ export enum AgentRequestChannel {
 }
 
 export interface ChatRequestBody {
+  approval_mode?: ApprovalMode;
   client_request_id?: string;
   conversation_id: string;
   query: string;
@@ -146,6 +147,7 @@ export type ApprovalMode = 'manual' | 'auto_approve' | 'auto_reject';
 
 export interface SendMessageParams {
   query: string;
+  isOnboardingQuery?: boolean;
   tools: ToolType[];
   selectedResources: IResTypeContext[];
   mode: ChatMode;

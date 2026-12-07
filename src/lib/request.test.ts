@@ -115,6 +115,34 @@ it('lets the caller handle an auth error on a public page', async () => {
   expect(toast.error).not.toHaveBeenCalled();
 });
 
+it('leaves the mini-program handoff in control when an old request returns 401', async () => {
+  const handoff = 'https://test.omnibox.pro/user/auth/miniprogram';
+  Object.assign(window.location, {
+    pathname: '/user/auth/miniprogram',
+    href: handoff,
+  });
+  await rejectRequest('/user/option/list', 401, 'TOKEN_EXPIRED');
+  jest.runAllTimers();
+  expect(window.location.href).toBe(handoff);
+  expect(removeGlobalCredential).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it('does not run a scheduled login redirect after entering the mini-program handoff', async () => {
+  const handoff = 'https://test.omnibox.pro/user/auth/miniprogram';
+  Object.assign(window.location, {
+    pathname: '/space/chat',
+    href: 'https://test.omnibox.pro/space/chat',
+  });
+  await rejectRequest('/user/option/list', 401);
+  Object.assign(window.location, {
+    pathname: '/user/auth/miniprogram',
+    href: handoff,
+  });
+  jest.runAllTimers();
+  expect(window.location.href).toBe(handoff);
+});
+
 describe('muteWhen', () => {
   beforeEach(() => {
     Object.assign(window.location, {

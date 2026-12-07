@@ -189,7 +189,8 @@ describe('useChatStreamRecovery', () => {
     });
     expect(createResumeStream).toHaveBeenCalledWith(
       '1-3',
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     );
     expect(start).toHaveBeenCalledTimes(1);
     expect(probe.get().streamState).toBe('connected');
@@ -406,7 +407,11 @@ describe('useChatStreamRecovery', () => {
 
     await showPage();
 
-    expect(createResumeStream).toHaveBeenCalledWith('$', expect.any(Function));
+    expect(createResumeStream).toHaveBeenCalledWith(
+      '$',
+      expect.any(Function),
+      undefined
+    );
   });
 
   it('marks a request the server never received without resending it', async () => {
@@ -449,7 +454,8 @@ describe('useChatStreamRecovery', () => {
     // Resume is the only way to learn whether the server took the question.
     expect(createResumeStream).toHaveBeenCalledWith(
       undefined,
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     );
     expect(messageOperator.error).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'stream_send_failed' }),
@@ -517,6 +523,81 @@ describe('useChatStreamRecovery', () => {
     );
     expect(probe.get().streamState).toBe('connected');
   });
+
+  it.each([
+    ['assistant-parent', true],
+    [null, true],
+    ['assistant-parent', false],
+  ])(
+    'rechecks an unconfirmed edit on reconnect with branch anchor %s and draft ownership %s',
+    async (branchNodeId, ownsDraft) => {
+      const initial = conversation(MessageStatus.SUCCESS);
+      initial.mapping['pending-edit'] = message(
+        'pending-edit',
+        OpenAIMessageRole.USER,
+        MessageStatus.PENDING,
+        {
+          parent_id: 'assistant-parent',
+          attrs: { pending_query: true, client_request_id: 'pending-edit' },
+        }
+      );
+      const accepted = conversation(MessageStatus.SUCCESS, 'new-answer');
+      accepted.mapping['accepted-edit'] = message(
+        'accepted-edit',
+        OpenAIMessageRole.USER,
+        MessageStatus.SUCCESS,
+        {
+          parent_id: 'assistant-parent',
+          attrs: { client_request_id: 'pending-edit' },
+        }
+      );
+      accepted.mapping['accepted-edit'].children = ['new-answer'];
+      accepted.mapping['new-answer'] = message(
+        'new-answer',
+        OpenAIMessageRole.ASSISTANT,
+        MessageStatus.SUCCESS,
+        { parent_id: 'accepted-edit' }
+      );
+      const loadSnapshot = jest.fn().mockResolvedValue(accepted);
+      const onAccepted = jest.fn();
+      const probe = await renderRecovery(initial, {
+        loadSnapshot,
+        createResumeStream: jest.fn(),
+      });
+      probe.get().track(
+        { destroy: jest.fn() },
+        {
+          pendingRequestId: 'pending-edit',
+          branchNodeId,
+          onAccepted,
+          ownsDraft: () => ownsDraft,
+        }
+      );
+      Object.defineProperty(navigator, 'onLine', {
+        configurable: true,
+        value: false,
+      });
+      await act(async () => {
+        await probe.get().recover({
+          pendingRequestId: 'pending-edit',
+          branchNodeId,
+        });
+      });
+      Object.defineProperty(navigator, 'onLine', {
+        configurable: true,
+        value: true,
+      });
+      await act(async () => window.dispatchEvent(new Event('online')));
+      expect(loadSnapshot).toHaveBeenCalledWith(
+        branchNodeId ? { branch_node_id: branchNodeId } : {}
+      );
+      expect(onAccepted).toHaveBeenCalledTimes(1);
+      expect(probe.state().current_node).toBe(
+        ownsDraft ? 'new-answer' : 'assistant-1'
+      );
+      expect(probe.state().mapping['accepted-edit']).toBeDefined();
+    }
+  );
 
   it('waits for the network instead of failing while offline', async () => {
     Object.defineProperty(navigator, 'onLine', {
@@ -723,7 +804,8 @@ describe('useChatStreamRecovery', () => {
     });
     expect(createResumeStream).toHaveBeenLastCalledWith(
       '1-3',
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     );
   });
 
@@ -861,7 +943,8 @@ describe('useChatStreamRecovery', () => {
       });
       expect(createResumeStream).toHaveBeenLastCalledWith(
         '1-8',
-        expect.any(Function)
+        expect.any(Function),
+        undefined
       );
       expect(probe.get().streamState).toBe('connected');
     } finally {
