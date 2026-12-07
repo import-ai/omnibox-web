@@ -45,10 +45,19 @@ export function setGlobalCredential(userId: string, token: string | null) {
   window.dispatchEvent(new Event(CREDENTIAL_CHANGED_EVENT));
 }
 
+/** Requires both localStorage halves; a cookie-only session does not count. */
+export function hasLocalCredential(): boolean {
+  return Boolean(localStorage.getItem('uid') && localStorage.getItem('token'));
+}
+
 export function removeGlobalCredential() {
   clearConversationCache();
   localStorage.removeItem('uid');
   localStorage.removeItem('token');
+  // Only removes a legacy JS-readable copy: the backend's HttpOnly `token`
+  // cookie cannot be deleted from script. The next login replaces it, and a
+  // stale cookie no longer hydrates a uid because the session bootstrap
+  // rejects accounts that no longer exist.
   Cookies.remove('token', { path: '/' });
   window.dispatchEvent(new Event(CREDENTIAL_CHANGED_EVENT));
 }

@@ -167,6 +167,65 @@ describe('Layout authentication storage changes', () => {
     expect(localStorage.getItem('token')).toBe('expired-token-a');
   });
 
+  it('leaves a cookie-only onboarding completion to its own auth exchange', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?handoff=code-1&mp=1',
+    };
+    mockParams = {};
+
+    await act(async () => root.render(<Layout />));
+
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+  });
+
+  it('reissues the onboarding completion cookie from a local bearer', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?handoff=code-1&mp=1',
+    };
+    mockParams = {};
+    localStorage.setItem('token', 'token-a');
+
+    await act(async () => root.render(<Layout />));
+
+    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('skips docs appearance writes on the onboarding completion path', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?handoff=code-1',
+    };
+    mockParams = {};
+    localStorage.setItem('token', 'token-a');
+    localStorage.setItem(
+      'omnibox-docs-appearance',
+      JSON.stringify({ user_id: 'user-a', mode: 'dark' })
+    );
+    mockI18n.changeLanguage.mockResolvedValue(undefined);
+
+    await act(async () => root.render(<Layout />));
+    mockHttpPost.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'theme',
+          newValue: JSON.stringify({ skin: 'dark' }),
+        })
+      );
+    });
+
+    expect(mockHttpPost).not.toHaveBeenCalled();
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+  });
+
   it.each(['flarum-test', 'omnibox-desktop'])(
     'keeps %s OAuth free of unrelated authenticated initialization',
     async clientId => {

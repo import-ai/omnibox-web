@@ -14,6 +14,7 @@ import { Available } from '../available';
 import Email from '../email';
 import Google from '../google';
 import Phone from '../phone';
+import { hasLocalCredential } from '../util';
 import WeChat from '../wechat';
 import { useH5WechatAuthPoll } from '../wechat/h5WechatAuthSync';
 import Scan from '../wechat/Scan';
@@ -50,8 +51,7 @@ export default function RegisterPage() {
   useEffect(() => {
     // Layout verifies the authenticated account for invitation links.
     if (isValidInviteCode(params.get('invite_code') ?? '')) return;
-    const uid = localStorage.getItem('uid');
-    if (uid) {
+    if (hasLocalCredential()) {
       // The onboarding completion page needs the stored credential to reuse
       // or clear it; a bare `/` would drop the onboarding context.
       const onboardingTarget = wechatOaOnboardingRedirectTarget(

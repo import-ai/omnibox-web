@@ -5,6 +5,7 @@ import Cookies from 'js-cookie';
 import { clearConversationCache } from '@/page/chat/conversation/conversationCache';
 
 import {
+  hasLocalCredential,
   removeGlobalCredential,
   setGlobalCredential,
   subscribeCredentials,
@@ -21,6 +22,25 @@ jest.mock('js-cookie', () => ({
 
 const mockClearConversationCache = jest.mocked(clearConversationCache);
 const mockCookieSet = jest.mocked(Cookies.set);
+
+describe('hasLocalCredential', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('requires both the uid and the token', () => {
+    expect(hasLocalCredential()).toBe(false);
+
+    localStorage.setItem('uid', 'user-a');
+    expect(hasLocalCredential()).toBe(false);
+
+    localStorage.setItem('token', 'token-a');
+    expect(hasLocalCredential()).toBe(true);
+
+    localStorage.removeItem('uid');
+    expect(hasLocalCredential()).toBe(false);
+  });
+});
 
 describe('credential conversation cache cleanup', () => {
   beforeEach(() => {

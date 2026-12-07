@@ -25,6 +25,21 @@ export function isMiniProgramAuthPath(pathname: string): boolean {
   );
 }
 
+/**
+ * Pages that own their own navigation during the WeChat 3306 onboarding
+ * roundtrip. A global 401 redirect there would drop their completion redirect
+ * and start the login <-> completion reload loop.
+ */
+export function isOnboardingAuthPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '').toLowerCase();
+  return (
+    normalized === '/user/login' ||
+    normalized === '/user/sign-up' ||
+    normalized === '/user/verify-otp' ||
+    normalized === WECHAT_OA_COMPLETE_PATH
+  );
+}
+
 export function isAuthStorageKey(key: string | null): boolean {
   return Boolean(key && AUTH_STORAGE_KEYS.has(key));
 }

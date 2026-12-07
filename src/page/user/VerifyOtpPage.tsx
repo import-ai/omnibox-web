@@ -19,6 +19,7 @@ import { isValidInviteCode } from '@/page/inviteReferral/registrationPolicy';
 
 import { OtpInput } from './components/OtpInput';
 import MetaPage from './MetaPage';
+import { hasLocalCredential } from './util';
 import { wechatOaOnboardingRedirectTarget } from './wechatOaPaths';
 import WrapperPage from './WrapperPage';
 
@@ -51,7 +52,7 @@ export default function VerifyOtpPage() {
 
   useEffect(() => {
     // Check if user is already logged in
-    if (!openedWithInvite && localStorage.getItem('uid')) {
+    if (!openedWithInvite && hasLocalCredential()) {
       // The onboarding completion page needs the stored credential to reuse
       // or clear it; a bare `/` would drop the onboarding context.
       navigate(wechatOaOnboardingRedirectTarget(redirect) ?? '/', {
