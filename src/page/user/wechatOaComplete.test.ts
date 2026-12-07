@@ -21,6 +21,7 @@ import {
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
   redirectToLogin,
+  reopenMiniProgramClip,
   restartWechatOaOnboarding,
   storeHandoffToken,
   switchAccountToOnboarding,
@@ -393,4 +394,29 @@ describe('isMiniProgramEnvironment', () => {
 
     expect(isMiniProgramEnvironment()).toBe(false);
   });
+});
+
+it('reopens only the reusable clip entry, without forwarding the old proof', async () => {
+  const original = Object.getOwnPropertyDescriptor(window, 'wx');
+  const redirectTo = jest.fn((options: { success: () => void }) =>
+    options.success()
+  );
+  Object.defineProperty(window, 'wx', {
+    configurable: true,
+    value: { miniProgram: { redirectTo } },
+  });
+  try {
+    const code = 'v3.' + 'A'.repeat(43);
+    await expect(reopenMiniProgramClip(code)).resolves.toBeUndefined();
+    await expect(
+      reopenMiniProgramClip('v2.' + 'A'.repeat(43))
+    ).rejects.toThrow();
+    expect(redirectTo).toHaveBeenCalledTimes(1);
+    expect(redirectTo.mock.calls[0][0]).toMatchObject({
+      url: `/pages/clip/index?token=${code}`,
+    });
+  } finally {
+    if (original) Object.defineProperty(window, 'wx', original);
+    else Reflect.deleteProperty(window, 'wx');
+  }
 });

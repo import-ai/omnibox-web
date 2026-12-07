@@ -530,6 +530,8 @@
     }
   },
   "login": {
+    "clip_reopen": "Reopen",
+    "clip_reopen_failed": "Could not reopen. Return to the official account and try again.",
     "clip_login_failed": "This link has expired or your WeChat identity could not be verified. You can still use your original account.",
     "clip_account_switched": "Switched to “{{nickname}}”",
     "product_name": "OmniBox",
