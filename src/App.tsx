@@ -3,6 +3,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 
 import Loading from '@/components/loading';
 import { PaywallProvider } from '@/components/paywall';
+import { PricingProvider } from '@/components/pricing';
 import CoreApp from '@/hooks/app.class';
 import AppContext from '@/hooks/appContext';
 import { AuthConfigProvider } from '@/hooks/AuthConfigContext';
@@ -227,9 +228,11 @@ export default function Main({
         <SettingsExtensionsContext.Provider value={settingsExtensions}>
           <CurrentDeviceContext.Provider value={getCurrentDeviceId}>
             <PublicSiteOriginContext.Provider value={publicSiteOrigin}>
-              <PaywallProvider>
-                <RouterProvider router={router} />
-              </PaywallProvider>
+              <PricingProvider>
+                <PaywallProvider>
+                  <RouterProvider router={router} />
+                </PaywallProvider>
+              </PricingProvider>
             </PublicSiteOriginContext.Provider>
           </CurrentDeviceContext.Provider>
         </SettingsExtensionsContext.Provider>

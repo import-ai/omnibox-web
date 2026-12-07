@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import catPeek from '@/assets/pricing/cat-peek.svg';
+import { BillingRulesDialog } from '@/components/omnibox/BillingRulesDialog';
+import { cn } from '@/lib/utils';
+
+import { BENEFIT_ROWS } from './catalog';
+
+export function BenefitTable() {
+  const { t } = useTranslation();
+
+  return (
+    <section>
+      <h3 className="mb-0 text-[15px] font-semibold leading-[22px] text-foreground md:sr-only">
+        {t('pricing.benefits.title')}
+      </h3>
+      <div className="relative isolate pt-2 md:pt-12">
+        <div className="overflow-hidden rounded-lg border border-neutral-200 md:rounded-[20px]">
+          <BenefitRow
+            label={
+              <>
+                <span className="md:hidden">
+                  {t('pricing.benefits.feature')}
+                </span>
+                <span className="hidden md:inline">
+                  {t('pricing.benefits.title')}
+                </span>
+              </>
+            }
+            basic={t('pricing.benefits.basic')}
+            premium={t('pricing.benefits.premium')}
+            header
+          />
+          {BENEFIT_ROWS.map((row, index) => (
+            <BenefitRow
+              key={row}
+              label={t(`pricing.benefits.rows.${row}.label`)}
+              basic={t(`pricing.benefits.rows.${row}.basic`)}
+              premium={t(`pricing.benefits.rows.${row}.premium`)}
+              help={row === 'monthly_credits'}
+              zebra={index % 2 === 1}
+            />
+          ))}
+        </div>
+        <div className="pointer-events-none absolute top-0 -bottom-2 right-0 z-10 w-[105px] rounded-xl bg-gradient-to-b from-neutral-900 to-neutral-700 shadow-[0_4px_10px_rgba(20,23,31,0.15)] md:top-[38px] md:-bottom-[9px] md:w-[212px] md:rounded-tl-lg md:rounded-tr-[15px] md:rounded-br-[15px] md:rounded-bl-[7px]">
+          <img
+            src={catPeek}
+            alt=""
+            width={57}
+            height={54}
+            className="absolute -top-7 left-1/2 h-[44px] w-[47px] -translate-x-1/2 object-contain md:-top-[29px] md:h-[54px] md:w-[57px]"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function BenefitRow({
+  label,
+  basic,
+  premium,
+  header = false,
+  help = false,
+  zebra = false,
+}: {
+  label: ReactNode;
+  basic: string;
+  premium: string;
+  header?: boolean;
+  help?: boolean;
+  zebra?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        'grid min-h-9 grid-cols-[minmax(0,1fr)_87px_105px] items-stretch py-2 text-xs leading-[18px] md:min-h-10 md:grid-cols-[minmax(0,1fr)_119px_212px] md:text-[11.5px] md:leading-4',
+        header
+          ? 'bg-slate-100 font-semibold'
+          : zebra
+            ? 'bg-slate-50 font-normal'
+            : 'bg-background font-normal'
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-1 pl-2 text-foreground md:pl-3">
+        <span className="min-w-0 break-words">{label}</span>
+        {help && (
+          <BillingRulesDialog
+            buttonClassName="size-3.5 shrink-0"
+            iconClassName="size-3.5"
+          />
+        )}
+      </div>
+      <span className="flex items-center justify-center text-center text-slate-600">
+        {basic}
+      </span>
+      <span className="relative z-20 flex items-center justify-center text-center font-semibold text-neutral-50">
+        {premium}
+      </span>
+    </div>
+  );
+}

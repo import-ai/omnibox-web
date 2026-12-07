@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { CrownIcon } from '@/assets/icons/CrownIcon';
 import { UpgradeIcon } from '@/assets/icons/UpgradeIcon';
 import { Button } from '@/components/Button';
+import { usePricing } from '@/components/pricing/pricingContext';
 import { SidebarTriggerButton } from '@/components/SidebarTriggerButton';
 import { Avatar } from '@/components/ui/Avatar';
 import {
@@ -25,7 +26,6 @@ import {
 import { Namespace } from '@/interface';
 import { resetChatForNamespaceSwitch } from '@/lib/chatBridge';
 import { onOverlayClose } from '@/lib/trackButtonClick';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
 import { SettingButton } from '@/page/settings/SettingButton';
 import { useSidebarStore } from '@/page/sidebar/store';
@@ -47,7 +47,8 @@ interface IProps {
 export function Switcher(props: IProps) {
   const { commercial, namespaceId, namespaces } = props;
   const { open } = useSidebar();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { showPricing } = usePricing();
   const navigate = useNavigate();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   // TODO: Re-enable feature preview loading when a new preview is available.
@@ -114,28 +115,24 @@ export function Switcher(props: IProps) {
               <DropdownMenuLabel className="p-0">
                 <Button
                   trackName="sidebar_plan_upgrade"
-                  asChild
                   size="sm"
                   variant="ghost"
                   className="h-8 w-full justify-start gap-1 px-2 text-blue-500 hover:text-blue-500"
-                >
-                  <a
-                    href={getUpgradeLink(
-                      i18n,
+                  onClick={() => {
+                    setDropdownOpen(false);
+                    showPricing({
                       namespaceId,
-                      'namespace_switcher'
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setDropdownOpen(false)}
-                  >
-                    {pricingEntryVariant === 'upgrade' ? (
-                      <UpgradeIcon className="size-4 shrink-0" />
-                    ) : (
-                      <CrownIcon className="size-4 shrink-0" />
-                    )}
-                    <span>{t(`namespace.${pricingEntryVariant}`)}</span>
-                  </a>
+                      tab: 'upgrade',
+                      entry: 'namespace_switcher',
+                    });
+                  }}
+                >
+                  {pricingEntryVariant === 'upgrade' ? (
+                    <UpgradeIcon className="size-4 shrink-0" />
+                  ) : (
+                    <CrownIcon className="size-4 shrink-0" />
+                  )}
+                  <span>{t(`namespace.${pricingEntryVariant}`)}</span>
                 </Button>
               </DropdownMenuLabel>
             )}
