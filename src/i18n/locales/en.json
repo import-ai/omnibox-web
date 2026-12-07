@@ -156,6 +156,7 @@
     "back": "Back",
     "expand_tags": "Show all tags",
     "collapse_tags": "Collapse tags",
+    "gift_space_unavailable": "This space is unavailable or you no longer have access.",
     "notification_type": "Tags",
     "created_at": "Created at",
     "tags": {
@@ -165,7 +166,8 @@
       "marketing": "Campaign",
       "changelog": "Changelog",
       "survey": "Survey",
-      "activity_reward": "Bonus"
+      "activity_reward": "Bonus",
+      "entitlement_gift": "Entitlement gift"
     }
   },
   "welcome": {
@@ -1629,11 +1631,13 @@
       "hours": "hrs"
     },
     "credits_title": "Kibble",
+    "activity_permanent": "Never expires",
     "ledger_title": "Kibble activity",
     "ledger_empty": "No Kibble activity yet",
     "ledger_failed": "Could not load Kibble activity. Please try again later.",
     "ledger_total": "20 per page · {{total}} total",
     "activity_types": {
+      "admin_gift": "Admin gift",
       "reward": "Reward Kibble",
       "subscription": "Subscription Kibble",
       "subscription_expired": "Subscription Kibble Expired",

@@ -48,28 +48,28 @@ describe('formatCredits', () => {
   const UNIT = 'quota.credit_unit';
 
   it('shows a millionth of the stored amount', () => {
-    expect(formatCredits(0)).toBe(`0 ${UNIT}`);
-    expect(formatCredits(1_200)).toBe(`0 ${UNIT}`);
+    expect(formatCredits(0)).toBe(`0.00 ${UNIT}`);
+    expect(formatCredits(1_200)).toBe(`0.00 ${UNIT}`);
     expect(formatCredits(525_680)).toBe(`0.53 ${UNIT}`);
     expect(formatCredits(462_452_200)).toBe(`462.45 ${UNIT}`);
   });
 
-  it('drops trailing zeros but keeps a leading one', () => {
-    expect(formatCredits(1_000_000)).toBe(`1 ${UNIT}`);
-    expect(formatCredits(1_100_000)).toBe(`1.1 ${UNIT}`);
-    expect(formatCredits(6_800_000)).toBe(`6.8 ${UNIT}`);
+  it('keeps two fraction digits for whole and fractional credits', () => {
+    expect(formatCredits(1_000_000)).toBe(`1.00 ${UNIT}`);
+    expect(formatCredits(1_100_000)).toBe(`1.10 ${UNIT}`);
+    expect(formatCredits(6_800_000)).toBe(`6.80 ${UNIT}`);
     expect(formatCredits(50_000)).toBe(`0.05 ${UNIT}`);
   });
 
   it('groups the integer part', () => {
-    expect(formatCredits(8_000_000_000)).toBe(`8,000 ${UNIT}`);
+    expect(formatCredits(8_000_000_000)).toBe(`8,000.00 ${UNIT}`);
   });
 
   it('switches to K at 10,000 and to M at 1,000,000 displayed credits', () => {
-    expect(formatCredits(10_000_000_000)).toBe(`10K ${UNIT}`);
+    expect(formatCredits(10_000_000_000)).toBe(`10.00K ${UNIT}`);
     expect(formatCredits(12_345_678_900)).toBe(`12.35K ${UNIT}`);
-    expect(formatCredits(999_999_994_999)).toBe(`1M ${UNIT}`);
-    expect(formatCredits(1_000_000_000_000)).toBe(`1M ${UNIT}`);
+    expect(formatCredits(999_999_994_999)).toBe(`1.00M ${UNIT}`);
+    expect(formatCredits(1_000_000_000_000)).toBe(`1.00M ${UNIT}`);
     expect(formatCredits(12_345_678_900_000)).toBe(`12.35M ${UNIT}`);
   });
 
@@ -80,6 +80,6 @@ describe('formatCredits', () => {
   });
 
   it('formats a settled overdraft rather than dropping the sign', () => {
-    expect(formatCredits(-2_500_000)).toBe(`-2.5 ${UNIT}`);
+    expect(formatCredits(-2_500_000)).toBe(`-2.50 ${UNIT}`);
   });
 });
