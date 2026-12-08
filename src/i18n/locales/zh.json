@@ -533,6 +533,8 @@
     }
   },
   "login": {
+    "clip_reopen": "重新打开",
+    "clip_reopen_failed": "暂时无法重新打开，请返回服务号后再试。",
     "clip_login_failed": "此链接已失效或无法验证微信身份。你仍可使用原账号进入小黑。",
     "clip_account_switched": "已切换至『{{nickname}}』",
     "product_name": "小黑",
