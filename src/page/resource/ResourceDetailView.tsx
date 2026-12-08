@@ -318,17 +318,6 @@ function ResourceDetailContent({
             // Wide mode needs the default left padding so body clears the TOC rail.
             editPage && !wide && 'pl-2'
           )}
-          data-business-resource={
-            !citationPreview &&
-            currentResource &&
-            !loading &&
-            !error &&
-            !forbidden &&
-            !notFound &&
-            currentResource.current_permission !== 'no_access'
-              ? currentResource.id
-              : undefined
-          }
           data-resource-scroll
           ref={scrollContainerRef}
         >

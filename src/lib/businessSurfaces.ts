@@ -23,7 +23,7 @@ export function inputActivated(element: HTMLTextAreaElement) {
   });
 }
 
-export function businessElementVisible(element: HTMLElement) {
+function businessElementVisible(element: HTMLElement) {
   if (
     document.visibilityState !== 'visible' ||
     element.closest('[inert],[aria-hidden="true"]')

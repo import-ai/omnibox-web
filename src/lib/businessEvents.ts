@@ -8,7 +8,6 @@ type Props = Record<string, string | number | boolean | undefined>;
 
 const businessEventNames = {
   resource_read_qualified: '资源有效阅读',
-  active_duration: '前台有效停留时长片段',
   resource_add_entry_clicked: '资源新增入口点击',
   resource_edit_started: '资源编辑发起',
   input_activation: 'AI 输入框激活',

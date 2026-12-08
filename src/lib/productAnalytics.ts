@@ -9,9 +9,9 @@ import {
   CREDENTIAL_CHANGED_EVENT,
 } from '@/page/user/util';
 
-import { observeBusinessDuration } from './businessDuration';
 import { observeBusinessSurfaces } from './businessSurfaces';
 import { installButtonTracking } from './buttonInteraction';
+import { observeConversationLeaves } from './conversationLeave';
 import { observeDialogs } from './dialogAnalytics';
 import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
@@ -122,7 +122,7 @@ export function initProductAnalytics(
       },
     });
     if (!enabled) {
-      observeBusinessDuration();
+      observeConversationLeaves();
       if (typeof IntersectionObserver !== 'undefined')
         observeBusinessSurfaces();
     }
