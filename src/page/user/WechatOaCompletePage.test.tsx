@@ -193,6 +193,26 @@ describe('WechatOaCompletePage', () => {
     );
   }
 
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (reason?: unknown) => void = () => undefined;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  // Installs a fresh root after the unmount so afterEach's unmount targets an
+  // empty one.
+  async function unmountPage() {
+    await act(async () => root.unmount());
+    container.remove();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
+
   it('renders the mapped error without redeeming or calling the API', async () => {
     mocked.completePageError.mockReturnValue('expired');
 
@@ -912,5 +932,245 @@ describe('WechatOaCompletePage', () => {
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.return_hint_mp'
     );
+  });
+
+  describe('unmount lifecycle', () => {
+    it('does not redeem when the exchange resolves after unmount', async () => {
+      const exchange = deferred<string>();
+      let exchangeSignal: AbortSignal | undefined;
+      mocked.establishServerSession.mockImplementation(
+        (signal?: AbortSignal) => {
+          exchangeSignal = signal;
+          return exchange.promise;
+        }
+      );
+      // The exchange is the only barrier before the redeem, so this must not
+      // take the cached-token path.
+      mocked.readHandoffToken.mockReturnValue(null);
+      mocked.isHandoffRedeemed.mockReturnValue(false);
+
+      await render();
+      expect(mocked.establishServerSession).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      expect(exchangeSignal?.aborted).toBe(true);
+
+      await act(async () => exchange.resolve('user-a'));
+      await act(async () => undefined);
+
+      expect(mocked.redeemWechatOaHandoff).not.toHaveBeenCalled();
+      expect(mocked.storeHandoffToken).not.toHaveBeenCalled();
+      expect(mocked.markHandoffRedeemed).not.toHaveBeenCalled();
+      expect(mocked.dropHandoffParam).not.toHaveBeenCalled();
+      expect(window.history.state).toBeNull();
+      expect(mocked.completeWechatOaOnboarding).not.toHaveBeenCalled();
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
+    });
+
+    it('ignores a redeem success that lands after unmount', async () => {
+      const redeem = deferred<{ token: string; expires_at: string }>();
+      mocked.readHandoffToken.mockReturnValue(null);
+      mocked.isHandoffRedeemed.mockReturnValue(false);
+      mocked.redeemWechatOaHandoff.mockReturnValue(redeem.promise);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redeemWechatOaHandoff).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await act(async () =>
+        redeem.resolve({
+          token: 'token-2',
+          expires_at: '2026-12-02T01:00:00.000Z',
+        })
+      );
+      await act(async () => undefined);
+
+      expect(mocked.storeHandoffToken).not.toHaveBeenCalled();
+      expect(mocked.markHandoffRedeemed).not.toHaveBeenCalled();
+      expect(mocked.dropHandoffParam).not.toHaveBeenCalled();
+      expect(window.history.state).toBeNull();
+      expect(mocked.completeWechatOaOnboarding).not.toHaveBeenCalled();
+    });
+
+    it('ignores a redeem 401 that lands after unmount', async () => {
+      const redeem = deferred<never>();
+      mocked.readHandoffToken.mockReturnValue(null);
+      mocked.isHandoffRedeemed.mockReturnValue(false);
+      mocked.redeemWechatOaHandoff.mockReturnValue(redeem.promise);
+      mocked.isUnauthorized.mockImplementation(
+        cause =>
+          (cause as { response?: { status?: number } })?.response?.status ===
+          401
+      );
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redeemWechatOaHandoff).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await act(async () =>
+        redeem.reject(
+          Object.assign(new Error('unauthorized'), {
+            response: { status: 401 },
+          })
+        )
+      );
+      await act(async () => undefined);
+
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
+    });
+
+    it('ignores a completion 401 that lands after unmount', async () => {
+      const completion = deferred<never>();
+      mocked.completeWechatOaOnboarding.mockReturnValue(completion.promise);
+      mocked.isUnauthorized.mockImplementation(
+        cause =>
+          (cause as { response?: { status?: number } })?.response?.status ===
+          401
+      );
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await act(async () =>
+        completion.reject(
+          Object.assign(new Error('unauthorized'), {
+            response: { status: 401 },
+          })
+        )
+      );
+      await act(async () => undefined);
+
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
+    });
+
+    it('ignores a rebind 401 that lands after unmount', async () => {
+      const rebindPromise = deferred<never>();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+      mocked.rebindWechatOaOnboarding.mockReturnValue(rebindPromise.promise);
+      mocked.isUnauthorized.mockImplementation(
+        cause =>
+          (cause as { response?: { status?: number } })?.response?.status ===
+          401
+      );
+
+      await render();
+      const bind = findButton('wechat_oa_onboarding.wechat.bind_current');
+      expect(bind).toBeTruthy();
+      await act(async () => bind?.click());
+      expect(mocked.rebindWechatOaOnboarding).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await act(async () =>
+        rebindPromise.reject(
+          Object.assign(new Error('unauthorized'), {
+            response: { status: 401 },
+          })
+        )
+      );
+      await act(async () => undefined);
+
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
+    });
+
+    it('ignores a visibility refresh 401 that lands after unmount', async () => {
+      const refresh = deferred<never>();
+      mocked.completeWechatOaOnboarding
+        .mockResolvedValueOnce({
+          ...linkedBound,
+          assistant: { status: 'select' as const },
+        })
+        .mockReturnValueOnce(refresh.promise);
+      mocked.isUnauthorized.mockImplementation(
+        cause =>
+          (cause as { response?: { status?: number } })?.response?.status ===
+          401
+      );
+
+      await render();
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.assistant.pending_title'
+      );
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(2);
+
+      await unmountPage();
+      await act(async () =>
+        refresh.reject(
+          Object.assign(new Error('unauthorized'), {
+            response: { status: 401 },
+          })
+        )
+      );
+      await act(async () => undefined);
+
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
+    });
+
+    it('does not switch accounts when the restart resolves after unmount', async () => {
+      const restart = deferred<{
+        token: string;
+        expires_at: string;
+        handoff: string;
+      }>();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+      mocked.restartWechatOaOnboarding.mockReturnValue(restart.promise);
+
+      await render();
+      const switchButton = findButton(
+        'wechat_oa_onboarding.wechat.switch_account'
+      );
+      expect(switchButton).toBeTruthy();
+      await act(async () => switchButton?.click());
+      expect(mocked.restartWechatOaOnboarding).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await act(async () =>
+        restart.resolve({
+          token: 'new-token',
+          expires_at: '2026-12-02T01:00:00.000Z',
+          handoff: 'new-code',
+        })
+      );
+      await act(async () => undefined);
+
+      expect(mocked.switchAccountToOnboarding).not.toHaveBeenCalled();
+    });
+
+    it('runs the flow on a fresh remount after an abandoned exchange', async () => {
+      const abandoned = deferred<string>();
+      mocked.establishServerSession.mockReturnValueOnce(abandoned.promise);
+
+      await render();
+      expect(mocked.establishServerSession).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+      await render();
+      await act(async () => undefined);
+
+      expect(mocked.establishServerSession).toHaveBeenCalledTimes(2);
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledWith('token-1');
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.title_bound'
+      );
+
+      await act(async () => abandoned.resolve('user-a'));
+      await act(async () => undefined);
+
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(1);
+      expect(mocked.redeemWechatOaHandoff).not.toHaveBeenCalled();
+    });
   });
 });

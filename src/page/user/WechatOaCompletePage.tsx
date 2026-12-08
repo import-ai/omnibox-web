@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -153,13 +154,18 @@ export default function WechatOaCompletePage() {
   const startedComplete = useRef(false);
   const exchangeAbortRef = useRef<AbortController | null>(null);
   const beginning = useRef(false);
+  const mountedRef = useRef(false);
 
   const complete = useCallback(() => {
     if (!token) return Promise.resolve();
     setRetryAction('complete');
     return completeWechatOaOnboarding(token)
-      .then(setResult)
+      .then(result => {
+        if (!mountedRef.current) return;
+        setResult(result);
+      })
       .catch((error: unknown) => {
+        if (!mountedRef.current) return;
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       });
@@ -171,12 +177,19 @@ export default function WechatOaCompletePage() {
     setFailure(null);
     setRetryAction('rebind');
     rebindWechatOaOnboarding(token)
-      .then(setResult)
+      .then(result => {
+        if (!mountedRef.current) return;
+        setResult(result);
+      })
       .catch((error: unknown) => {
+        if (!mountedRef.current) return;
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       })
-      .finally(() => setRebinding(false));
+      .finally(() => {
+        if (!mountedRef.current) return;
+        setRebinding(false);
+      });
   }, [token, rebinding]);
 
   const switchAccount = useCallback(() => {
@@ -185,12 +198,19 @@ export default function WechatOaCompletePage() {
     setFailure(null);
     setRetryAction('switch');
     restartWechatOaOnboarding(token)
-      .then(result => switchAccountToOnboarding(result.token, result.handoff))
+      .then(result => {
+        if (!mountedRef.current) return;
+        switchAccountToOnboarding(result.token, result.handoff);
+      })
       .catch((error: unknown) => {
+        if (!mountedRef.current) return;
         if (isUnauthorized(error)) clearCredentialAndRequireLogin();
         else setFailure(completionFailure(error));
       })
-      .finally(() => setSwitching(false));
+      .finally(() => {
+        if (!mountedRef.current) return;
+        setSwitching(false);
+      });
   }, [token, switching]);
 
   useEffect(() => {
@@ -198,6 +218,7 @@ export default function WechatOaCompletePage() {
   }, [miniProgram]);
 
   const begin = useCallback(async () => {
+    if (!mountedRef.current) return;
     if (beginning.current) return;
     if (!handoff) {
       setFailure('expired');
@@ -226,6 +247,7 @@ export default function WechatOaCompletePage() {
       exchangeError = error;
     }
     beginning.current = false;
+    if (!mountedRef.current) return;
     if (!isStillCurrent()) {
       // The credential changed in this tab or another one while the exchange
       // was in flight: its outcome belongs to the previous session.
@@ -252,12 +274,14 @@ export default function WechatOaCompletePage() {
     }
     redeemWechatOaHandoff(handoff)
       .then(result => {
+        if (!mountedRef.current) return;
         storeHandoffToken(handoff, result.token);
         markHandoffRedeemed(handoff);
         dropHandoffParam(handoff);
         setToken(result.token);
       })
       .catch((error: unknown) => {
+        if (!mountedRef.current) return;
         if (isUnauthorized(error)) {
           // A stale JWT makes redeem 401; the handoff is still in the URL (or
           // the tab pointer), so clear the credential and let the login return
@@ -276,6 +300,18 @@ export default function WechatOaCompletePage() {
         setFailure('expired');
       });
   }, [handoff]);
+
+  useLayoutEffect(() => {
+    // A layout cleanup runs in the mutation phase of the unmount commit, so
+    // this flag is false before any promise continuation can observe the old
+    // mount state; a passive cleanup would run after the commit.
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      exchangeAbortRef.current?.abort();
+      exchangeAbortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (started.current) return;
@@ -328,10 +364,18 @@ export default function WechatOaCompletePage() {
   useEffect(() => {
     if (!assistantPending || !token) return;
     const refresh = () => {
+      // The listener is removed by a passive cleanup that a transition commit
+      // can defer; an event dispatched after the unmount commit must not start
+      // a request.
+      if (!mountedRef.current) return;
       if (document.visibilityState !== 'visible') return;
       completeWechatOaOnboarding(token)
-        .then(setResult)
+        .then(result => {
+          if (!mountedRef.current) return;
+          setResult(result);
+        })
         .catch((error: unknown) => {
+          if (!mountedRef.current) return;
           if (isUnauthorized(error)) clearCredentialAndRequireLogin();
           // A background refresh keeps the last result on other errors.
         });
@@ -353,13 +397,19 @@ export default function WechatOaCompletePage() {
       if (retrying) return;
       setRetrying(true);
       setFailure(null);
-      void begin().finally(() => setRetrying(false));
+      void begin().finally(() => {
+        if (!mountedRef.current) return;
+        setRetrying(false);
+      });
       return;
     }
     if (!token || retrying) return;
     setRetrying(true);
     setFailure(null);
-    void complete().finally(() => setRetrying(false));
+    void complete().finally(() => {
+      if (!mountedRef.current) return;
+      setRetrying(false);
+    });
   };
 
   const wechatRow = (): Row => {
