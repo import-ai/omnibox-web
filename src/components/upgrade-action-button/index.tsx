@@ -2,9 +2,10 @@ import type { ComponentPropsWithoutRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/Button';
+import type { AddonSku } from '@/components/pricing/catalog';
+import { usePricing } from '@/components/pricing/pricingContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import { trackButtonClick } from '@/lib/trackButtonClick';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
 
 type I18nValues = Record<string, unknown>;
@@ -29,6 +30,7 @@ interface UpgradeActionButtonProps {
   labelKey?: string;
   trackName?: string;
   entry?: string;
+  addonSku?: AddonSku;
 }
 
 export function UpgradeUsageTooltip({
@@ -72,8 +74,10 @@ export function UpgradeActionButton({
   labelKey = 'namespace.upgrade',
   trackName,
   entry,
+  addonSku,
 }: UpgradeActionButtonProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { showPricing } = usePricing();
 
   const handleClick = () => {
     if (!hasPermission) {
@@ -84,7 +88,12 @@ export function UpgradeActionButton({
       return;
     }
 
-    window.open(getUpgradeLink(i18n, namespaceId, entry), '_blank');
+    showPricing({
+      namespaceId,
+      tab: addonSku ? 'addon' : 'upgrade',
+      entry,
+      initialAddons: addonSku ? { [addonSku]: 1 } : undefined,
+    });
   };
 
   const button = (

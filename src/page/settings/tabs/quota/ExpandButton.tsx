@@ -1,15 +1,16 @@
 import { useTranslation } from 'react-i18next';
 
 import { SettingPageButton } from '@/components/omnibox/SettingPageButton';
+import { usePricing } from '@/components/pricing/pricingContext';
 import useProNamespaces from '@/hooks/useProNamespaces';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 
 interface ExpandButtonProps {
   namespaceId: string;
 }
 
 export function ExpandButton({ namespaceId }: ExpandButtonProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { showPricing } = usePricing();
   const { data } = useProNamespaces();
 
   const currentNamespace = data.find(item => item.id === namespaceId);
@@ -20,15 +21,18 @@ export function ExpandButton({ namespaceId }: ExpandButtonProps) {
 
   return (
     <div className="flex justify-end">
-      <a
-        href={getUpgradeLink(i18n, namespaceId, 'settings_usage')}
-        target="_blank"
-        rel="noopener noreferrer"
+      <SettingPageButton
+        trackName="settings_quota_upgrade"
+        onClick={() =>
+          showPricing({
+            namespaceId,
+            tab: 'upgrade',
+            entry: 'settings_usage',
+          })
+        }
       >
-        <SettingPageButton trackName="settings_quota_upgrade">
-          {t('quota.expand_button')}
-        </SettingPageButton>
-      </a>
+        {t('quota.expand_button')}
+      </SettingPageButton>
     </div>
   );
 }

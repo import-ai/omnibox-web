@@ -1,0 +1,58 @@
+import { useTranslation } from 'react-i18next';
+
+interface PromoFieldProps {
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+  onRedeem: () => void;
+}
+
+export function PromoField({
+  value,
+  error,
+  onChange,
+  onRedeem,
+}: PromoFieldProps) {
+  const { t } = useTranslation();
+  const showRedeem = value.trim().length > 0;
+
+  return (
+    <div className="relative">
+      <form
+        className="flex h-10 items-center rounded-xl border border-blue-500 bg-background pr-1 pl-3 md:h-[38px] md:pl-5"
+        onSubmit={event => {
+          event.preventDefault();
+          if (showRedeem) onRedeem();
+        }}
+      >
+        <span className="shrink-0 text-xs leading-[18px] font-semibold text-muted-foreground md:text-[11.5px] md:leading-none">
+          {t('pricing.promo.label')}
+        </span>
+        <span
+          aria-hidden
+          className="mx-2.5 h-4 w-px shrink-0 bg-blue-500 md:mr-3 md:ml-[22px] md:h-[18px]"
+        />
+        <input
+          value={value}
+          onChange={event => onChange(event.target.value)}
+          placeholder={t('pricing.promo.placeholder')}
+          aria-label={t('pricing.promo.label')}
+          className="min-w-0 flex-1 bg-transparent text-xs leading-[18px] font-normal text-foreground outline-none placeholder:text-muted-foreground md:text-[11.5px] md:leading-normal"
+        />
+        {showRedeem && (
+          <button
+            type="submit"
+            className="ml-2 h-8 w-16 shrink-0 rounded-lg bg-foreground md:h-7 text-[11.5px] font-semibold text-background"
+          >
+            {t('pricing.promo.redeem')}
+          </button>
+        )}
+      </form>
+      {error && (
+        <p className="mt-1 text-right text-xs leading-4 text-red-600 md:absolute md:inset-x-0 md:top-full">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -10,10 +10,10 @@ import { useTranslation } from 'react-i18next';
 import { CrownIcon } from '@/assets/icons/CrownIcon';
 import { UpgradeIcon } from '@/assets/icons/UpgradeIcon';
 import { IconButton } from '@/components/omnibox/IconButton';
+import { usePricing } from '@/components/pricing/pricingContext';
 import { SidebarFooter } from '@/components/ui/Sidebar';
 import useApp from '@/hooks/useApp';
 import type { Namespace } from '@/interface';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 
 import { getPricingEntryVariant } from './pricingEntry';
 
@@ -33,6 +33,7 @@ export function FooterSidebar(props: IProps) {
   const { commercial, currentNamespace, namespaceId } = props;
   const { t, i18n } = useTranslation();
   const app = useApp();
+  const { showPricing } = usePricing();
   const pricingEntryVariant = getPricingEntryVariant(currentNamespace);
   const pricingOrFeedbackEntry =
     commercial === false
@@ -52,7 +53,12 @@ export function FooterSidebar(props: IProps) {
                 <CrownIcon />
               ),
             label: t(`footer.${pricingEntryVariant}`),
-            href: getUpgradeLink(i18n, namespaceId, 'sidebar_footer'),
+            onClick: () =>
+              showPricing({
+                namespaceId,
+                tab: 'upgrade',
+                entry: 'sidebar_footer',
+              }),
           }
         : undefined;
 
@@ -97,6 +103,12 @@ export function FooterSidebar(props: IProps) {
           className="size-8 cursor-pointer px-0 [&_svg]:size-5!"
           asChild={Boolean(item.href)}
           onClick={item.onClick}
+          data-pricing-namespace={
+            item.key === 'pricing' ? namespaceId : undefined
+          }
+          data-pricing-entry={
+            item.key === 'pricing' ? 'sidebar_footer' : undefined
+          }
         >
           {item.href ? (
             <a href={item.href} target="_blank" rel="noopener noreferrer">

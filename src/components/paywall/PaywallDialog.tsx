@@ -10,10 +10,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/omnibox/Dialog';
+import { pricingTargetForPaywall } from '@/components/pricing/catalog';
+import { usePricing } from '@/components/pricing/pricingContext';
 import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { NamespaceTier } from '@/interface';
 import { track } from '@/lib/sendTrackEvent';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 import { useNamespaceRole } from '@/lib/useNamespaceRole';
 
 import { usePaywall } from './paywallContext';
@@ -21,8 +22,9 @@ import { PAYWALL_SCENES, paywallCopyKey } from './paywallScenes';
 import type { PaywallDismissReason } from './paywallTypes';
 
 export function PaywallDialog() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { request, hidePaywall } = usePaywall();
+  const { showPricing } = usePricing();
   const namespaceId = request?.namespaceId;
   const { namespace: namespaceInfo, resolvedId } =
     useNamespaceInfo(namespaceId);
@@ -173,11 +175,12 @@ export function PaywallDialog() {
       }).catch(() => undefined);
     }
     handleDismiss('navigate');
-    window.open(
-      getUpgradeLink(i18n, request.namespaceId, definition.entry),
-      '_blank',
-      'noopener,noreferrer'
-    );
+    if (!request.namespaceId) return;
+    showPricing({
+      namespaceId: request.namespaceId,
+      entry: definition.entry,
+      ...pricingTargetForPaywall(request.scene, tier),
+    });
   };
 
   return (

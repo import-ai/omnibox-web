@@ -2022,6 +2022,143 @@
       "offline": "Device unavailable"
     }
   },
+  "pricing": {
+    "remaining": "Kibble left",
+    "tabs": {
+      "upgrade": "Upgrade to Premium",
+      "renew": "Renew Premium",
+      "addon": "Buy add-ons"
+    },
+    "plans": {
+      "yearly_price": "¥ 369 / Year",
+      "yearly_detail": "372 days",
+      "yearly_daily": "¥ 0.99 / day",
+      "auto_price": "¥ 35 / Monthly",
+      "auto_detail": "Auto-renews",
+      "auto_daily": "¥ 1.12 / day",
+      "quarter_price": "¥ 109 / Quarter",
+      "quarter_detail": "93 days",
+      "quarter_daily": "¥ 1.17 / day",
+      "month_price": "¥ 39 / Month",
+      "month_detail": "31 days",
+      "month_daily": "¥ 1.25 / day"
+    },
+    "benefits": {
+      "title": "Key benefits",
+      "feature": "Benefit",
+      "basic": "Basic",
+      "premium": "Premium",
+      "rows": {
+        "monthly_credits": {
+          "label": "Monthly kibble",
+          "basic": "100",
+          "premium": "4,300"
+        },
+        "storage": {
+          "label": "Cloud storage",
+          "basic": "5 GB",
+          "premium": "50 GB"
+        },
+        "upload": {
+          "label": "File upload",
+          "basic": "10 MB",
+          "premium": "128 MB"
+        },
+        "media": {
+          "label": "Audio / video",
+          "basic": "10 min",
+          "premium": "120 min"
+        },
+        "pdf": {
+          "label": "PDF / image",
+          "basic": "32 pages",
+          "premium": "200 pages"
+        },
+        "tasks": {
+          "label": "Parallel background tasks",
+          "basic": "1",
+          "premium": "3"
+        },
+        "wechat": {
+          "label": "WeChat AI chat assistant",
+          "basic": "—",
+          "premium": "Supported"
+        },
+        "trash": {
+          "label": "Trash retention",
+          "basic": "7 days",
+          "premium": "30 days"
+        }
+      }
+    },
+    "promo": {
+      "label": "Promo code",
+      "placeholder": "Enter a promo code",
+      "redeem": "Redeem",
+      "invalid": "This promo code is invalid or expired"
+    },
+    "payment": {
+      "amount_label": "Amount due",
+      "qr_placeholder": "QR code",
+      "choose_addon": "Select an add-on",
+      "select_addon": "Select an add-on before paying",
+      "use": "Pay with",
+      "wechat": "WeChat /",
+      "alipay": "Alipay",
+      "agree": "Payment means you agree to",
+      "agreement": "Membership terms",
+      "scanned": "Scan received, paying...",
+      "refresh": "Refresh QR code",
+      "failed": "Payment failed",
+      "failed_reason": "This order is closed. Start payment again.",
+      "retry": "Pay again",
+      "pay": "{{amount}} · Pay",
+      "pay_upgrade": "{{amount}} · Upgrade to Premium",
+      "pay_addon": "{{amount}} · Buy add-ons",
+      "pay_auto": "{{amount}} · Monthly",
+      "choose": "Choose a payment method",
+      "wechat_pay": "WeChat Pay",
+      "alipay_pay": "Alipay",
+      "browser_unavailable": "Not available in this mobile browser",
+      "link_failed": "Alipay could not be opened",
+      "auto_unavailable": "Auto-renewal is not available",
+      "auto_agreement": "Auto-renewal agreement",
+      "terms": "Terms",
+      "privacy": "Privacy",
+      "membership": "Membership",
+      "titles": {
+        "yearly": "Yearly Premium",
+        "monthly_auto": "Premium · Monthly",
+        "quarterly": "Quarterly Premium",
+        "monthly": "Monthly Premium",
+        "addon": "Add-ons"
+      },
+      "scroll_next": "Next plan",
+      "scroll_prev": "Previous plan"
+    },
+    "addon": {
+      "credits_title": "Kibble pack",
+      "credits_price": "¥ 1 / 100 kibble",
+      "storage_title": "Cloud storage",
+      "storage_price": "¥ 1 / GB / year",
+      "decrease": "Decrease quantity",
+      "increase": "Increase quantity",
+      "quantity": "Quantity",
+      "notes_title": "Purchase notes",
+      "note_credits": "Kibble packs never expire and work for webpages, audio, video, documents, and Agent 2.1.",
+      "note_storage": "Extra cloud storage is billed yearly and lasts 1 year.",
+      "note_order": "Subscription kibble is used before add-on kibble.",
+      "summary_title": "This order",
+      "credits_line": "Add-on · Kibble",
+      "storage_line": "Storage · Cloud expansion"
+    },
+    "success": {
+      "title": "Payment successful",
+      "credited": "Kibble has been added",
+      "hint": "Review the balance in Settings → Usage",
+      "view": "View usage"
+    }
+  },
   "login_link": {
     "not_wechat": "Open the link the OmniBox official account sent you in WeChat.",
     "not_bound": "This WeChat account is not bound to OmniBox yet. Bind the WeChat AI Assistant in OmniBox Settings -> Assistants first.",
