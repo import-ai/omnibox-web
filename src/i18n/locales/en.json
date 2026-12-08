@@ -1640,6 +1640,8 @@
       "admin_gift": "Admin gift",
       "reward": "Reward Kibble",
       "subscription": "Subscription Kibble",
+      "subscription_basic": "Basic Subscription Kibble",
+      "subscription_premium": "Pro Subscription Kibble",
       "subscription_expired": "Subscription Kibble Expired",
       "topup": "Add-on",
       "pdf": "PDF parsing",

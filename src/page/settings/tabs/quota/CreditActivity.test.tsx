@@ -177,3 +177,76 @@ it.each([
     }
   }
 );
+
+it.each([
+  [
+    'en',
+    'Basic Subscription Kibble',
+    'Pro Subscription Kibble',
+    'Subscription Kibble',
+    'Subscription Kibble Expired',
+  ],
+  ['zh', '基础版订阅猫粮', '高级版订阅猫粮', '订阅猫粮', '订阅猫粮过期'],
+] as const)(
+  'renders subscription grants by tier and preserves expiry in API order in %s',
+  async (language, basic, premium, fallback, expiry) => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    const locales = { en, zh };
+    const i18n = i18next.createInstance();
+    await i18n.init({
+      lng: language,
+      resources: { [language]: { translation: locales[language] } },
+    });
+    const translation = jest
+      .spyOn(jest.requireMock('react-i18next'), 'useTranslation')
+      .mockReturnValue({ t: i18n.t.bind(i18n) });
+    const occurred_at = '2026-11-11T00:00:00Z';
+    (http.get as jest.Mock).mockReset().mockResolvedValue({
+      items: [
+        { id: 'basic', event_type: 'subscription', subscription_tier: 'basic' },
+        {
+          id: 'premium',
+          event_type: 'subscription',
+          subscription_tier: 'premium',
+        },
+        { id: 'missing', event_type: 'subscription' },
+        { id: 'null', event_type: 'subscription', subscription_tier: null },
+        {
+          id: 'unknown',
+          event_type: 'subscription',
+          subscription_tier: 'other',
+        },
+        {
+          id: 'expiry',
+          event_type: 'subscription_expired',
+          subscription_tier: 'basic',
+        },
+      ].map(item => ({
+        ...item,
+        occurred_at,
+        amount: item.id === 'expiry' ? -2_300_000_000 : 100_000_000,
+      })),
+      total: 6,
+    });
+    try {
+      await act(async () => root.render(<CreditActivity namespaceId="test" />));
+      expect(
+        [...container.querySelectorAll('tbody tr')].map(row => [
+          row.querySelector('p')?.textContent,
+          row.querySelector('td:last-child')?.textContent,
+        ])
+      ).toEqual([
+        [basic, '+100.00'],
+        [premium, '+100.00'],
+        [fallback, '+100.00'],
+        [fallback, '+100.00'],
+        [fallback, '+100.00'],
+        [expiry, '−2,300.00'],
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      translation.mockRestore();
+    }
+  }
+);
