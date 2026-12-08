@@ -212,3 +212,33 @@ it.each([200, 401])(
     expect(takeClipAccountSwitch(path, 'user-b')).toBeNull();
   }
 );
+
+it('opens a persistent clip for the current authorized account without switching', async () => {
+  existingAccount('user-a', 'token-a');
+  const code = 'v3.' + 'A'.repeat(43);
+  fetchMock.mockResolvedValueOnce(
+    reply({ target: { namespace_id: 'namespace', resource_id: 'resource' } })
+  );
+  await expect(completeClipSignIn(code, null)).resolves.toBe(
+    `${path}?from=wechat-mp`
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toBe(
+    '/api/v1/wechat-oa/clip-login/resolve'
+  );
+  expect(localStorage.getItem('uid')).toBe('user-a');
+});
+
+it('uses verified redemption if the current account cannot view the clip', async () => {
+  existingAccount('user-a', 'token-a');
+  fetchMock
+    .mockResolvedValueOnce(reply({ target: null }))
+    .mockResolvedValueOnce(reply({ session: null }));
+  await expect(
+    completeClipSignIn('v3.' + 'A'.repeat(43), 'proof')
+  ).rejects.toThrow();
+  expect(localStorage.getItem('uid')).toBe('user-a');
+  expect(fetchMock.mock.calls[1][0]).toBe(
+    '/api/v1/wechat-oa/clip-login/redeem'
+  );
+});
