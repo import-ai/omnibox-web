@@ -274,18 +274,21 @@ export default function WechatOaCompletePage() {
     }
     redeemWechatOaHandoff(handoff)
       .then(result => {
-        if (!mountedRef.current) return;
+        // The server may have consumed the code even if the page unmounted
+        // before this response; keep the per-code recovery record so a
+        // same-tab return can resume.
         storeHandoffToken(handoff, result.token);
         markHandoffRedeemed(handoff);
+        if (!mountedRef.current) return;
         dropHandoffParam(handoff);
         setToken(result.token);
       })
       .catch((error: unknown) => {
-        if (!mountedRef.current) return;
         if (isUnauthorized(error)) {
           // A stale JWT makes redeem 401; the handoff is still in the URL (or
           // the tab pointer), so clear the credential and let the login return
           // redeem it.
+          if (!mountedRef.current) return;
           clearCredentialAndRequireLogin();
           return;
         }
@@ -293,10 +296,12 @@ export default function WechatOaCompletePage() {
           // The code was not consumed in time to be useful here, but the
           // cached session token is; do not retry a dead code on a reload.
           markHandoffRedeemed(handoff);
+          if (!mountedRef.current) return;
           dropHandoffParam(handoff);
           setToken(cached);
           return;
         }
+        if (!mountedRef.current) return;
         setFailure('expired');
       });
   }, [handoff]);

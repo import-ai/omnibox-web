@@ -967,7 +967,7 @@ describe('WechatOaCompletePage', () => {
       expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
     });
 
-    it('ignores a redeem success that lands after unmount', async () => {
+    it('records the handoff recovery when the redeem succeeds after unmount', async () => {
       const redeem = deferred<{ token: string; expires_at: string }>();
       mocked.readHandoffToken.mockReturnValue(null);
       mocked.isHandoffRedeemed.mockReturnValue(false);
@@ -986,14 +986,42 @@ describe('WechatOaCompletePage', () => {
       );
       await act(async () => undefined);
 
-      expect(mocked.storeHandoffToken).not.toHaveBeenCalled();
-      expect(mocked.markHandoffRedeemed).not.toHaveBeenCalled();
+      // The server consumed the code, so the per-code record is kept for a
+      // same-tab return; only the page-level effects are skipped.
+      expect(mocked.storeHandoffToken).toHaveBeenCalledWith(
+        'code-1',
+        'token-2'
+      );
+      expect(mocked.markHandoffRedeemed).toHaveBeenCalledWith('code-1');
       expect(mocked.dropHandoffParam).not.toHaveBeenCalled();
       expect(window.history.state).toBeNull();
       expect(mocked.completeWechatOaOnboarding).not.toHaveBeenCalled();
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
     });
 
-    it('ignores a redeem 401 that lands after unmount', async () => {
+    it('marks a consumed code when the redeem fails after unmount with a cached token', async () => {
+      const redeem = deferred<never>();
+      mocked.readHandoffToken.mockReturnValue('token-1');
+      mocked.isHandoffRedeemed.mockReturnValue(false);
+      mocked.redeemWechatOaHandoff.mockReturnValue(redeem.promise);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redeemWechatOaHandoff).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await act(async () => redeem.reject(new Error('network')));
+      await act(async () => undefined);
+
+      expect(mocked.markHandoffRedeemed).toHaveBeenCalledWith('code-1');
+      expect(mocked.storeHandoffToken).not.toHaveBeenCalled();
+      expect(mocked.dropHandoffParam).not.toHaveBeenCalled();
+      expect(window.history.state).toBeNull();
+      expect(mocked.completeWechatOaOnboarding).not.toHaveBeenCalled();
+      expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
+    });
+
+    it('records nothing when a redeem 401 lands after unmount', async () => {
       const redeem = deferred<never>();
       mocked.readHandoffToken.mockReturnValue(null);
       mocked.isHandoffRedeemed.mockReturnValue(false);
@@ -1018,6 +1046,9 @@ describe('WechatOaCompletePage', () => {
       );
       await act(async () => undefined);
 
+      expect(mocked.storeHandoffToken).not.toHaveBeenCalled();
+      expect(mocked.markHandoffRedeemed).not.toHaveBeenCalled();
+      expect(mocked.dropHandoffParam).not.toHaveBeenCalled();
       expect(mocked.clearCredentialAndRequireLogin).not.toHaveBeenCalled();
     });
 
