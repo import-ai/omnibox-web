@@ -29,6 +29,7 @@ interface Activity {
   id: string;
   event_type: string;
   subscription_tier?: 'basic' | 'premium' | null;
+  expiry_reason?: string | null;
   thinking_level?: string | null;
   occurred_at: string;
   amount: number;
@@ -38,6 +39,12 @@ interface Activity {
 
 function getActivityType(item: Activity) {
   if (item.source === 'admin_gift') return 'quota.activity_types.admin_gift';
+  if (
+    item.event_type === 'subscription_expired' &&
+    item.expiry_reason === 'plan_upgrade'
+  ) {
+    return 'quota.activity_types.subscription_upgrade_expiry';
+  }
   if (
     item.event_type === 'subscription' &&
     (item.subscription_tier === 'basic' || item.subscription_tier === 'premium')

@@ -1643,6 +1643,7 @@
       "subscription_basic": "Basic Subscription Kibble",
       "subscription_premium": "Pro Subscription Kibble",
       "subscription_expired": "Subscription Kibble Expired",
+      "subscription_upgrade_expiry": "Basic Kibble Deactivated on Upgrade",
       "topup": "Add-on",
       "pdf": "PDF parsing",
       "image": "Image parsing",
