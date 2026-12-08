@@ -1,7 +1,14 @@
 import { cn } from 'cn';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui';
 import * as React from 'react';
+
+import {
+  buttonExposureId,
+  type EntryAttributes,
+  useWebExposure,
+} from '@/lib/webExposures';
 
 function ContextMenu({
   ...props
@@ -80,11 +87,19 @@ function ContextMenuItem({
   inset,
   variant = 'default',
   ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Item> & {
-  inset?: boolean;
-  variant?: 'default' | 'destructive';
-}) {
-  return (
+}: React.ComponentProps<typeof ContextMenuPrimitive.Item> &
+  EntryAttributes & {
+    inset?: boolean;
+    variant?: 'default' | 'destructive';
+  }) {
+  const exposure = useWebExposure(
+    buttonExposureId(
+      props['data-business-entry'],
+      props['data-business-placement'],
+      props['data-business-button']
+    )
+  );
+  const item = (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       data-inset={inset}
@@ -95,6 +110,11 @@ function ContextMenuItem({
       )}
       {...props}
     />
+  );
+  return exposure ? (
+    <PostHogCaptureOnViewed {...exposure}>{item}</PostHogCaptureOnViewed>
+  ) : (
+    item
   );
 }
 

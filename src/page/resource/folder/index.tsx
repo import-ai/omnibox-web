@@ -261,6 +261,8 @@ export default function Folder(props: IProps) {
                       : undefined;
                   return (
                     <div
+                      data-product-button="folder_item"
+                      data-product-value={item.id}
                       className="group min-w-0 cursor-pointer"
                       key={item.id}
                       onClick={() => {
@@ -344,6 +346,8 @@ export default function Folder(props: IProps) {
                 trackName="resource_list_navigate"
                 variant="secondary"
                 className="block w-full"
+                data-product-button="folder_load_more"
+                data-product-value={resourceId}
                 onClick={loadMore}
                 disabled={loadingMore}
               >

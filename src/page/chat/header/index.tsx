@@ -140,6 +140,7 @@ export default function ChatHeader() {
         )}
       </header>
       <ConversationSearchDialog
+        entry="history"
         namespaceId={namespaceId}
         open={searchOpen}
         onOpenChange={setSearchOpen}

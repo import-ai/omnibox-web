@@ -92,7 +92,10 @@ function DeviceCard({
           >
             <Trash />
           </IconButton>
-          <AlertDialogContent>
+          <AlertDialogContent
+            data-product-dialog="runtime_device_remove_dialog"
+            data-dialog-params={JSON.stringify({ device_id: device.id })}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {t('local_runtime.remove.confirm.title')}

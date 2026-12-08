@@ -214,6 +214,7 @@ export default function ChatTool(props: IProps) {
           }}
         >
           <DialogContent
+            data-product-dialog="chat_resource_picker_dialog"
             outsideCloseTrackName="chat_overlay_close"
             outsideCloseTarget="resource"
             ref={resourceDialogRef}

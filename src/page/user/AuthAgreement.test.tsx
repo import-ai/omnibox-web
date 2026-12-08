@@ -8,6 +8,7 @@ import { I18nextProvider } from 'react-i18next';
 import { TooltipProvider } from '@/components/tooltip';
 import { useCaptcha } from '@/hooks/useCaptcha';
 import en from '@/i18n/locales/en.json';
+import { captureAuthButton } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 
 import {
@@ -27,6 +28,9 @@ import {
 
 let params = new URLSearchParams();
 const navigate = jest.fn();
+jest.mock('@/lib/productAnalytics', () => ({
+  captureAuthButton: jest.fn(),
+}));
 jest.mock('@/lib/trackButtonClick', () => ({
   trackButtonClick: jest.fn(),
   onOverlayClose: () => jest.fn(),
@@ -121,7 +125,11 @@ beforeAll(async () => {
     interpolation: { escapeValue: false },
   });
 });
+const headers = {
+  traceparent: '00-11223344556677889900aabbccddeeff-1122334455667788-01',
+};
 beforeEach(() => {
+  jest.mocked(captureAuthButton).mockReturnValue(headers);
   jest.clearAllMocks();
   params = new URLSearchParams(
     'email=a%40qq.com&phone=%2B8613812345678&redirect=%2Fs%2Fshared&invite_code=ABCD'
@@ -181,6 +189,12 @@ it.each([
     await click(confirm());
     expect(http.post).toHaveBeenCalledTimes(1);
     expect(jest.mocked(http.post).mock.calls[0][0]).toBe(endpoint);
+    expect(jest.mocked(http.post).mock.calls[0][2]?.headers).toEqual(headers);
+    expect(captureAuthButton).toHaveBeenLastCalledWith(
+      'login',
+      authMethod === 'otp' ? 'send_code' : 'submit',
+      contactMethod
+    );
     expect(captchaRun).toHaveBeenCalledTimes(authMethod === 'otp' ? 1 : 0);
     if (authMethod === 'otp')
       expect(jest.mocked(http.post).mock.calls[0][1]).toEqual(
@@ -198,11 +212,18 @@ it.each([
       <RegisterForm contactMethod={contactMethod}>{null}</RegisterForm>
     );
     await submit();
+    expect(captureAuthButton).toHaveBeenCalledWith(
+      'register',
+      'submit',
+      contactMethod
+    );
     expect(captchaRun).not.toHaveBeenCalled();
     expect(http.post).not.toHaveBeenCalled();
     await click(confirm());
+    expect(captureAuthButton).toHaveBeenCalledTimes(1);
     expect(captchaRun).toHaveBeenCalledTimes(1);
     expect(jest.mocked(http.post).mock.calls[0][0]).toBe(endpoint);
+    expect(jest.mocked(http.post).mock.calls[0][2]?.headers).toEqual(headers);
   }
 );
 it('still validates current fields after confirming, rather than sending invalid input', async () => {
@@ -227,6 +248,7 @@ it('gates Google before requesting its authorization URL and preserves the redir
   await click(container.querySelector('button:not([role="checkbox"])')!);
   await click(confirm());
   expect(http.get).toHaveBeenCalledWith('/google/auth-url', {
+    headers,
     params: { redirect: '/s/shared' },
   });
 });
@@ -237,7 +259,7 @@ it('gates desktop WeChat before mounting its QR sign-in', async () => {
   expect(onScan).not.toHaveBeenCalled();
   await click(confirm());
   expect(onScan).toHaveBeenCalledTimes(1);
-  expect(onScan).toHaveBeenCalledWith(true);
+  expect(onScan).toHaveBeenCalledWith(headers);
 });
 it('gates WeChat in-app OAuth before fetching its URL', async () => {
   Object.defineProperty(navigator, 'userAgent', {
@@ -249,6 +271,7 @@ it('gates WeChat in-app OAuth before fetching its URL', async () => {
   expect(http.get).not.toHaveBeenCalled();
   await click(confirm());
   expect(http.get).toHaveBeenCalledWith('/wechat/auth-url', {
+    headers,
     params: { redirect: '/s/shared' },
   });
 });
@@ -264,7 +287,7 @@ it('gates external H5 WeChat before creating a session or launching the mini pro
   expect(prepareH5WechatOAuthState).not.toHaveBeenCalled();
   expect(launchWechatMiniProgram).not.toHaveBeenCalled();
   await click(confirm());
-  expect(prepareH5WechatOAuthState).toHaveBeenCalledWith('/s/shared');
+  expect(prepareH5WechatOAuthState).toHaveBeenCalledWith('/s/shared', headers);
   expect(launchWechatMiniProgram).toHaveBeenCalledWith(expect.any(Function), {
     redirect: '/s/shared',
     oauthState: 'state',
@@ -284,7 +307,9 @@ it('starts preconfigured Apple sign-in synchronously from the consent click', as
     state: 'state',
   });
   await render(<Apple />);
-  expect(http.get).toHaveBeenCalledWith('/apple/auth-config');
+  expect(http.get).toHaveBeenCalledWith('/apple/auth-config', {
+    headers: undefined,
+  });
   await click(container.querySelector('button:not([role="checkbox"])')!);
   expect(signIn).not.toHaveBeenCalled();
   const action = confirm();
@@ -295,6 +320,20 @@ it('starts preconfigured Apple sign-in synchronously from the consent click', as
     insideClick = false;
   });
   expect(signIn).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    document.dispatchEvent(
+      new CustomEvent('AppleIDSignInOnSuccess', {
+        detail: {
+          authorization: { code: 'code', id_token: 'token', state: 'state' },
+        },
+      })
+    );
+  });
+  expect(http.post).toHaveBeenCalledWith(
+    '/apple/callback',
+    expect.any(Object),
+    { headers }
+  );
   expect(window.AppleID.auth.init).toHaveBeenCalledWith(
     expect.objectContaining({ clientId: 'client', usePopup: true })
   );

@@ -27,12 +27,14 @@ interface SystemNotificationDetailDialogProps {
   detail: NotificationDetail | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onGiftTarget?: () => void;
 }
 
 export function SystemNotificationDetailDialog({
   detail,
   open,
   onOpenChange,
+  onGiftTarget,
 }: SystemNotificationDetailDialogProps) {
   const { t } = useTranslation();
   const [isTagsExpanded, setIsTagsExpanded] = useState(false);
@@ -47,6 +49,8 @@ export function SystemNotificationDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="system_notification_detail_dialog"
+        data-dialog-params={JSON.stringify({ notification_id: detail?.id })}
         outsideCloseTrackName="notification_overlay_close"
         outsideCloseTarget="system"
         className={cn(
@@ -130,10 +134,28 @@ export function SystemNotificationDetailDialog({
                   </time>
                 </div>
               </div>
-              <SystemNotificationContent
-                active={open}
-                content={detail.content}
-              />
+              {detail.notification_type === 'entitlement_gift' ? (
+                <div className="space-y-3 text-sm text-foreground">
+                  <p className="whitespace-pre-wrap break-words">
+                    {detail.content}
+                  </p>
+                  {detail.target?.type === 'entitlement_gift' &&
+                    detail.target.label && (
+                      <button
+                        type="button"
+                        className="text-blue-600 hover:underline dark:text-blue-400"
+                        onClick={onGiftTarget}
+                      >
+                        {detail.target.label}
+                      </button>
+                    )}
+                </div>
+              ) : (
+                <SystemNotificationContent
+                  active={open}
+                  content={detail.content}
+                />
+              )}
             </>
           ) : null}
         </div>

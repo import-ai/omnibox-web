@@ -62,6 +62,15 @@ export function BindDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-business-target="application_binding"
+        data-business-app={appId}
+        data-product-dialog="app_bind_code_dialog"
+        data-dialog-params={JSON.stringify({
+          app_id: appId,
+          entry: location.pathname.includes('/invite-referral')
+            ? 'referral'
+            : 'settings',
+        })}
         outsideCloseTrackName="settings_overlay_close"
         outsideCloseTarget="binding"
         closeTrackProps={{ app_id: appId, action: 'bind' }}
@@ -114,7 +123,12 @@ export function BindDialog({
                 asChild
                 className="w-full max-w-48"
               >
-                <a href={qrCodeUrl} target="_blank" rel="noreferrer">
+                <a
+                  data-product-link="app_bind_code_dialog_open_telegram_bot"
+                  href={qrCodeUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   <Send className="size-4" />
                   {t('applications.bind.open_telegram')}
                 </a>

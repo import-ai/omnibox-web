@@ -5,6 +5,7 @@ import {
   ImagePreviewDialog,
   type ImageViewerItem,
 } from '@/components/ImagePreviewDialog';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 export function ResourceCommentDraftImage({
@@ -28,6 +29,7 @@ export function ResourceCommentDraftImage({
         className="omnibox-comment-draft-image"
         aria-label={t('chat.image.preview')}
         onClick={event => {
+          trackProductAction('product:comment_image');
           trackButtonClick('resource_comment_open');
           const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
@@ -41,6 +43,7 @@ export function ResourceCommentDraftImage({
         <img src={src} alt="" />
       </button>
       <ImagePreviewDialog
+        entry="comment"
         src={src}
         items={items}
         initialItemId={itemId}

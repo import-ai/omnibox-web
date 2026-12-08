@@ -21,6 +21,7 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import useApp from '@/hooks/useApp';
 import { useIsMobile } from '@/hooks/useMobile';
+import { prepareProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
@@ -255,9 +256,13 @@ export function ResourceNodeContent({
       clearPendingClick();
       return;
     }
+    const trackSelection = prepareProductAction('sidebar_resource_select', {
+      resource_id: nodeId,
+    });
     clickTimeoutRef.current = window.setTimeout(() => {
       clickTimeoutRef.current = null;
       if (useSidebarStore.getState().selectionMode) return;
+      trackSelection?.();
       trackButtonClick('sidebar_resource_select');
       handleActive();
     }, CLICK_DEBOUNCE_DELAY);

@@ -102,6 +102,8 @@ export function APIKeyPermissionScope({
 
   return (
     <a
+      data-dialog-button="open_authorized_resource"
+      data-product-value={resourceId}
       href={`/${namespaceId}/${resourceId}`}
       target="_blank"
       rel="noopener noreferrer"

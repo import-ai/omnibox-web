@@ -42,7 +42,12 @@ export default function Contact() {
             variant="outline"
             className="text-foreground!"
           >
-            <a href={DISCORD_LINK} target="_blank" rel="noopener noreferrer">
+            <a
+              data-product-link="workspace_settings_dialog_open_discord"
+              href={DISCORD_LINK}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {t('setting.contact.join_discord')}
             </a>
           </SettingPageButton>

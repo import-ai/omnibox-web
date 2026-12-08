@@ -33,6 +33,8 @@ export default function ShareTabs(props: ShareTabsProps) {
         {showPermissions && (
           <TabsTrigger
             value="permissions"
+            data-dialog-button="switch_tab"
+            data-product-value="permissions"
             className="h-full max-w-24 px-4 group-data-horizontal/tabs:after:bottom-[-3px]"
           >
             {t('share.permissions.title')}
@@ -40,6 +42,8 @@ export default function ShareTabs(props: ShareTabsProps) {
         )}
         <TabsTrigger
           value="share"
+          data-dialog-button="switch_tab"
+          data-product-value="share"
           className="h-full max-w-24 px-4 group-data-horizontal/tabs:after:bottom-[-3px]"
         >
           {t('share.share.title')}

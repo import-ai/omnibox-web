@@ -184,6 +184,7 @@ export default function ChatAction(props: IActionProps) {
             <TooltipTrigger asChild>
               <Button
                 aria-label={t('chat.send')}
+                data-ph-capture-attribute-button-id="chat-composer-send"
                 trackName="chat_message_send"
                 trackProps={{ surface }}
                 size="icon"

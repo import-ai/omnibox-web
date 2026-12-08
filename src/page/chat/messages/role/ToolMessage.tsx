@@ -17,5 +17,7 @@ export function ToolMessage(props: IProps) {
   }
   const index = citations.findIndex(citation => citation.id === data[0]?.id);
 
-  return <CitationsSheet citations={data} index={index} />;
+  return (
+    <CitationsSheet messageId={message.id} citations={data} index={index} />
+  );
 }

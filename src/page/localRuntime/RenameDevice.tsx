@@ -97,6 +97,8 @@ export default function RenameDevice({
         </TooltipContent>
       </Tooltip>
       <PopoverContent
+        data-product-dialog="runtime_device_rename_dialog"
+        data-dialog-params={JSON.stringify({ device_id: device.id })}
         onPointerDownOutside={onOverlayClose(
           'local_runtime_overlay_close',
           'device'

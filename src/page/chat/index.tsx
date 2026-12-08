@@ -34,6 +34,16 @@ export default function Chat() {
 
   return (
     <SidebarInset
+      data-product-panel={besideCitationPreview ? '' : undefined}
+      data-product-surface={
+        besideCitationPreview
+          ? workspace.view === 'home'
+            ? 'chat_home_page'
+            : workspace.view === 'history'
+              ? 'chat_history_page'
+              : 'chat_detail_page'
+          : undefined
+      }
       className={cn(
         'min-h-0 min-h-0! max-h-full min-w-0 h-full overflow-hidden bg-background md:rounded-2xl',
         besideCitationPreview

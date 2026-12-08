@@ -18,12 +18,14 @@ import { prepareCollectUrl } from '@/page/chat/home/addLink';
 interface AddLinkDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  parentId?: string | null;
   onConfirm: (url: string) => Promise<unknown>;
 }
 
 export function AddLinkDialog({
   open,
   onOpenChange,
+  parentId,
   onConfirm,
 }: AddLinkDialogProps) {
   const { t } = useTranslation();
@@ -103,6 +105,8 @@ export function AddLinkDialog({
       }}
     >
       <DialogContent
+        data-product-dialog="sidebar_add_link_dialog"
+        data-dialog-params={JSON.stringify({ parent_id: parentId })}
         closeDisabled={submitting}
         outsideCloseTrackName="sidebar_overlay_close"
         outsideCloseTarget="link"
@@ -175,6 +179,9 @@ export function AddLinkDialog({
           </Button>
           <span className={cn(saveDisabled && 'cursor-not-allowed')}>
             <Button
+              data-dialog-values={JSON.stringify({
+                has_value: Boolean(url.trim()),
+              })}
               trackName="sidebar_link_save"
               type="button"
               onClick={() => void handleConfirm()}
