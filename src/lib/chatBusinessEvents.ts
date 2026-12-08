@@ -93,7 +93,7 @@ export function finishChat(
   if (!attempt) return;
   delete attempts[id];
   store(attempts);
-  captureBusiness('ai_conversation_result', {
+  captureBusiness(`ai_conversation_${status}`, {
     ...attempt.fields,
     status,
     conversation_id: attempt.conversation || undefined,
