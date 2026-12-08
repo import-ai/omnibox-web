@@ -1,7 +1,10 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { v4 as uuid } from 'uuid';
 
+import { captureBusiness } from '@/lib/businessEvents';
 import { track } from '@/lib/sendTrackEvent';
 
+import { endPaywall } from './paywallAnalytics';
 import { PaywallContext } from './paywallContext';
 import { PaywallDialog } from './PaywallDialog';
 import { PAYWALL_SCENES } from './paywallScenes';
@@ -23,6 +26,7 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       const current = requestRef.current;
       if (!current) return;
       requestRef.current = null;
+      endPaywall(current, reason);
       void track('paywall_dismiss', {
         scene: current.scene,
         reason,
@@ -67,6 +71,14 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       if (current) {
         const currentPriority = PAYWALL_SCENES[current.scene].priority;
         if (currentPriority >= PAYWALL_SCENES[scene].priority) {
+          captureBusiness('paywall_suppressed', {
+            attempt_id: uuid(),
+            scene,
+            reason: 'priority',
+            active_scene: current.scene,
+            trigger: options.trigger ?? scene,
+            namespace_id: options.namespaceId,
+          });
           void track('paywall_suppressed', {
             scene,
             reason: 'priority',
@@ -79,6 +91,7 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      if (current) endPaywall(current, 'replaced');
       const next: PaywallRequest = {
         ...options,
         id: ++nextIdRef.current,

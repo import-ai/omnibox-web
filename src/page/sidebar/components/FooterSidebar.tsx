@@ -99,7 +99,14 @@ export function FooterSidebar(props: IProps) {
           onClick={item.onClick}
         >
           {item.href ? (
-            <a href={item.href} target="_blank" rel="noopener noreferrer">
+            <a
+              data-product-button={
+                item.key === 'pricing' ? 'sidebar_pricing_button' : undefined
+              }
+              href={item.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {item.icon}
             </a>
           ) : (

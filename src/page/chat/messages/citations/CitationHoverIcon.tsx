@@ -7,6 +7,8 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/HoverCard';
+import { trackProductAction, trackProductLink } from '@/lib/buttonInteraction';
+import { safeParseURL } from '@/lib/utils';
 import { useChatRouteParams } from '@/page/chat/ChatRouteParamsContext';
 import type { Citation } from '@/page/chat/core/types/chatResponse';
 import {
@@ -40,6 +42,13 @@ export function CitationHoverIcon(props: CitationIconProps) {
   const openCitation = (event: MouseEvent<HTMLElement>) => {
     const target = resolveCitationTarget(citation.link, namespaceId);
     if (
+      target.kind === 'resource' ||
+      (target.kind === 'external' &&
+        (safeParseURL(target.href)?.origin === location.origin ||
+          /^\/(?!\/)/.test(target.href)))
+    )
+      trackProductAction('product:citation_source');
+    if (
       target.kind === 'resource' &&
       namespaceId &&
       openResource(event, target.resourceId, lineNumber)
@@ -47,6 +56,7 @@ export function CitationHoverIcon(props: CitationIconProps) {
       return;
     }
     if (target.kind !== 'unavailable' && link) {
+      if (target.kind === 'external') trackProductLink('citation_source', link);
       window.open(
         target.kind === 'resource' ? appendLineNumber(link, lineNumber) : link,
         '_blank',

@@ -12,6 +12,7 @@ import {
 export type ResolvableChatImage = ChatImageInput | ComposerChatImage;
 
 export interface ImageUploadTracking {
+  traceparent?: string;
   requestId?: string;
   parentMessageId?: string;
   channel?: string;
@@ -40,6 +41,7 @@ export async function uploadConversationImage(
         method: 'POST',
         headers: {
           'X-Client-Platform': 'web',
+          ...(tracking.traceparent && { traceparent: tracking.traceparent }),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: formData,

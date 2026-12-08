@@ -83,6 +83,7 @@ export default function BatchMoveDialog({
         />
       )}
       <MoveConfirmDialog
+        targetId={targetId}
         open={confirmOpen}
         count={selectedCount}
         targetName={targetNode?.name || targetName || t('untitled')}

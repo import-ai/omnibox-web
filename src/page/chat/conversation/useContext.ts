@@ -11,6 +11,12 @@ import {
   captureBehaviorCorrelation,
   restoreBehaviorHeaders,
 } from '@/lib/behaviorRequest';
+import { buttonTraceHeaders } from '@/lib/buttonInteraction';
+import {
+  beginChat,
+  bindChatMessage,
+  finishChat,
+} from '@/lib/chatBusinessEvents';
 import {
   chatErrorDetails,
   isChatCancellation,
@@ -166,7 +172,8 @@ export default function useContext() {
   // Set while a typed message first rejects a pending decision.
   const rejectPhaseRef = useRef<{ rejecting: boolean; stopped: boolean }>(null);
   const uploadRetries = useRef(new Map<string, () => Promise<void>>());
-  const { conversationId, namespaceId } = useChatRouteParams();
+  const { conversationId, namespaceId, compact } = useChatRouteParams();
+  const analyticsSurface = compact ? 'copilot' : 'conversation';
   const { resource_id: routeResourceId } = useParams();
   const previewResourceId = useCopilotStore(
     state => getCopilotWorkspace(state, namespaceId).previewResourceId
@@ -560,10 +567,21 @@ export default function useContext() {
             edition,
             level,
           },
-          retryId
+          retryId ?? params.businessRequestId
         );
+        if (v)
+          beginChat(
+            pendingId,
+            conversationId,
+            analyticsSurface,
+            params.traceparent
+          );
         uploadRetries.current.set(pendingId, async () => {
-          const outcome = await sendTurn(params, parentMessageId, {
+          const retryParams = {
+            ...params,
+            traceparent: buttonTraceHeaders()?.traceparent,
+          };
+          const outcome = await sendTurn(retryParams, parentMessageId, {
             retryId: pendingId,
           });
           if (outcome?.alreadyDecided && parentMessageId)
@@ -586,6 +604,7 @@ export default function useContext() {
               images,
               false,
               {
+                ...(params.traceparent && { traceparent: params.traceparent }),
                 requestId: pendingId,
                 parentMessageId,
                 channel,
@@ -624,6 +643,7 @@ export default function useContext() {
             {
               approvalMode,
               deferPendingInterrupt,
+              traceparent: params.traceparent,
               reportAlreadyDecided: true,
               // A new question continues from the newest message once any
               // running reply finished; edits and retries keep their parent.
@@ -647,6 +667,12 @@ export default function useContext() {
             });
           }
         } catch (error) {
+          if (!askFN)
+            finishChat(
+              pendingId,
+              isChatCancellation(error) ? 'cancelled' : 'failed',
+              chatErrorDetails(error).code
+            );
           if (provisionalTitle) {
             const scope = { userId: getCurrentUserId(), namespaceId };
             clearProvisionalConversation(scope, conversationId);
@@ -908,7 +934,7 @@ export default function useContext() {
     if (submissionRetry.current?.key !== key)
       submissionRetry.current = {
         key,
-        id: uuidv4(),
+        id: params.businessRequestId ?? uuidv4(),
         scope: submissionUrl,
         body: content,
         // Freeze the behavior action before the first POST so a retry with the
@@ -917,24 +943,44 @@ export default function useContext() {
         behavior: captureBehaviorCorrelation(submissionUrl + '/messages'),
       };
     const retry = submissionRetry.current;
-    retry.images ??= await resolveConversationImages(
-      namespaceId,
-      conversationId,
-      params.images
-    );
-    const saved = await http.post(
-      submissionUrl + '/messages',
-      {
-        ...retry.body,
-        images: retry.images,
-        client_request_id: retry.id,
-      },
-      { headers: restoreBehaviorHeaders(retry.behavior) }
-    );
-    const parts = withUploadedImageParts(params.displayParts, retry.images);
-    if (parts) cacheMessageDisplayParts(saved.id ?? retry.id, parts);
-    submissionRetry.current = null;
-    submissions.remember({ ...saved, query: params.query });
+    beginChat(retry.id, conversationId, analyticsSurface, params.traceparent);
+    try {
+      retry.images ??= await resolveConversationImages(
+        namespaceId,
+        conversationId,
+        params.images,
+        true,
+        { traceparent: params.traceparent }
+      );
+      const saved = await http.post(
+        submissionUrl + '/messages',
+        {
+          ...retry.body,
+          images: retry.images,
+          client_request_id: retry.id,
+        },
+        {
+          headers: {
+            ...restoreBehaviorHeaders(retry.behavior),
+            ...(params.traceparent && { traceparent: params.traceparent }),
+          },
+        }
+      );
+      bindChatMessage(retry.id, saved.id, 'user');
+      if (saved.disposition === 'failed') finishChat(retry.id, 'failed');
+      const parts = withUploadedImageParts(params.displayParts, retry.images);
+      if (parts) cacheMessageDisplayParts(saved.id ?? retry.id, parts);
+      submissionRetry.current = null;
+      submissions.remember({ ...saved, query: params.query });
+    } catch (error) {
+      if (!isTransientChatError(error))
+        finishChat(
+          retry.id,
+          isChatCancellation(error) ? 'cancelled' : 'failed',
+          chatErrorDetails(error).code
+        );
+      throw error;
+    }
   };
 
   const [approvalMode, setApprovalMode] =
@@ -986,7 +1032,7 @@ export default function useContext() {
         undefined,
         parentMessage.attrs?.edition,
         parentMessage.attrs?.level,
-        { approvalMode }
+        { approvalMode, analyticsSurface }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -1082,6 +1128,7 @@ export default function useContext() {
         editedMessage.attrs?.level,
         {
           approvalMode,
+          analyticsSurface,
           keepCurrentBranchUntilAccepted: Boolean(onAccepted),
           onUserMessageAccepted: () => {
             if (askFN && detachStreamRef.current === askFN.destroy) {

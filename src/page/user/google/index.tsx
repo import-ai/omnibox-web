@@ -5,6 +5,10 @@ import { toast } from 'sonner';
 import { GoogleIcon } from '@/assets/icons/GoogleIcon';
 import { Button } from '@/components/Button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 
 import { useAgreementConsent } from '../AgreementConsent';
@@ -26,9 +30,10 @@ export default function Google(props: IProps) {
       : 'login.login_use_google'
   );
 
-  const loginWithGoogle = () => {
+  const loginWithGoogle = (headers?: AuthTraceHeaders) => {
     http
       .get('/google/auth-url', {
+        headers,
         params: redirect ? { redirect } : undefined,
       })
       .then(authUrl => {
@@ -43,7 +48,10 @@ export default function Google(props: IProps) {
     <Button
       trackName="user_login_select"
       variant="outline"
-      onClick={() => runWithConsent(loginWithGoogle)}
+      onClick={() => {
+        const headers = captureAuthButton(mode, 'google');
+        runWithConsent(() => loginWithGoogle(headers));
+      }}
       aria-label={iconOnly ? label : undefined}
       className={
         iconOnly

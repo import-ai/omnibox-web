@@ -99,24 +99,35 @@ describe('createStreamTransport', () => {
     ]);
   });
 
-  it('sends the bearer token and client platform headers', async () => {
-    const fetchMock = jest.fn().mockResolvedValue(streamResponse([]));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-    const transport = createStreamTransport(
-      'http://wizard/ask',
-      { conversation_id: 'conv' },
-      async () => {},
-      'http://wizard/stop'
-    );
-    await transport.start();
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.method).toBe('POST');
-    expect(init.headers).toMatchObject({
-      Authorization: 'Bearer test-token',
-      'X-Client-Platform': 'web',
-    });
-    expect(init.body).toBe('{"conversation_id":"conv"}');
-  });
+  it.each([
+    undefined,
+    '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01',
+  ])(
+    'sends the original click trace when available (%s)',
+    async traceparent => {
+      const fetchMock = jest.fn().mockResolvedValue(streamResponse([]));
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      const transport = createStreamTransport(
+        'http://wizard/ask',
+        { conversation_id: 'conv' },
+        async () => {},
+        'http://wizard/stop',
+        undefined,
+        traceparent
+      );
+      await transport.start();
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(init.method).toBe('POST');
+      expect(init.headers).toMatchObject({
+        Authorization: 'Bearer test-token',
+        'X-Client-Platform': 'web',
+      });
+      expect(new Headers(init.headers).get('traceparent')).toBe(
+        traceparent ?? null
+      );
+      expect(init.body).toBe('{"conversation_id":"conv"}');
+    }
+  );
 
   it('tracks the newest event id and skips replayed events', async () => {
     globalThis.fetch = jest

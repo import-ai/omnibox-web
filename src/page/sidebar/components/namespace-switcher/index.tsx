@@ -77,7 +77,10 @@ export function Switcher(props: IProps) {
         })}
       >
         <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
-          <DropdownMenuTrigger asChild>
+          <DropdownMenuTrigger
+            asChild
+            data-product-button="sidebar_switch_workspace_button"
+          >
             <SidebarMenuButton className="h-auto w-full cursor-pointer gap-1.5 px-1.5">
               <div className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary text-xs text-primary-foreground dark:bg-neutral-700 dark:text-white">
                 {current.name?.charAt(0)?.toUpperCase() || '?'}
@@ -113,6 +116,7 @@ export function Switcher(props: IProps) {
             {pricingEntryVariant && (
               <DropdownMenuLabel className="p-0">
                 <Button
+                  data-product-button="sidebar_workspace_upgrade_button"
                   trackName="sidebar_plan_upgrade"
                   asChild
                   size="sm"

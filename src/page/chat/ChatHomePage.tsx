@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import useConfig from '@/hooks/useConfig';
 import useUser from '@/hooks/useUser';
 import { getChatHomeDraftScope, setPendingChatPayload } from '@/lib/chatBridge';
+import { beginHomeChat, finishChat } from '@/lib/chatBusinessEvents';
 import { reportChatError } from '@/lib/chatErrorTracking';
 import { http } from '@/lib/request';
 import { AgentCredits } from '@/page/chat/agent-credits/AgentCredits';
@@ -166,6 +167,7 @@ export default function ChatHomePage() {
       : undefined;
 
   const sendMessage = async ({
+    traceparent,
     query,
     isOnboardingQuery,
     edition,
@@ -180,6 +182,7 @@ export default function ChatHomePage() {
     images,
   }: SendMessageParams) => {
     setSendFailed(false);
+    const businessRequestId = beginHomeChat('conversation', traceparent);
     try {
       if (isOnboardingQuery) {
         edition = 'pro';
@@ -189,9 +192,14 @@ export default function ChatHomePage() {
       // Uploading images delays navigation; dismiss the keyboard before awaiting it.
       (document.activeElement as HTMLElement | null)?.blur();
       const conversation = await http.post<ConversationEntity>(
-        `/namespaces/${namespaceId}/conversations`
+        `/namespaces/${namespaceId}/conversations`,
+        ...(traceparent
+          ? ([undefined, { headers: { traceparent } }] as const)
+          : ([] as const))
       );
       const payload = {
+        ...(businessRequestId && { businessRequestId }),
+        ...(traceparent && { traceparent }),
         query,
         edition,
         level,
@@ -209,6 +217,8 @@ export default function ChatHomePage() {
       sessionStorage.setItem(
         'chat-create-payload',
         JSON.stringify({
+          ...(businessRequestId && { businessRequestId }),
+          ...(traceparent && { traceparent }),
           mode,
           query,
           edition,
@@ -224,6 +234,7 @@ export default function ChatHomePage() {
       );
       navigateToResource(navigate, `/${namespaceId}/chat/${conversation.id}`);
     } catch (error) {
+      finishChat(businessRequestId, 'failed');
       reportChatError(error, {
         channel: 'web',
         stage: 'prepare',

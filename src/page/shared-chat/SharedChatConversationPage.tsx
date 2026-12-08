@@ -128,6 +128,8 @@ export default function SharedChatConversationPage() {
   const recover = recovery.recover;
 
   const sendMessage = async ({
+    businessRequestId,
+    traceparent,
     query,
     edition,
     level,
@@ -164,9 +166,10 @@ export default function SharedChatConversationPage() {
           undefined,
           undefined,
           undefined,
-          undefined,
+          businessRequestId,
           edition,
-          level
+          level,
+          ...(traceparent ? ([{ traceparent }] as const) : [])
         );
         recovery.reset();
         recovery.track(askFN);
@@ -415,7 +418,10 @@ export default function SharedChatConversationPage() {
   }, [messages, waitingForAssistantDelta]);
 
   return (
-    <div className="flex flex-1 flex-col min-h-0">
+    <div
+      data-business-conversation={conversationId}
+      className="flex flex-1 flex-col min-h-0"
+    >
       <Scrollbar
         resetKey={conversation.id}
         sideContent={<MessageIndex messages={messages} />}

@@ -3,9 +3,14 @@
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { captureAuthButton } from '@/lib/productAnalytics';
+
 import LoginPage from './login';
 import RegisterPage from './register';
 
+jest.mock('@/lib/productAnalytics', () => ({
+  captureAuthButton: jest.fn(),
+}));
 jest.mock('@/lib/trackButtonClick', () => ({
   trackButtonClick: jest.fn(),
   onOverlayClose: () => jest.fn(),
@@ -79,7 +84,8 @@ it.each([
   ],
 ] as const)(
   'switches %s contact methods without OAuth providers',
-  async (_name, Page, phoneLabel, emailLabel) => {
+  async (page, Page, phoneLabel, emailLabel) => {
+    jest.mocked(captureAuthButton).mockClear();
     localStorage.clear();
     const container = document.createElement('div');
     const root = createRoot(container);
@@ -100,6 +106,10 @@ it.each([
         container.querySelector('[data-contact]')?.getAttribute('data-contact')
       ).toBe('phone');
       expect(container.querySelectorAll('button')).toHaveLength(1);
+      expect(jest.mocked(captureAuthButton).mock.calls).toEqual([
+        [page, 'email'],
+        [page, 'phone'],
+      ]);
     } finally {
       await act(async () => root.unmount());
     }

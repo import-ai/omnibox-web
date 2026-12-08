@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const config = readFileSync('nginx.conf.template', 'utf8');
-const notFoundPage = readFileSync('public/404.html', 'utf8');
+const notFoundPage = readFileSync('404.html', 'utf8');
 
 function patterns(pattern: RegExp) {
   return [...config.matchAll(pattern)].map(match => new RegExp(match[1], 'i'));

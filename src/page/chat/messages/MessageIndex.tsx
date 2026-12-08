@@ -93,6 +93,8 @@ export function MessageIndex({ messages }: { messages: MessageDetail[] }) {
             >
               <HoverCardTrigger asChild>
                 <a
+                  data-product-button="message_index"
+                  data-product-value={item.targetMessageId}
                   aria-label={item.query}
                   className="flex h-3 w-5 items-center justify-start"
                   href={`#message-${item.targetMessageId}`}

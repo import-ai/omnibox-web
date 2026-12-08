@@ -6,6 +6,10 @@ import { usePaywall } from '@/components/paywall/paywallContext';
 import useSmartFolderEntitlements from '@/hooks/useSmartFolderEntitlements';
 import { NamespaceTier } from '@/interface';
 import {
+  discardResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
+import {
   getConditionLimitMessage,
   getConditionLimitValue,
   isResourceConditionComplete,
@@ -308,6 +312,7 @@ export function useCreateSmartFolderDialogState({
     initialSnapshotRef.current;
 
   const closeDialog = () => {
+    if (currentResourceId) discardResourceDraft(currentResourceId, 'edit');
     setConfirmCloseOpen(false);
     onOpenChange(false);
   };
@@ -335,6 +340,8 @@ export function useCreateSmartFolderDialogState({
   };
 
   const handleNameChange = (nextName: string) => {
+    if (currentResourceId && nextName !== name)
+      startResourceDraft(currentResourceId, 'edit');
     setName(nextName);
     setNameError(
       nextName.trim().length > MAX_SMART_FOLDER_NAME_LENGTH

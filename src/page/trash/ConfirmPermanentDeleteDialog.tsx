@@ -16,6 +16,7 @@ interface ConfirmPermanentDeleteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
+  resourceId?: string | null;
   isClearAll?: boolean;
 }
 
@@ -23,6 +24,7 @@ export function ConfirmPermanentDeleteDialog({
   open,
   onOpenChange,
   onConfirm,
+  resourceId,
   isClearAll = false,
 }: ConfirmPermanentDeleteDialogProps) {
   const { t } = useTranslation();
@@ -42,7 +44,13 @@ export function ConfirmPermanentDeleteDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        data-product-dialog="trash_permanent_delete_dialog"
+        data-dialog-params={JSON.stringify({
+          mode: isClearAll ? 'all' : 'single',
+          resource_id: isClearAll ? undefined : (resourceId ?? undefined),
+        })}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

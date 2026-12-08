@@ -49,6 +49,8 @@ export function SystemNotificationDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="system_notification_detail_dialog"
+        data-dialog-params={JSON.stringify({ notification_id: detail?.id })}
         outsideCloseTrackName="notification_overlay_close"
         outsideCloseTarget="system"
         className={cn(

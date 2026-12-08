@@ -71,6 +71,7 @@ export function CitationCard(props: CitationCardProps) {
       ) : target.kind === 'external' ? (
         <a
           className={className}
+          data-product-button="citation_source"
           href={
             citation.link.startsWith('http')
               ? citation.link

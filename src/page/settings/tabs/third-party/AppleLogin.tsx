@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { SettingPageButton } from '@/components/omnibox/SettingPageButton';
+import { observeAppleAuthorization } from '@/lib/appleAuthorizationWindow';
 import { getLangOnly } from '@/lib/lang';
 import { http } from '@/lib/request';
 
@@ -172,7 +173,9 @@ export function AppleLogin({ onSuccess }: AppleLoginProps) {
         usePopup: true,
       });
 
-      await window.AppleID.auth.signIn();
+      await observeAppleAuthorization('bind', () =>
+        window.AppleID!.auth.signIn()
+      );
     } catch {
       // do nothing
     } finally {

@@ -396,6 +396,7 @@ export default function ChatConversationsPage({
                       return (
                         <SidebarMenuItem
                           key={item.id}
+                          data-product-id={item.id}
                           className="group/sidebar-item"
                         >
                           <div
@@ -420,7 +421,9 @@ export default function ChatConversationsPage({
                                 data-conversation-id={item.id}
                                 className="flex cursor-pointer items-center pl-7"
                                 onClick={() => {
-                                  trackButtonClick('chat_conversation_select');
+                                  trackButtonClick('chat_conversation_select', {
+                                    id: item.id,
+                                  });
                                   if (onConversationSelect) {
                                     onConversationSelect(item.id);
                                   } else {
@@ -575,8 +578,11 @@ export default function ChatConversationsPage({
                         <div
                           className="cursor-pointer group"
                           key={item.id}
+                          data-product-id={item.id}
                           onClick={() => {
-                            trackButtonClick('chat_conversation_select');
+                            trackButtonClick('chat_conversation_select', {
+                              id: item.id,
+                            });
                             if (onConversationSelect) {
                               onConversationSelect(item.id);
                             } else {

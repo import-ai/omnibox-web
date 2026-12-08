@@ -2,6 +2,7 @@ import { MessageSquarePlus, MessageSquareQuote } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import type { UseNodeActionsReturn } from './useNodeActions';
@@ -30,6 +31,10 @@ export function useNodeMenu(actions: UseNodeActionsReturn): MenuItem[] {
       return {
         ...item,
         onClick: () => {
+          trackProductAction('share_chat_select', {
+            item: item.key,
+            id: node.id,
+          });
           trackButtonClick('share_chat_select', { item: item.key });
           onClick();
         },
