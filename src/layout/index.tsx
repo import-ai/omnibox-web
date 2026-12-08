@@ -18,6 +18,10 @@ import {
   persistDocsAppearance,
 } from '@/lib/docsAppearance';
 import { resolveFont } from '@/lib/fonts';
+import {
+  reconcileProductAnalyticsUser,
+  restoreProductAnalyticsUser,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { track } from '@/lib/sendTrackEvent';
 import { useChatStore } from '@/page/chat/chatStore';
@@ -40,6 +44,7 @@ import {
   removeGlobalCredential,
 } from '@/page/user/util';
 import ClipAccountSwitchToast from '@/page/user/wechat/ClipAccountSwitchToast';
+import ClipReopenButton from '@/page/user/wechat/ClipReopenButton';
 
 import {
   getAuthChangeRedirectPath,
@@ -161,6 +166,7 @@ export default function Layout() {
           localStorage.removeItem('token');
         }
         localStorage.setItem('uid', sessionUid);
+        restoreProductAnalyticsUser(sessionUid);
         setUid(sessionUid);
         setSessionChecked(true);
         if (isInviteAuth) {
@@ -288,6 +294,12 @@ export default function Layout() {
       setUid(currentUid);
     }
   }, [loc]);
+
+  useEffect(() => {
+    if (sessionChecked && !isOAuthAuthorization && !isMiniProgramAuth) {
+      reconcileProductAnalyticsUser(storedUid);
+    }
+  }, [sessionChecked, storedUid, isOAuthAuthorization, isMiniProgramAuth]);
 
   useEffect(() => {
     if (!uid || isOAuthAuthorization || isMiniProgramAuth) {
@@ -479,6 +491,7 @@ export default function Layout() {
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>
       <Toaster />
+      {!isMiniProgramAuth && <ClipReopenButton />}
       <ClipAccountSwitchToast pathname={loc.pathname} userId={uid} />
       <Suspense fallback={<Loading />}>
         {isInviteAuth && !inviteSessionChecked ? <Loading /> : <Outlet />}

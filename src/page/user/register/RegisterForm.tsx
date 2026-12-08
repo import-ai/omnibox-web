@@ -24,6 +24,10 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { buildUrl } from '@/lib/utils';
 import { phoneSchema } from '@/lib/validationSchemas';
@@ -89,7 +93,10 @@ export function RegisterForm({ children, contactMethod }: IProps) {
     }
   }, [phoneParam]);
 
-  const handleEmailSubmit = async (data: z.infer<typeof emailSchema>) => {
+  const handleEmailSubmit = async (
+    data: z.infer<typeof emailSchema>,
+    headers?: AuthTraceHeaders
+  ) => {
     await captcha.run(async captchaVerifyParam => {
       setIsLoading(true);
       try {
@@ -102,7 +109,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             },
             captchaVerifyParam
           ),
-          CAPTCHA_REQUEST_CONFIG
+          { ...CAPTCHA_REQUEST_CONFIG, headers }
         );
 
         if (response.exists) {
@@ -136,14 +143,17 @@ export function RegisterForm({ children, contactMethod }: IProps) {
     });
   };
 
-  const handlePhoneSubmit = async (data: z.infer<typeof phoneFormSchema>) => {
+  const handlePhoneSubmit = async (
+    data: z.infer<typeof phoneFormSchema>,
+    headers?: AuthTraceHeaders
+  ) => {
     await captcha.run(async captchaVerifyParam => {
       setIsLoading(true);
       try {
         const response = await http.post(
           'auth/send-signup-phone-otp',
           withCaptchaParam({ phone: data.phone }, captchaVerifyParam),
-          CAPTCHA_REQUEST_CONFIG
+          { ...CAPTCHA_REQUEST_CONFIG, headers }
         );
 
         if (response.exists) {
@@ -194,8 +204,11 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             data-auth-page="register"
             onSubmit={event => {
               event.preventDefault();
+              const headers = captureAuthButton('register', 'submit', 'email');
               runWithConsent(() => {
-                void emailForm.handleSubmit(handleEmailSubmit)();
+                void emailForm.handleSubmit(data =>
+                  handleEmailSubmit(data, headers)
+                )();
               });
             }}
             className="space-y-4"
@@ -228,7 +241,9 @@ export function RegisterForm({ children, contactMethod }: IProps) {
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('register', 'invite_code')}
+            />
             <Button
               trackName="user_register_submit"
               type="submit"
@@ -241,6 +256,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             <div className="text-center text-sm">
               {t('form.exist_account')}
               <Link
+                onClick={() => captureAuthButton('register', 'login')}
                 to={buildUrl(
                   '/user/login',
                   withInviteCode({
@@ -264,8 +280,11 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             data-auth-page="register"
             onSubmit={event => {
               event.preventDefault();
+              const headers = captureAuthButton('register', 'submit', 'phone');
               runWithConsent(() => {
-                void phoneForm.handleSubmit(handlePhoneSubmit)();
+                void phoneForm.handleSubmit(data =>
+                  handlePhoneSubmit(data, headers)
+                )();
               });
             }}
             className="space-y-4"
@@ -290,7 +309,9 @@ export function RegisterForm({ children, contactMethod }: IProps) {
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('register', 'invite_code')}
+            />
             <Button
               trackName="user_register_submit"
               type="submit"
@@ -303,6 +324,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             <div className="text-center text-sm">
               {t('form.exist_account')}
               <Link
+                onClick={() => captureAuthButton('register', 'login')}
                 to={buildUrl(
                   '/user/login',
                   withInviteCode({

@@ -39,6 +39,7 @@ export function BillingRulesDialog() {
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
+          data-product-dialog="billing_rules_dialog"
           className="flex h-[640px] max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 text-foreground sm:max-w-2xl"
           aria-describedby={undefined}
         >

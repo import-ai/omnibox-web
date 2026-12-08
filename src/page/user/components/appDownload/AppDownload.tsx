@@ -43,6 +43,7 @@ export default function AppDownload() {
         <DialogPortal>
           <DialogOverlay className="app-download-overlay" />
           <DialogPrimitive.Content
+            data-product-dialog="app_download_qr_dialog"
             aria-describedby={undefined}
             className={cn(
               'fixed inset-0 z-50 flex flex-col items-center justify-center outline-hidden',

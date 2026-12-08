@@ -805,6 +805,7 @@ export function BodyForSidebar(props: IProps) {
         onConfirm={handleUpdateRssFolder}
       />
       <SmartFolderTrashConfirmDialog
+        resourceId={smartFolderTrashDialog.nodeId}
         open={smartFolderTrashDialog.open}
         retentionDays={entitlements?.trashRetentionDays}
         onOpenChange={open => {
@@ -842,6 +843,7 @@ export function BodyForSidebar(props: IProps) {
         }}
       />
       <AddLinkDialog
+        parentId={createLinkTargetId}
         open={!!createLinkTargetId}
         onOpenChange={open => {
           if (!open) {

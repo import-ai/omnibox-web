@@ -103,6 +103,8 @@ export function CreditsLowBalanceBanner({
       </div>
       <button
         type="button"
+        data-product-button="balance_action"
+        data-product-value={isOwner ? 'pricing' : 'acknowledge'}
         onClick={handleAction}
         className={cn(
           'h-5 min-w-14 shrink-0 rounded-[6px] px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -118,6 +120,7 @@ export function CreditsLowBalanceBanner({
       <button
         type="button"
         aria-label={t('close')}
+        data-product-button="balance_close"
         onClick={handleClose}
         className="relative flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-background/10"
       >

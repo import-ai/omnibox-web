@@ -145,6 +145,12 @@ export default function AddMember(props: AddMemberProps) {
       </PopoverAnchor>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
+          data-product-dialog="member_group_add_people_dialog"
+          data-dialog-values={JSON.stringify({
+            member_count: value.filter(v => !isEmail(v.value)).length,
+            invite_count: value.filter(v => isEmail(v.value)).length,
+          })}
+          data-dialog-params={JSON.stringify({ group_id })}
           ref={setContent}
           side="bottom"
           align="start"

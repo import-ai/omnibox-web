@@ -171,6 +171,7 @@ export function ImageViewerToolbar({
           hint(
             'open_original',
             <a
+              data-product-link="original_image"
               href={original}
               target="_blank"
               rel="noopener noreferrer"

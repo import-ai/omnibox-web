@@ -10,6 +10,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import useApp from '@/hooks/useApp';
+import { trackProductLink } from '@/lib/buttonInteraction';
 import { resetChatForNamespaceSwitch } from '@/lib/chatBridge';
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
@@ -88,11 +89,17 @@ function Notification({ onClose }: { onClose?: () => void }) {
   const handleOpenDetail = useCallback(
     async (item: NotificationItem) => {
       const requestId = ++detailRequest.current;
-      trackButtonClick('notification_item_open');
       const shouldMarkRead = item.status === 'unread';
       const { url } = item?.target || {};
       const source = item?.target?.type;
 
+      if (source === 'link' && url)
+        trackProductLink(
+          'notification_center_dialog_open_notification',
+          url,
+          item.id
+        );
+      trackButtonClick('notification_item_open', { id: item.id });
       if (source === 'link' && url) {
         window.open(url, '_blank', 'noopener,noreferrer');
       }

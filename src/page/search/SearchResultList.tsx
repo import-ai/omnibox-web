@@ -216,7 +216,7 @@ export function SearchResultList({
                     value={item.id}
                     className={searchResultItemClassName}
                     onSelect={() => {
-                      trackButtonClick('search_result_select');
+                      trackButtonClick('search_result_select', { id: item.id });
                       if (shouldSkipNavigate()) {
                         return;
                       }
@@ -267,7 +267,7 @@ export function SearchResultList({
                 value={resourceId}
                 className={searchResultItemClassName}
                 onSelect={() => {
-                  trackButtonClick('search_result_select');
+                  trackButtonClick('search_result_select', { id: resourceId });
                   if (shouldSkipNavigate()) {
                     return;
                   }

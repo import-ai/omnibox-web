@@ -10,6 +10,7 @@ import {
 
 import type { ImageViewerItem } from '@/components/ImagePreviewDialog';
 import { externalImageLink } from '@/components/imageViewerActions';
+import { trackProductAction } from '@/lib/buttonInteraction';
 
 import {
   createResourceImagePreviewPlugin,
@@ -129,6 +130,7 @@ export function useResourceImagePreview(
               previousFocus: view.dom.ownerDocument.activeElement,
             };
             restoreRef.current = selected;
+            trackProductAction('product:image_preview');
             setPreview(selected);
             setOpen(true);
           },

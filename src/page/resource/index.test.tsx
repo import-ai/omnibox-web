@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
-import { act } from 'react';
+import posthog from 'posthog-js';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { placeLoadingLinkInSidebar } from '@/page/sidebar/placeLoadingLink';
@@ -8,6 +9,16 @@ import { placeLoadingLinkInSidebar } from '@/page/sidebar/placeLoadingLink';
 import ResourcePage from '.';
 
 const mockUseResource = jest.fn();
+
+jest.mock('posthog-js', () => ({ __loaded: true, capture: jest.fn() }));
+jest.mock('react-router-dom', () => ({
+  useParams: () => ({ namespace_id: 'namespace-a', resource_id: 'resource-a' }),
+  useLocation: () => ({
+    key: 'visit',
+    pathname: '/namespace-a/resource-a',
+    search: '',
+  }),
+}));
 
 jest.mock('@/page/sidebar/placeLoadingLink', () => ({
   placeLoadingLinkInSidebar: jest.fn(),
@@ -32,6 +43,7 @@ describe('ResourcePage', () => {
   let root: Root;
 
   beforeEach(() => {
+    window.history.replaceState({}, '', '/namespace-a/resource-a');
     mockUseResource.mockReturnValue({
       app: {},
       editPage: false,
@@ -50,6 +62,59 @@ describe('ResourcePage', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     jest.clearAllMocks();
+  });
+
+  it('waits for the displayed resource and only captures each displayed state once', async () => {
+    const initial = mockUseResource();
+    const render = async (overrides: Record<string, unknown>) => {
+      mockUseResource.mockReturnValue({ ...initial, ...overrides });
+      await act(async () =>
+        root.render(
+          <StrictMode>
+            <ResourcePage />
+          </StrictMode>
+        )
+      );
+    };
+    await render({ loading: true });
+    await render({ resource: { id: 'previous', resource_type: 'doc' } });
+    expect(posthog.capture).not.toHaveBeenCalled();
+    const resource = {
+      id: 'resource-a',
+      resource_type: 'link',
+      attrs: { url: 'https://github.com/example' },
+    };
+    await render({ resource });
+    await render({ resource: { ...resource } });
+    await render({ forbidden: true });
+    await render({ notFound: true });
+    expect(jest.mocked(posthog.capture).mock.calls).toEqual([
+      [
+        '$pageview',
+        {
+          page_id: 'resource_detail_page',
+          page_name: '资源详情页',
+          id: 'resource-a',
+          type: 'github',
+        },
+      ],
+      [
+        '$pageview',
+        {
+          page_id: 'resource_access_denied_page',
+          page_name: '资源无权限页',
+          id: 'resource-a',
+        },
+      ],
+      [
+        '$pageview',
+        {
+          page_id: 'resource_not_found_page',
+          page_name: '资源不存在页',
+          id: 'resource-a',
+        },
+      ],
+    ]);
   });
 
   it('adapts route resource data to the shared resource detail view', async () => {

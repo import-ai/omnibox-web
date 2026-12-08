@@ -264,6 +264,12 @@ function WorkspaceContent({
                 : 'invisible fixed inset-0 z-50 w-full translate-x-full bg-background'),
             previewReplacesResource && 'hidden'
           )}
+          data-product-dialog={
+            chatPreviewRoute && isMobile && workspaceOpen
+              ? 'copilot_overlay_dialog'
+              : undefined
+          }
+          data-product-overlay={chatPreviewRoute && isMobile ? '' : undefined}
           aria-hidden={chatPreviewRoute && !workspaceOpen}
           ref={setChatRouteElement}
         >

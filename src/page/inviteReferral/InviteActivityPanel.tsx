@@ -7,6 +7,7 @@ import { Button } from '@/components/Button';
 import { cn } from '@/lib/utils';
 import type { InviteOverview, InviteTask } from '@/service/inviteReferral';
 
+import { referralInteraction } from './businessEvents';
 import { CreditsHelp } from './CreditsHelp';
 import { InviteNote } from './InviteNote';
 import { InviteRuleArrow } from './InviteRuleArrow';
@@ -102,8 +103,19 @@ function NewcomerTasks({
                     locked &&
                       'border-border bg-background text-muted-foreground hover:bg-background hover:text-muted-foreground'
                   )}
+                  data-product-button="task"
+                  data-product-value={task.task_code}
                   disabled={completed || wechatBusy}
                   onClick={() => {
+                    referralInteraction(
+                      'invite_referral_page_task_button',
+                      'task',
+                      {
+                        task_module:
+                          tasks.audience === 'activation' ? 'gift' : 'tasks',
+                        task_code: task.task_code,
+                      }
+                    );
                     trackInviteReferralTaskClick(
                       tasks.audience,
                       task.task_code
@@ -241,8 +253,13 @@ export function InviteActivityPanel({
         <div className="px-2">
           <Button
             type="button"
+            data-product-button="invite"
             className="mt-3 h-12 w-full text-base shadow-none"
             onClick={() => {
+              referralInteraction(
+                'invite_referral_page_invite_button',
+                'invite'
+              );
               trackInviteReferralInviteNowClick();
               onInvite();
             }}

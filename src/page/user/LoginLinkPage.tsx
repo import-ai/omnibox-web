@@ -7,6 +7,7 @@ import { http } from '@/lib/request';
 import { setGlobalCredential } from '@/page/user/util';
 
 import {
+  captureDeliveryTokenFromUrl,
   failureKind,
   isWechatBrowser,
   leaveTo,
@@ -17,6 +18,7 @@ import {
   saveOAuthState,
   takeLoginRedirect,
   takeOAuthCallback,
+  takeSavedDeliveryToken,
 } from './loginLink';
 import WrapperPage from './WrapperPage';
 
@@ -54,6 +56,7 @@ export default function LoginLinkPage() {
     started.current = true;
     const callback = takeOAuthCallback();
     if (callback) {
+      const delivery = takeSavedDeliveryToken();
       if (!callback.valid) {
         setFailure('failed');
         return;
@@ -61,7 +64,11 @@ export default function LoginLinkPage() {
       http
         .post(
           '/wechat-oa/login',
-          { code: callback.code, state: callback.state },
+          {
+            code: callback.code,
+            state: callback.state,
+            ...(delivery ? { delivery } : {}),
+          },
           { mute: true }
         )
         .then((result: WechatOaLogin) => {
@@ -75,6 +82,7 @@ export default function LoginLinkPage() {
       setFailure('not_wechat');
       return;
     }
+    captureDeliveryTokenFromUrl();
     http
       .get('/wechat-oa/login/authorize', { mute: true })
       .then((result: WechatOaAuthorize) => {

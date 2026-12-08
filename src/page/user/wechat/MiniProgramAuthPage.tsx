@@ -3,7 +3,10 @@ import { useTranslation } from 'react-i18next';
 
 import { Spinner } from '@/components/ui/Spinner';
 
+import { isMiniProgramEnvironment } from '../wechatOaComplete';
 import WrapperPage from '../WrapperPage';
+import ClipReopenButton from './ClipReopenButton';
+import { rememberClipReopenEntry } from './clipReopenEntry';
 import { completeClipSignIn } from './clipSignIn';
 import { completeMiniProgramSignIn } from './miniProgramSignIn';
 
@@ -24,12 +27,13 @@ export default function MiniProgramAuthPage() {
     if (params.has('clip_code')) {
       const clipCode = params.get('clip_code');
       const wxCode = params.get('wx_code');
+      if (isMiniProgramEnvironment()) rememberClipReopenEntry(clipCode);
       history.replaceState(
         history.state,
         '',
         location.pathname + location.search
       );
-      if (!clipCode || !wxCode) {
+      if (!clipCode) {
         setClipFailed(true);
         return;
       }
@@ -63,6 +67,7 @@ export default function MiniProgramAuthPage() {
         <p className="text-center text-sm" role="status">
           {t('login.clip_login_failed')}
         </p>
+        <ClipReopenButton />
         <a className="text-center text-sm underline" href="/">
           {t('login.product_name')}
         </a>

@@ -1,5 +1,8 @@
 import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
-import { setGlobalCredential } from '@/page/user/util';
+import {
+  notifyAuthenticationCompleted,
+  setGlobalCredential,
+} from '@/page/user/util';
 
 import { establishServerSession } from '../session';
 
@@ -13,7 +16,7 @@ export async function completeMiniProgramSignIn(
   token: string,
   redirect: string | null
 ): Promise<string> {
-  setGlobalCredential(uid, token);
-  await establishServerSession();
+  setGlobalCredential(uid, token, { pendingVerification: true });
+  if ((await establishServerSession()) === uid) notifyAuthenticationCompleted();
   return getAuthSuccessRedirect(redirect);
 }

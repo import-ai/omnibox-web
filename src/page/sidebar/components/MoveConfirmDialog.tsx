@@ -5,6 +5,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 interface MoveConfirmDialogProps {
   open: boolean;
   count: number;
+  targetId?: string | null;
   targetName: string;
   loading?: boolean;
   onConfirm: () => Promise<void>;
@@ -14,6 +15,7 @@ interface MoveConfirmDialogProps {
 export function MoveConfirmDialog({
   open,
   count,
+  targetId,
   targetName,
   loading = false,
   onConfirm,
@@ -23,6 +25,10 @@ export function MoveConfirmDialog({
 
   return (
     <ConfirmDialog
+      dialogAnalytics={{
+        'data-product-dialog': 'resource_move_confirm_dialog',
+        'data-dialog-params': JSON.stringify({ count, target_id: targetId }),
+      }}
       open={open}
       title={t('batch.move_confirm_title', {
         count,

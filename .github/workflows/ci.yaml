@@ -142,6 +142,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        env:
+          POSTHOG_ENV: ${{ startsWith(github.ref, 'refs/tags/v') && 'PROD' || github.event_name == 'pull_request' && 'TEST' || 'PRE' }}
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -149,4 +151,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
+            VITE_POSTHOG_HOST=${{ env.POSTHOG_ENV != 'PRE' && vars[format('POSTHOG_HOST_{0}', env.POSTHOG_ENV)] || '' }}
+            VITE_POSTHOG_PROJECT_TOKEN=${{ env.POSTHOG_ENV != 'PRE' && vars[format('POSTHOG_PROJECT_TOKEN_{0}', env.POSTHOG_ENV)] || '' }}
           platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
