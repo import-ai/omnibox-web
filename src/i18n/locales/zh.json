@@ -156,6 +156,7 @@
     "back": "返回",
     "expand_tags": "展开全部通知类型",
     "collapse_tags": "收起通知类型",
+    "gift_space_unavailable": "无法访问该空间，可能已失去权限或空间已删除。",
     "notification_type": "通知类型",
     "created_at": "创建时间",
     "tags": {
@@ -165,7 +166,8 @@
       "marketing": "营销活动",
       "changelog": "更新日志",
       "survey": "问卷调研",
-      "activity_reward": "活动奖励"
+      "activity_reward": "活动奖励",
+      "entitlement_gift": "权益赠送"
     }
   },
   "welcome": {
@@ -1631,11 +1633,13 @@
       "hours": "小时"
     },
     "credits_title": "猫粮",
+    "activity_permanent": "永久有效",
     "ledger_title": "猫粮明细",
     "ledger_empty": "暂无猫粮明细",
     "ledger_failed": "猫粮明细加载失败，请稍后重试",
     "ledger_total": "每页 20 条 · 共 {{total}} 条",
     "activity_types": {
+      "admin_gift": "后台赠送",
       "reward": "奖励猫粮",
       "subscription": "订阅猫粮",
       "subscription_basic": "基础版订阅猫粮",

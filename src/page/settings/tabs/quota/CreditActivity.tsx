@@ -32,6 +32,19 @@ interface Activity {
   thinking_level?: string | null;
   occurred_at: string;
   amount: number;
+  expires_at?: string | null;
+  source?: 'admin_gift' | 'subscription';
+}
+
+function getActivityType(item: Activity) {
+  if (item.source === 'admin_gift') return 'quota.activity_types.admin_gift';
+  if (
+    item.event_type === 'subscription' &&
+    (item.subscription_tier === 'basic' || item.subscription_tier === 'premium')
+  ) {
+    return `quota.activity_types.subscription_${item.subscription_tier}`;
+  }
+  return `quota.activity_types.${item.event_type}`;
 }
 
 export function CreditActivity({ namespaceId }: { namespaceId: string }) {
@@ -167,13 +180,7 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                 <TableRow key={item.id} className="h-[68px]">
                   <TableCell>
                     <p className="text-sm leading-[21px]">
-                      {item.event_type === 'subscription' &&
-                      (item.subscription_tier === 'basic' ||
-                        item.subscription_tier === 'premium')
-                        ? t(
-                            `quota.activity_types.subscription_${item.subscription_tier}`
-                          )
-                        : t(`quota.activity_types.${item.event_type}`)}
+                      {t(getActivityType(item))}
                       {item.event_type === 'agent' && item.thinking_level && (
                         <>
                           {' '}
@@ -194,6 +201,12 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                         'yyyy-MM-dd HH:mm:ss'
                       )}
                     </time>
+                    {item.source === 'admin_gift' &&
+                      item.expires_at === null && (
+                        <p className="text-xs text-muted-foreground">
+                          {t('quota.activity_permanent')}
+                        </p>
+                      )}
                   </TableCell>
                   <TableCell
                     className={`text-right text-sm font-medium tabular-nums ${item.amount > 0 ? 'text-blue-500' : ''}`}
