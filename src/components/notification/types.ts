@@ -11,6 +11,9 @@ export interface NotificationItemDto {
   target: {
     id?: string | number;
     resource_id?: string;
+    namespace_id?: string;
+    section?: string;
+    label?: string;
     type: string;
     url?: string;
     target?: string;
