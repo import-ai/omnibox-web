@@ -15,6 +15,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { usePaywall } from '@/components/paywall/paywallContext';
 import { WorkspaceResourcePicker } from '@/components/resourcePicker';
 import type { ResourceMeta } from '@/interface';
+import {
+  buttonTraceHeaders,
+  trackProductAction,
+} from '@/lib/buttonInteraction';
 import { normalizeResourceMeta } from '@/lib/resourceMeta';
 import { cn } from '@/lib/utils';
 import DecisionInput from '@/page/chat/chat-input/DecisionInput';
@@ -296,6 +300,11 @@ export default function ChatArea(props: IProps) {
         draftScope
       );
       if (!finishPreparation) return;
+      trackProductAction('product:send', {
+        has_value: Boolean(v),
+        image_count: imagesRef.current.length,
+      });
+      const traceparent = buttonTraceHeaders()?.traceparent;
       const submission = Symbol();
       submittingRef.current = submission;
       setIsSubmitting(true);
@@ -338,6 +347,7 @@ export default function ChatArea(props: IProps) {
         else clearPreparedDraft();
         try {
           await (steerMessage ?? sendMessage)({
+            ...(traceparent && { traceparent }),
             query: v,
             ...(composerSurface === 'home' &&
               isOnboardingQuery &&

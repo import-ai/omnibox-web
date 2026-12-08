@@ -315,6 +315,10 @@ export default function InviteForm(props: InviteFormProps) {
         )}
       </div>
       <Button
+        data-dialog-values={JSON.stringify({
+          recipient_count: selectedRecipients.length,
+          permission,
+        })}
         trackName="resource_member_submit"
         loading={loading}
         disabled={!visible || !optionsReady}

@@ -24,6 +24,7 @@ import {
 } from '../../conversation/MessageDetailsContext';
 
 interface IProps {
+  messageId?: string;
   index: number;
   citations: Citation[];
 }
@@ -76,12 +77,21 @@ export function CitationsSheet(props: IProps) {
       }}
     >
       <SheetTrigger asChild>
-        <Button trackName="chat_citation_open" variant="outline" size="sm">
+        <Button
+          data-product-button="citation_open"
+          trackName="chat_citation_open"
+          variant="outline"
+          size="sm"
+        >
           {citations.length} {t('chat.citations')}
           {plural} <ChevronRight />
         </Button>
       </SheetTrigger>
       <SheetContent
+        data-product-dialog="chat_citations_dialog"
+        data-dialog-params={JSON.stringify({
+          message_id: props.messageId,
+        })}
         onPointerDownOutside={onOverlayClose('chat_overlay_close', 'citation')}
         className="p-0"
       >

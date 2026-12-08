@@ -70,7 +70,7 @@ describe('VerifyOtpPage', () => {
       code: '123456',
       source: 'link',
     });
-    expect(completeAuthRedirect).toHaveBeenCalledWith(account, null);
+    expect(completeAuthRedirect).toHaveBeenCalledWith(account, null, 'email');
   });
 
   it('keeps the existing redirect for a verification link without an invite', async () => {

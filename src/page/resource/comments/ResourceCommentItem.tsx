@@ -394,6 +394,9 @@ export function ResourceCommentItem({
                 {t('resource_comments.cancel')}
               </Button>
               <Button
+                data-dialog-values={JSON.stringify({
+                  has_value: Boolean(content.trim()),
+                })}
                 trackName="resource_comment_save"
                 type="button"
                 size="sm"

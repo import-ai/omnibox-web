@@ -15,6 +15,8 @@ jest.mock('react-i18next', () => ({
 }));
 jest.mock('react-router-dom', () => ({
   useOutletContext: () => mockOutletContext,
+  useParams: () => ({ share_id: 'share-1' }),
+  useLocation: () => ({ key: 'test', pathname: '/s/share-1', search: '' }),
 }));
 jest.mock('@/components/loading', () => 'div');
 jest.mock('@/lib/utils', () => ({

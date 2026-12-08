@@ -549,6 +549,7 @@ export function APIKeyForm() {
           onOpenChange={handleCreateDialogOpenChange}
         >
           <DialogContent
+            data-product-dialog="api_key_create_dialog"
             closeDisabled={creating}
             outsideCloseTrackName="settings_overlay_close"
             outsideCloseTarget="api_key"
@@ -603,6 +604,15 @@ export function APIKeyForm() {
               </Button>
               <Button
                 trackName="settings_api_key_create"
+                data-dialog-values={JSON.stringify({
+                  resource_scope: formData.resource_scope ?? 'resource',
+                  permission_count: buildPermissionPayload(
+                    formData.permissions
+                  ).reduce(
+                    (count, entry) => count + entry.permissions.length,
+                    0
+                  ),
+                })}
                 onClick={handleCreateAPIKey}
                 loading={creating}
                 variant="default"
@@ -618,6 +628,7 @@ export function APIKeyForm() {
           onOpenChange={handleUpdateDialogOpenChange}
         >
           <DialogContent
+            data-product-dialog="api_key_edit_dialog"
             closeDisabled={updating}
             outsideCloseTrackName="settings_overlay_close"
             outsideCloseTarget="api_key"
@@ -672,6 +683,16 @@ export function APIKeyForm() {
               </Button>
               <Button
                 trackName="settings_api_key_save"
+                data-dialog-values={JSON.stringify({
+                  resource_scope: formData.resource_scope ?? 'resource',
+                  permission_count: buildPermissionPayload(
+                    formData.permissions,
+                    editingKey?.attrs.permissions
+                  ).reduce(
+                    (count, entry) => count + entry.permissions.length,
+                    0
+                  ),
+                })}
                 onClick={handleUpdateAPIKey}
                 loading={updating}
                 variant="default"
@@ -770,7 +791,10 @@ export function APIKeyForm() {
                     >
                       <Trash />
                     </IconButton>
-                    <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm rounded-md">
+                    <AlertDialogContent
+                      data-product-dialog="api_key_delete_dialog"
+                      className="w-[85%] max-w-sm sm:max-w-sm rounded-md"
+                    >
                       <AlertDialogHeader>
                         <AlertDialogTitle>
                           {t('api_key.delete.confirm.title')}

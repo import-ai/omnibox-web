@@ -1,0 +1,293 @@
+/** @jest-environment jsdom */
+
+import { TextDecoder } from 'node:util';
+
+import posthog from 'posthog-js';
+
+import { http } from '@/lib/request';
+import {
+  notifyAuthenticationCompleted,
+  removeGlobalCredential,
+  setGlobalCredential,
+} from '@/page/user/util';
+
+import { capturePageView, resourcePageType } from './pageViews';
+import {
+  captureAuthButton,
+  captureProductException,
+  initProductAnalytics,
+  restoreProductAnalyticsUser,
+  syncProductAnalyticsUsername,
+} from './productAnalytics';
+
+jest.mock('posthog-js', () => ({
+  init: jest.fn(),
+  capture: jest.fn(),
+  captureException: jest.fn(),
+  identify: jest.fn(),
+  get_property: jest.fn(),
+  reset: jest.fn(),
+  setPersonProperties: jest.fn(),
+}));
+jest.mock('@/lib/request', () => ({ http: { get: jest.fn() } }));
+jest.mock('@/page/chat/conversation/conversationCache', () => ({
+  clearConversationCache: jest.fn(),
+}));
+
+const userId = 'user-123';
+const claims = Buffer.from(
+  JSON.stringify({ sub: userId, username: '小黑' })
+).toString('base64url');
+const token = `header.${claims}.signature`;
+
+beforeAll(() => {
+  Object.assign(globalThis, { TextDecoder });
+  initProductAnalytics('test-project', 'https://posthog.example.test', false);
+});
+
+afterEach(() => {
+  localStorage.clear();
+  jest.resetAllMocks();
+});
+
+it('uses explicit pageviews and removes titles and credentials from event and person URLs', () => {
+  const options = jest.mocked(posthog.init).mock.calls[0][1];
+  expect(options?.autocapture).toBe(false);
+  expect(options?.capture_pageview).toBe(false);
+  expect(options?.capture_pageleave).toBe(true);
+  expect(typeof options?.before_send).toBe('function');
+
+  localStorage.setItem('uid', userId);
+  const event = {
+    uuid: 'pageview-1',
+    event: '$pageview',
+    properties: {
+      $current_url:
+        'https://example.test/user/auth/confirm?code=secret#token=secret',
+    },
+  };
+  const beforeSend = options?.before_send;
+  if (typeof beforeSend !== 'function') throw new Error('Missing before_send');
+  beforeSend(event);
+
+  expect(event.properties).toEqual({
+    $current_url: 'https://example.test/user/auth/confirm',
+    user_id: userId,
+  });
+
+  const registration = {
+    ...event,
+    properties: {
+      $pathname: '/user/sign-up/',
+      $current_url: 'https://example.test/user/sign-up/?invite_code=test',
+      title: '创建账户',
+      page_id: 'register_page',
+      page_name: '注册页',
+    },
+  };
+  beforeSend(registration);
+  expect(registration.properties).toEqual({
+    $pathname: '/user/sign-up/',
+    $current_url: 'https://example.test/user/sign-up/',
+    page_id: 'register_page',
+    page_name: '注册页',
+    user_id: userId,
+  });
+
+  capturePageView('register_page', {}, window.location.pathname);
+  const leave = beforeSend({
+    event: '$pageleave',
+    uuid: 'pageleave-1',
+    properties: { $prev_pageview_duration: 8.5 },
+  });
+  expect(leave?.properties).toEqual({
+    page_id: 'register_page',
+    page_name: '注册页',
+    $prev_pageview_duration: 8.5,
+  });
+
+  const inviteUrl = 'https://example.test/user/accept-invite';
+  const identify = {
+    uuid: 'identify-1',
+    event: '$identify',
+    properties: {
+      $current_url: inviteUrl + '?token=secret',
+      $session_entry_url: inviteUrl + '?token=secret',
+    },
+    $set_once: {
+      $current_url: inviteUrl + '?token=secret',
+      $initial_current_url: inviteUrl + '#token=secret',
+      $referrer: '$direct',
+      username: '小黑',
+    },
+  };
+  beforeSend(identify);
+  expect(identify.properties).toEqual({ $session_entry_url: inviteUrl });
+  expect(identify.$set_once).toEqual({
+    $current_url: inviteUrl,
+    $initial_current_url: inviteUrl,
+    $referrer: '$direct',
+    username: '小黑',
+  });
+  expect(posthog.identify).not.toHaveBeenCalled();
+});
+
+it('classifies resource metadata without sending filenames or URLs as the type', () => {
+  expect(
+    resourcePageType({
+      id: 'file',
+      resource_type: 'file',
+      attrs: { original_name: '测试.PDF' },
+    })
+  ).toBe('pdf');
+  expect(
+    resourcePageType({
+      id: 'file',
+      resource_type: 'file',
+      attrs: { mimetype: 'application/pdf' },
+    })
+  ).toBe('pdf');
+  expect(
+    resourcePageType({
+      id: 'link',
+      resource_type: 'link',
+      url: 'https://www.zhihu.com/question/1',
+    })
+  ).toBe('zhihu');
+  expect(
+    resourcePageType({
+      id: 'link',
+      resource_type: 'link',
+      attrs: { url: 'https://notgithub.com' },
+    })
+  ).toBe('link');
+});
+
+it('sends registration IDs and Chinese names and includes the method on submit', () => {
+  expect(captureAuthButton('register', 'email')).toBeUndefined();
+  const headers = captureAuthButton('register', 'submit', 'email');
+  expect(headers?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  expect(jest.mocked(posthog.capture).mock.calls).toEqual([
+    [
+      'button_click',
+      {
+        page_id: 'register_page',
+        page_name: '注册页',
+        button_id: 'register_page_email_button',
+        button_name: '注册页_使用邮箱注册',
+      },
+    ],
+    [
+      'button_click',
+      {
+        page_id: 'register_page',
+        page_name: '注册页',
+        button_id: 'register_page_submit_button',
+        button_name: '注册页_注册',
+        method: 'email',
+        trace_id: headers?.traceparent.split('-')[1],
+      },
+    ],
+  ]);
+  const next = captureAuthButton('login', 'submit', 'phone');
+  const nextId = next?.traceparent.split('-')[1];
+  expect(nextId).toMatch(/^[a-f0-9]{32}$/);
+  expect(nextId).not.toBe(headers?.traceparent.split('-')[1]);
+  expect(posthog.capture).toHaveBeenLastCalledWith('button_click', {
+    page_id: 'login_page',
+    page_name: '登录页',
+    button_id: 'login_page_submit_button',
+    button_name: '登录页_使用密码登录',
+    method: 'phone',
+    trace_id: nextId,
+  });
+});
+
+it('identifies once on authentication', () => {
+  setGlobalCredential(userId, token);
+
+  expect(posthog.identify).toHaveBeenCalledTimes(1);
+  expect(posthog.identify).toHaveBeenCalledWith(userId, { username: '小黑' });
+  expect(posthog.capture).not.toHaveBeenCalled();
+});
+
+it('identifies a restored cookie session only once', () => {
+  restoreProductAnalyticsUser(userId);
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+  restoreProductAnalyticsUser(userId);
+
+  expect(posthog.identify).toHaveBeenCalledTimes(1);
+  expect(posthog.identify).toHaveBeenCalledWith(userId);
+  expect(posthog.reset).not.toHaveBeenCalled();
+});
+
+it('resets a different identity before identifying the restored account', () => {
+  jest.mocked(posthog.get_property).mockReturnValue('previous-user');
+  restoreProductAnalyticsUser(userId);
+
+  expect(posthog.identify).toHaveBeenCalledWith(userId);
+  expect(jest.mocked(posthog.reset).mock.invocationCallOrder[0]).toBeLessThan(
+    jest.mocked(posthog.identify).mock.invocationCallOrder[0]
+  );
+});
+
+it('waits for authentication to be confirmed and resets on logout', () => {
+  setGlobalCredential(userId, token, { pendingVerification: true });
+  expect(posthog.identify).not.toHaveBeenCalled();
+
+  notifyAuthenticationCompleted();
+  expect(posthog.identify).toHaveBeenCalledWith(userId, { username: '小黑' });
+
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+  removeGlobalCredential();
+  expect(posthog.reset).toHaveBeenCalledTimes(1);
+});
+
+it('sets the saved username without another request or identify call', async () => {
+  localStorage.setItem('uid', userId);
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+
+  await syncProductAnalyticsUsername(userId, 'Updated');
+
+  expect(posthog.setPersonProperties).toHaveBeenCalledWith({
+    username: 'Updated',
+  });
+  expect(http.get).not.toHaveBeenCalled();
+  expect(posthog.identify).not.toHaveBeenCalled();
+});
+
+it('keeps a saved username when the login fallback finishes later', async () => {
+  localStorage.setItem('uid', userId);
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+  jest.mocked(http.get).mockResolvedValue({ id: userId, username: 'Old' });
+
+  const fallback = syncProductAnalyticsUsername(userId);
+  await syncProductAnalyticsUsername(userId, 'Updated');
+  await fallback;
+
+  expect(http.get).toHaveBeenCalledTimes(1);
+  expect(posthog.setPersonProperties).toHaveBeenCalledTimes(1);
+  expect(posthog.setPersonProperties).toHaveBeenCalledWith({
+    username: 'Updated',
+  });
+});
+
+it('ignores a username response that finishes after the account has changed', async () => {
+  localStorage.setItem('uid', userId);
+  jest.mocked(posthog.get_property).mockReturnValue(userId);
+  jest.mocked(http.get).mockResolvedValue({ id: userId, username: 'Updated' });
+
+  const rename = syncProductAnalyticsUsername(userId);
+  localStorage.setItem('uid', 'another-user');
+  await rename;
+
+  expect(posthog.setPersonProperties).not.toHaveBeenCalled();
+});
+
+it('reports a caught exception via the PostHog exception API', () => {
+  const error = new Error('Failed to render route');
+
+  captureProductException(error);
+
+  expect(posthog.captureException).toHaveBeenCalledWith(error);
+});

@@ -82,6 +82,8 @@ export function TaskActions({
           <TooltipTrigger asChild>
             {canRedirect && task.attrs?.resource_id ? (
               <Link
+                data-dialog-button="task_resource"
+                data-product-value={task.attrs.resource_id}
                 to={`/${namespaceId}/${task.attrs.resource_id}`}
                 reloadDocument
                 className={cn(
@@ -121,7 +123,10 @@ export function TaskActions({
             <TooltipContent side="top">{t('cancel')}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="task_cancel_dialog"
+          data-dialog-params={JSON.stringify({ task_id: task.id })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('tasks.confirm_cancel_title')}

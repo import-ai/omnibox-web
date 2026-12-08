@@ -3,6 +3,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { FORCE_PRIVATE_SEARCH } from '@/const';
 import { ResourceMeta } from '@/interface.ts';
 import {
+  beginChat,
+  bindChatMessage,
+  finishChat,
+} from '@/lib/chatBusinessEvents';
+import {
   chatErrorDetails,
   isChatCancellation,
   isTransientChatError,
@@ -238,6 +243,8 @@ export interface AskOutcome {
 }
 
 export interface AskOptions {
+  analyticsSurface?: string;
+  traceparent?: string;
   approvalMode?: ChatRequestBody['approval_mode'];
   // Report a pending decision in the outcome instead of showing it as an
   // error, so the caller can decide it and send the message again.
@@ -340,6 +347,10 @@ export function ask(
   let serverAccepted = false;
   let assistantId: string | undefined;
   let streamError = false;
+  const analyticsId =
+    query.trim() && !tool_call?.decisions?.length
+      ? (pendingId ?? uuidv4())
+      : undefined;
   const errorStage = tool_call?.decisions?.length ? 'decision' : 'stream';
   const outcome: AskOutcome = { failed: false, requestId: pendingId };
 
@@ -416,7 +427,17 @@ export function ask(
         } else if (chatResponse.role === OpenAIMessageRole.ASSISTANT)
           assistantId = chatResponse.id;
       }
+      if (
+        chatResponse.response_type === 'bos' &&
+        (chatResponse.role === 'user' || chatResponse.role === 'assistant')
+      )
+        bindChatMessage(analyticsId, chatResponse.id, chatResponse.role);
+      if (chatResponse.response_type === 'stopped')
+        finishChat(analyticsId, 'cancelled');
+      if (chatResponse.response_type === 'done' && !streamError)
+        finishChat(analyticsId, 'success');
       if (chatResponse.response_type === 'error') {
+        finishChat(analyticsId, 'failed', chatResponse.code);
         streamError = true;
         outcome.failed = true;
         outcome.errorMessage = chatResponse.message;
@@ -459,12 +480,25 @@ export function ask(
         pendingDisplayParts = undefined;
       }
     },
-    streamCancelUrl(url)
+    streamCancelUrl(url),
+    undefined,
+    options.traceparent
   );
   return {
     ...transport,
     outcome,
+    cancel: async () => {
+      await transport.cancel();
+      finishChat(analyticsId, 'cancelled');
+    },
     start: async () => {
+      if (analyticsId)
+        beginChat(
+          analyticsId,
+          conversationId,
+          options.analyticsSurface ?? 'conversation',
+          options.traceparent
+        );
       try {
         await transport.start();
         if (
@@ -484,6 +518,7 @@ export function ask(
           outcome.transientError = true;
           return;
         }
+        finishChat(analyticsId, 'failed', chatErrorDetails(error).code);
         if (!streamError) {
           let id = pendingId;
           if (acceptedId) {

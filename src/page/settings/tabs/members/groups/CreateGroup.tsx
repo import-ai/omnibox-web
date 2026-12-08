@@ -37,6 +37,11 @@ export default function CreateGroup(props: IProps) {
       </SettingPageButton>
       <Dialog open={data.open} onOpenChange={onToggle}>
         <DialogContent
+          data-product-dialog="member_group_form_dialog"
+          data-dialog-params={JSON.stringify({
+            mode: data.id ? 'edit' : 'create',
+            group_id: data.id,
+          })}
           outsideCloseTrackName="settings_overlay_close"
           outsideCloseTarget="group"
           className="w-[90%] max-w-sm sm:max-w-sm p-4 sm:p-6"

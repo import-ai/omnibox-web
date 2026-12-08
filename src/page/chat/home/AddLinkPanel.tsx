@@ -294,6 +294,7 @@ export function AddLinkPanel({
       </div>
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
         <DialogContent
+          data-product-dialog="chat_import_destination_dialog"
           outsideCloseTrackName="chat_overlay_close"
           outsideCloseTarget="link"
           className="w-[480px] max-w-[90%] gap-2 overflow-hidden bg-popover px-4 pt-8 pb-5 sm:max-w-[480px]"

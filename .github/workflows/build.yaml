@@ -45,6 +45,8 @@ jobs:
           push: false
           tags: app:test
           build-args: |
+            VITE_POSTHOG_HOST=${{ vars.POSTHOG_HOST_TEST }}
+            VITE_POSTHOG_PROJECT_TOKEN=${{ vars.POSTHOG_PROJECT_TOKEN_TEST }}
           platforms: |
             linux/amd64
             linux/arm64

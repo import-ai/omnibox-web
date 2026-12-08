@@ -53,6 +53,7 @@ function AgreementText({
       components={{
         terms: (
           <a
+            data-product-button="terms"
             href="https://www.omnibox.pro/s/w3A0gJXVUI"
             target="_blank"
             rel="noopener noreferrer"
@@ -62,6 +63,7 @@ function AgreementText({
         ),
         privacy: (
           <a
+            data-product-button="privacy"
             href="https://www.omnibox.pro/s/qYdPydLfW7"
             target="_blank"
             rel="noopener noreferrer"
@@ -150,6 +152,7 @@ export function AgreementConsentProvider({
       {children}
       <Dialog open={open} onOpenChange={value => !value && cancel()}>
         <DialogContent
+          data-product-dialog="auth_agreement_dialog"
           onPointerDownOutside={onOverlayClose(
             'user_overlay_close',
             'agreement'

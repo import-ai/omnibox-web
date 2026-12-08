@@ -148,6 +148,7 @@ export function InviteReferralContent() {
             {showRecords ? (
               <button
                 type="button"
+                data-product-button="back"
                 aria-label={t('login.back')}
                 className="flex size-11 items-center justify-center rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={event => {
@@ -163,6 +164,7 @@ export function InviteReferralContent() {
             ) : activationEntry ? (
               <button
                 type="button"
+                data-product-button="back"
                 aria-label={t('login.back')}
                 className="flex size-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={event => {
@@ -190,6 +192,7 @@ export function InviteReferralContent() {
             {!showRecords && (
               <button
                 type="button"
+                data-product-button="records"
                 className="flex min-h-11 items-end pb-1 text-xs font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={event => {
                   trackButtonClick('invite_referral_page_select');
@@ -211,6 +214,7 @@ export function InviteReferralContent() {
             {activationEntry ? (
               <button
                 type="button"
+                data-product-button="back"
                 aria-label={t('login.back')}
                 className="flex size-8 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={event => {

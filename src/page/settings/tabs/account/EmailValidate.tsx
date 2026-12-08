@@ -28,6 +28,7 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import isEmail from '@/lib/isEmail';
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
@@ -83,7 +84,14 @@ function EmailInputStep({
         </div>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleSubmit)} className="w-full">
+          <form
+            onSubmit={dialogFormSubmit(
+              'submit',
+              form.handleSubmit,
+              handleSubmit
+            )}
+            className="w-full"
+          >
             <FormField
               control={form.control}
               name="email"

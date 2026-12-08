@@ -457,7 +457,10 @@ export function ApplicationsForm({
 
   return (
     <>
-      <div className="space-y-2">
+      <div
+        data-business-target={active ? 'applications' : undefined}
+        className="space-y-2"
+      >
         <div className="flex flex-col gap-2.5">
           <h3 className="text-base font-semibold text-foreground">
             {t('applications.title')}
@@ -680,7 +683,14 @@ export function ApplicationsForm({
           }
         }}
       >
-        <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+        <AlertDialogContent
+          data-product-dialog="app_binding_confirm_dialog"
+          data-dialog-params={JSON.stringify({
+            app_id: currentAppId,
+            mode: confirmAction,
+          })}
+          className="w-[85%] max-w-sm sm:max-w-sm"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(

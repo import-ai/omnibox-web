@@ -21,6 +21,11 @@ import {
 import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
+import { failAction } from './businessEvents';
+import { buttonTraceHeaders } from './buttonInteraction';
+import { reconcileChatHistory } from './chatBusinessEvents';
+import { resourceWrite } from './resourceBusinessEvents';
+
 export interface RequestConfig extends AxiosRequestConfig {
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
@@ -35,6 +40,11 @@ export interface RequestConfig extends AxiosRequestConfig {
   // caller reports itself and that carry no distinguishing code.
   muteWhen?: (error: AxiosError) => boolean;
 }
+
+const pendingWrites = new WeakMap<
+  object,
+  NonNullable<ReturnType<typeof resourceWrite>>
+>();
 
 const request: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -92,6 +102,12 @@ request.interceptors.request.use(
     if ((config as RequestConfig).traceScopeValid?.() === false) {
       throw new axios.CanceledError('Trace scope changed');
     }
+    const write = resourceWrite(
+      (config.method ?? 'get').toUpperCase(),
+      config.url ?? '',
+      config.data
+    );
+    if (write) pendingWrites.set(config, write);
     return config;
   },
   error => {
@@ -117,6 +133,13 @@ function handleTokenError(redirect: boolean) {
 
 request.interceptors.response.use(
   (response: AxiosResponse) => {
+    const history =
+      response.config.method === 'get' &&
+      /^\/(?:namespaces|shares)\/[^/]+\/conversations\/([^/]+)\/messages$/.exec(
+        response.config.url ?? ''
+      );
+    if (history) reconcileChatHistory(history[1], response.data);
+    pendingWrites.get(response.config)?.success(response.data);
     rememberBehaviorUpload(
       response.config.url || '',
       response.config.headers as Record<string, string>,
@@ -125,6 +148,8 @@ request.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError) => {
+    const write = error.config && pendingWrites.get(error.config);
+    if (write) failAction(write.finish, error);
     if (axios.isCancel(error)) {
       return Promise.reject(error);
     }
@@ -200,34 +225,47 @@ request.interceptors.response.use(
   }
 );
 
+function tracedConfig(url: string, config?: RequestConfig) {
+  if (
+    /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
+    /^\/?trace(?:[/?#]|$)/.test(url) ||
+    config?.headers?.traceparent
+  )
+    return config;
+  const headers = buttonTraceHeaders();
+  return headers
+    ? { ...config, headers: { ...config?.headers, ...headers } }
+    : config;
+}
+
 // Encapsulated request methods
 export const http = {
   get: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.get<T>(url, config);
+    return request.get<T>(url, tracedConfig(url, config));
   },
   post: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.post<T>(url, data, config);
+    return request.post<T>(url, data, tracedConfig(url, config));
   },
   put: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.put<T>(url, data, config);
+    return request.put<T>(url, data, tracedConfig(url, config));
   },
   patch: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.patch<T>(url, data, config);
+    return request.patch<T>(url, data, tracedConfig(url, config));
   },
   delete: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.delete<T>(url, config);
+    return request.delete<T>(url, tracedConfig(url, config));
   },
 };
 

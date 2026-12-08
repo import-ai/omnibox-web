@@ -119,7 +119,9 @@ export default function OAuthAuthorizePage() {
         )}
         {callback ? (
           <Button trackName="oauth_desktop_navigate" asChild className="w-full">
-            <a href={callback}>{t('desktop_auth.return')}</a>
+            <a data-product-link="return_to_app" href={callback}>
+              {t('desktop_auth.return')}
+            </a>
           </Button>
         ) : (
           account && (

@@ -6,7 +6,12 @@ import { toast } from 'sonner';
 import { AppleIcon } from '@/assets/icons/AppleIcon';
 import { Button } from '@/components/Button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
+import { observeAppleAuthorization } from '@/lib/appleAuthorizationWindow';
 import { getLangOnly } from '@/lib/lang';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
 
@@ -61,6 +66,7 @@ export default function Apple(props: IProps) {
   const authConfigRef = useRef<any>(null);
   const configRequestRef = useRef(0);
   const configLoadingRef = useRef(false);
+  const traceHeadersRef = useRef<AuthTraceHeaders>(undefined);
   const returnedRef = useRef<(() => void) | null>(null);
   const signingInRef = useRef(false);
 
@@ -99,13 +105,13 @@ export default function Apple(props: IProps) {
     };
   }, [i18n, t]);
 
-  const loadAuthConfig = useCallback(() => {
+  const loadAuthConfig = useCallback((headers?: AuthTraceHeaders) => {
     const requestId = ++configRequestRef.current;
     configLoadingRef.current = true;
     authConfigRef.current = null;
     setConfigStatus('loading');
     http
-      .get('/apple/auth-config')
+      .get('/apple/auth-config', { headers })
       .then(config => {
         if (requestId !== configRequestRef.current) return;
         authConfigRef.current = config;
@@ -138,15 +144,19 @@ export default function Apple(props: IProps) {
       returnedRef.current?.();
       const data = event.detail as AppleAuthResponse;
       http
-        .post('/apple/callback', {
-          code: data.authorization.code,
-          id_token: data.authorization.id_token,
-          state: data.authorization.state,
-          user: data.user,
-          lang: i18n.language,
-        })
+        .post(
+          '/apple/callback',
+          {
+            code: data.authorization.code,
+            id_token: data.authorization.id_token,
+            state: data.authorization.state,
+            user: data.user,
+            lang: i18n.language,
+          },
+          { headers: traceHeadersRef.current }
+        )
         .then(async res => {
-          await completeAuthRedirect(res, redirect);
+          await completeAuthRedirect(res, redirect, 'apple');
         });
     };
     const handleFailure = (event: CustomEvent) => {
@@ -190,10 +200,11 @@ export default function Apple(props: IProps) {
       : 'login.login_use_apple'
   );
 
-  const loginWithApple = () => {
+  const loginWithApple = (headers?: AuthTraceHeaders) => {
     const config = authConfigRef.current;
     if (!config || !window.AppleID || signingInRef.current) return;
 
+    traceHeadersRef.current = headers;
     signingInRef.current = true;
     setLoading(true);
     try {
@@ -207,7 +218,9 @@ export default function Apple(props: IProps) {
       });
       const returned = createAuthPageReturnNotifier(mode);
       returnedRef.current = returned;
-      void Promise.resolve(window.AppleID.auth.signIn())
+      void Promise.resolve(
+        observeAppleAuthorization(mode, () => window.AppleID!.auth.signIn())
+      )
         .catch(error => {
           if (
             ['user_cancelled_authorize', 'popup_closed_by_user'].includes(
@@ -229,11 +242,12 @@ export default function Apple(props: IProps) {
 
   const handleClick = () => {
     if (configLoadingRef.current || signingInRef.current) return;
+    const headers = captureAuthButton(mode, 'apple');
     if (!authConfigRef.current) {
-      loadAuthConfig();
+      loadAuthConfig(headers);
       return;
     }
-    runWithConsent(loginWithApple);
+    runWithConsent(() => loginWithApple(headers));
   };
 
   const button = (

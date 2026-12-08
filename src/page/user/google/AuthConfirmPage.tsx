@@ -51,7 +51,11 @@ export default function AuthConfirmPage() {
             }, 2000);
           }
         } else {
-          await completeAuthRedirect(res, res.redirectUrl || redirect);
+          await completeAuthRedirect(
+            res,
+            res.redirectUrl || redirect,
+            'google'
+          );
         }
       })
       .catch(() => {
