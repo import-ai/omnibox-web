@@ -96,6 +96,6 @@ describe('VerifyOtpPage', () => {
       {},
       expect.objectContaining({ params: { token: 'signup-link' } })
     );
-    expect(completeAuthRedirect).toHaveBeenCalledWith(account, null);
+    expect(completeAuthRedirect).toHaveBeenCalledWith(account, null, 'email');
   });
 });

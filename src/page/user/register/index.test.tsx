@@ -8,6 +8,7 @@ import RegisterPage from './index';
 const navigate = jest.fn();
 let searchParams = new URLSearchParams();
 
+jest.mock('@/lib/productAnalytics', () => ({ captureAuthButton: jest.fn() }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
