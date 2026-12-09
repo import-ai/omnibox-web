@@ -1,4 +1,3 @@
-import { captureBusiness } from '@/lib/businessEvents';
 import type {
   InviteRegistrationResult,
   InviteSource,
@@ -93,34 +92,6 @@ function readPendingRegistration(): PendingInviteRegistration | null {
   }
 }
 
-async function registerAndTrackInvite(
-  code: string,
-  source: InviteSource,
-  userId: string
-) {
-  const result = await registerInviteReferral(code, source);
-  if (result?.is_invited_new_user && userId) {
-    try {
-      const key = 'posthog:referral_invite_confirmed:' + userId;
-      if (
-        !localStorage.getItem(key) &&
-        captureBusiness(
-          'referral_invite_confirmed',
-          {
-            distinct_id: userId,
-            invitee_user_id: userId,
-          },
-          true
-        )
-      )
-        localStorage.setItem(key, '1');
-    } catch {
-      // Tracking must not turn a confirmed registration into a retry.
-    }
-  }
-  return result;
-}
-
 async function submitPendingRegistration(
   pending: PendingInviteRegistration,
   userId: string
@@ -129,11 +100,7 @@ async function submitPendingRegistration(
     sessionStorage.removeItem(PENDING_REGISTRATION_KEY);
     return null;
   }
-  const result = await registerAndTrackInvite(
-    pending.code,
-    pending.source,
-    userId
-  );
+  const result = await registerInviteReferral(pending.code, pending.source);
   sessionStorage.removeItem(PENDING_REGISTRATION_KEY);
   return result;
 }
@@ -167,7 +134,7 @@ export async function registerInviteAfterLogin(
   }
   try {
     setStoredInviteRegistration({ code: '', source: 'manual' });
-    const result = await registerAndTrackInvite(code, source, userId);
+    const result = await registerInviteReferral(code, source);
     sessionStorage.removeItem(INVITE_CODE_KEY);
     sessionStorage.removeItem(INVITE_SOURCE_KEY);
     return { result };

@@ -18,7 +18,6 @@ const businessEventNames = {
   paywall_upgrade_clicked: '付费墙升级入口点击',
   paywall_dismiss: '付费墙关闭',
   referral_reward_granted: '邀请奖励到账',
-  referral_invite_confirmed: '邀请成功确认',
   referral_task_interacted: '拉新任务操作',
   resource_add_started: '资源新增发起',
   resource_add_success: '资源新增成功',

@@ -103,7 +103,7 @@ describe('invite referral registration policy', () => {
     await expect(retryPendingInviteRegistration('user-1')).resolves.toEqual(
       expect.objectContaining({ requires_phone_binding: true })
     );
-    expect(captureBusiness).toHaveBeenCalledTimes(1);
+    expect(captureBusiness).not.toHaveBeenCalled();
     await expect(retryPendingInviteRegistration('user-1')).resolves.toBeNull();
     mockedRegisterInviteReferral.mockClear();
     await registerInviteAfterLogin(true, 'user-2');
@@ -123,22 +123,15 @@ describe('invite referral registration policy', () => {
     });
   });
 
-  it('counts an existing confirmed relationship only once per invitee', async () => {
-    mockedRegisterInviteReferral.mockResolvedValue({
+  it('leaves invite confirmation reporting to the server', async () => {
+    setStoredInviteRegistration({ code: '123456', source: 'manual' });
+    mockedRegisterInviteReferral.mockResolvedValueOnce({
       is_invited_new_user: true,
       requires_phone_binding: false,
       task_expires_at: '2026-10-01T00:00:00Z',
     });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      setStoredInviteRegistration({ code: '123456', source: 'manual' });
-      await registerInviteAfterLogin(true, 'user-1');
-    }
-    expect(captureBusiness).toHaveBeenCalledTimes(1);
-    expect(captureBusiness).toHaveBeenCalledWith(
-      'referral_invite_confirmed',
-      { distinct_id: 'user-1', invitee_user_id: 'user-1' },
-      true
-    );
+    await registerInviteAfterLogin(true, 'user-1');
+    expect(captureBusiness).not.toHaveBeenCalled();
   });
 
   it('clears ordinary attribution after a terminal failure', async () => {
