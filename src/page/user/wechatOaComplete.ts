@@ -298,32 +298,6 @@ function loadWechatJssdk(): Promise<void> {
   });
 }
 
-export async function reopenMiniProgramClip(code: string): Promise<void> {
-  if (!/^v3\.[A-Za-z0-9_-]{43}$/.test(code))
-    throw new Error('Invalid clip entry');
-  if (!getWechatJssdk()) await loadWechatJssdk();
-  const sdk = getWechatJssdk() as
-    | (WechatJssdk & {
-        miniProgram?: {
-          redirectTo(options: {
-            url: string;
-            success: () => void;
-            fail: () => void;
-          }): void;
-        };
-      })
-    | undefined;
-  if (!sdk?.miniProgram) throw new Error('Mini program bridge unavailable');
-  const bridge = sdk.miniProgram;
-  await new Promise<void>((resolve, reject) => {
-    bridge.redirectTo({
-      url: `/pages/clip/index?token=${encodeURIComponent(code)}`,
-      success: resolve,
-      fail: () => reject(new Error('Could not reopen clip')),
-    });
-  });
-}
-
 /**
  * Preload the JS-SDK signature and configure `closeWindow`. Best effort: a
  * failure leaves the manual-return hint as the fallback.
