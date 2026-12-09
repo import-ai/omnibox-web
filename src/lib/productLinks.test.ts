@@ -57,7 +57,7 @@ it('classifies the same agreement control by its resolved destination', () => {
         page_id: 'login_page',
         page_name: '登录页',
         link_id: 'login_page_terms_link',
-        link_name: '登录页_服务协议（外链）',
+        link_name: '登录页_阅读用户协议',
       },
     ],
   ]);
@@ -81,7 +81,7 @@ it('attributes a new-tab click in a docked chat to the current resource page', (
         page_id: 'resource_detail_page',
         page_name: '资源详情页',
         link_id: 'chat_detail_page_citation_source_link',
-        link_name: '聊天详情页_引用来源（外链）',
+        link_name: '对话详情页_引用来源（外链）',
       },
     ],
   ]);
@@ -207,7 +207,7 @@ it('emits one external notification link with its ID and preserves the internal 
         dialog_name: '通知中心弹窗',
         link_id: 'notification_center_dialog_open_notification_link',
         link_name: '通知中心弹窗_打开通知外链',
-        id: 'n1',
+        notification_id: 'n1',
       },
     ],
   ]);
@@ -218,7 +218,7 @@ it('emits one external notification link with its ID and preserves the internal 
   expect(buttons).toHaveBeenCalledWith(
     expect.objectContaining({
       button_id: 'notification_center_dialog_select_item_button',
-      id: 'n1',
+      notification_id: 'n1',
     })
   );
 });

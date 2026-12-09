@@ -95,10 +95,12 @@ function StatusRow({ tone, title, description }: Row) {
 }
 
 function InlineAction({
+  action,
   onClick,
   disabled = false,
   children,
 }: {
+  action: 'retry' | 'bind_current' | 'switch_account';
   onClick: () => void;
   disabled?: boolean;
   children: ReactNode;
@@ -106,6 +108,7 @@ function InlineAction({
   return (
     <button
       type="button"
+      data-product-button={action}
       onClick={onClick}
       disabled={disabled}
       className="font-medium text-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
@@ -290,6 +293,7 @@ export default function WechatOaCompletePage() {
               <>
                 {' '}
                 <InlineAction
+                  action="retry"
                   onClick={retry}
                   disabled={retrying || rebinding || switching}
                 >
@@ -308,11 +312,19 @@ export default function WechatOaCompletePage() {
         title: t('wechat_oa_onboarding.wechat.conflict_account_title'),
         description: (
           <>
-            <InlineAction onClick={rebind} disabled={rebinding}>
+            <InlineAction
+              action="bind_current"
+              onClick={rebind}
+              disabled={rebinding}
+            >
               {t('wechat_oa_onboarding.wechat.bind_current')}
             </InlineAction>{' '}
             {t('wechat_oa_onboarding.wechat.or')}{' '}
-            <InlineAction onClick={switchAccount} disabled={switching}>
+            <InlineAction
+              action="switch_account"
+              onClick={switchAccount}
+              disabled={switching}
+            >
               {t('wechat_oa_onboarding.wechat.switch_account')}
             </InlineAction>
           </>
@@ -324,7 +336,11 @@ export default function WechatOaCompletePage() {
         tone: 'error',
         title: t('wechat_oa_onboarding.wechat.conflict_wechat_title'),
         description: (
-          <InlineAction onClick={switchAccount} disabled={switching}>
+          <InlineAction
+            action="switch_account"
+            onClick={switchAccount}
+            disabled={switching}
+          >
             {t('wechat_oa_onboarding.wechat.switch_account')}
           </InlineAction>
         ),
@@ -337,7 +353,7 @@ export default function WechatOaCompletePage() {
         description: (
           <>
             {t('wechat_oa_onboarding.wechat.unverified_desc')}{' '}
-            <InlineAction onClick={retry} disabled={retrying}>
+            <InlineAction action="retry" onClick={retry} disabled={retrying}>
               {t('wechat_oa_onboarding.wechat.retry')}
             </InlineAction>
           </>

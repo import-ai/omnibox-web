@@ -6,20 +6,21 @@ import { safeParseURL } from '@/lib/utils';
 export const pageNames = {
   chat_home_page: '对话首页',
   chat_history_page: '对话历史页',
-  chat_detail_page: '聊天详情页',
+  chat_detail_page: '对话详情页',
   workspace_home_page: '工作空间首页',
   resource_detail_page: '资源详情页',
   resource_edit_page: '资源编辑页',
-  invite_referral_page: '邀请有礼页',
+  invite_referral_page: '邀请有奖页',
   shared_resource_detail_page: '分享资源详情页',
   shared_chat_home_page: '分享对话首页',
-  shared_chat_detail_page: '分享聊天详情页',
+  shared_chat_detail_page: '分享对话详情页',
   register_page: '注册页',
   login_page: '登录页',
   verification_code_page: '验证码验证页',
-  welcome_page: '创建空间欢迎页',
+  namespace_welcome_page: '创建空间欢迎页',
   captcha_page: '人机验证页',
   oauth_authorize_page: 'OAuth 授权页',
+  wechat_oa_complete_page: '微信服务号授权完成页',
   wechat_auth_callback_page: '微信授权回调页',
   google_auth_callback_page: 'Google 授权回调页',
   wechat_miniprogram_auth_page: '微信小程序授权页',
@@ -77,7 +78,7 @@ export function currentPageResourceId() {
       'shared_resource_detail_page',
     ].includes(page)
   )
-    return activePage?.params.id;
+    return activePage?.params.resource_id;
 }
 
 export function currentProductPage() {

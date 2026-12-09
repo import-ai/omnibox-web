@@ -53,7 +53,7 @@ it('uses the catalog button in a docked conversation and attributes it to the ho
     [
       {
         button_id: 'chat_detail_page_send_button',
-        button_name: '聊天详情页_发送消息',
+        button_name: '对话详情页_发送消息',
         page_id: 'resource_detail_page',
         page_name: '资源详情页',
         placement: 'copilot_panel',

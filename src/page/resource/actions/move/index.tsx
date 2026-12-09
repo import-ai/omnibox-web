@@ -34,7 +34,7 @@ export default function MoveTo(props: IProps) {
         data-product-dialog="resource_move_dialog"
         data-dialog-params={JSON.stringify({
           mode: props.showDisabledTargets ? 'batch' : 'single',
-          count: resourceIds.length,
+          selected_count: resourceIds.length,
         })}
         outsideCloseTrackName="resource_overlay_close"
         outsideCloseTarget="move"

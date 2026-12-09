@@ -36,7 +36,7 @@ export function observeConversationLeaves() {
         captureBusiness(
           'conversation_left',
           {
-            conversation_id: id,
+            chat_id: id,
             surface,
             page_id: page,
             page_name: pageNames[page],

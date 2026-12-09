@@ -197,7 +197,7 @@ it('sends registration IDs and Chinese names and includes the method on submit',
     page_id: 'login_page',
     page_name: '登录页',
     button_id: 'login_page_submit_button',
-    button_name: '登录页_使用密码登录',
+    button_name: '登录页_登录',
     method: 'phone',
     trace_id: nextId,
   });
