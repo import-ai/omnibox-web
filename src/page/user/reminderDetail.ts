@@ -4,8 +4,6 @@ export interface ReminderDeliveryDetail {
   item: string;
   occurrence_at: string;
   timezone: string;
-  channel: 'text' | 'card' | null;
-  sent_at: string | null;
 }
 
 export type ReminderDetailFailure = 'not_found' | 'open_failed';

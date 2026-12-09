@@ -62,8 +62,6 @@ describe('ReminderDetailPage', () => {
       item: '取快递\n记得带身份证',
       occurrence_at: '2026-12-03T00:00:00Z',
       timezone: 'Asia/Shanghai',
-      channel: 'card',
-      sent_at: '2026-12-03T00:00:03Z',
     });
 
     await act(async () => root.render(<ReminderDetailPage />));
