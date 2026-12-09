@@ -79,6 +79,45 @@ jest.mock('./APIKeyPermissionScope', () => ({
 }));
 jest.mock('@/lib/time', () => ({ getRelatedTime: () => 'yesterday' }));
 
+it('shows the generic copy tooltip when hovering over an API key copy button', async () => {
+  jest.useFakeTimers();
+  (
+    globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <TooltipProvider delayDuration={0}>
+          <APIKeyForm />
+        </TooltipProvider>
+      )
+    );
+    const copyButton = container
+      .querySelector('svg.lucide-copy')
+      ?.closest('button');
+    expect(copyButton).toBeTruthy();
+    const hover = new MouseEvent('pointermove', { bubbles: true });
+    Object.defineProperty(hover, 'pointerType', { value: 'mouse' });
+    await act(async () => {
+      copyButton!.dispatchEvent(hover);
+      jest.runOnlyPendingTimers();
+    });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      'copy.title'
+    );
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    jest.useRealTimers();
+    (
+      globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = false;
+  }
+});
+
 it('keeps deletion open while pending and on failure, then closes after a successful retry', async () => {
   (
     globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
