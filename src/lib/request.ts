@@ -10,7 +10,10 @@ import { isUndefined } from 'lodash-es';
 import { toast } from 'sonner';
 
 import { API_BASE_URL } from '@/const';
-import { isMiniProgramAuthPath } from '@/layout/authStorage';
+import {
+  isMiniProgramAuthPath,
+  isOnboardingAuthPath,
+} from '@/layout/authStorage';
 import {
   behaviorRequestHeaders,
   rememberBehaviorUpload,
@@ -121,7 +124,8 @@ function handleTokenError(redirect: boolean) {
     : '/user/login';
   removeGlobalCredential();
   setTimeout(() => {
-    if (!isMiniProgramAuthPath(window.location.pathname)) {
+    const pathname = window.location.pathname;
+    if (!isMiniProgramAuthPath(pathname) && !isOnboardingAuthPath(pathname)) {
       window.location.href = target;
     }
   }, 1000);
@@ -204,7 +208,7 @@ request.interceptors.response.use(
       if (
         err.status === 401 &&
         !skipAuthRedirect &&
-        window.location.pathname !== '/user/login'
+        !isOnboardingAuthPath(window.location.pathname)
       ) {
         handleTokenError(false);
       }

@@ -75,10 +75,27 @@ describe('VerifyOtpPage', () => {
 
   it('keeps the existing redirect for a verification link without an invite', async () => {
     params = new URLSearchParams('token=signup-link');
+    localStorage.setItem('token', 'stale-token');
 
     await act(async () => root.render(<VerifyOtpPage />));
 
     expect(navigate).toHaveBeenCalledWith('/', { replace: true });
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('verifies a magic link for a leftover uid without a stored token', async () => {
+    params = new URLSearchParams('token=signup-link');
+    const account = { id: 'new-user', access_token: 'new-token' };
+    jest.mocked(http.post).mockResolvedValue(account);
+
+    await act(async () => root.render(<VerifyOtpPage />));
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(http.post).toHaveBeenCalledWith(
+      'auth/verify-magic',
+      {},
+      expect.objectContaining({ params: { token: 'signup-link' } })
+    );
+    expect(completeAuthRedirect).toHaveBeenCalledWith(account, null, 'email');
   });
 });

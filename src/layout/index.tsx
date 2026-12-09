@@ -45,6 +45,7 @@ import {
 } from '@/page/user/util';
 import ClipAccountSwitchToast from '@/page/user/wechat/ClipAccountSwitchToast';
 import ClipReopenButton from '@/page/user/wechat/ClipReopenButton';
+import { WECHAT_OA_COMPLETE_PATH } from '@/page/user/wechatOaPaths';
 
 import {
   getAuthChangeRedirectPath,
@@ -74,6 +75,7 @@ export default function Layout() {
   const namespaceId = params.namespace_id;
   const shareId = params.share_id;
   const path = loc.pathname.replace(/\/+$/, '').toLowerCase();
+  const isWechatOaComplete = path === WECHAT_OA_COMPLETE_PATH;
   const searchParams = new URLSearchParams(loc.search);
   const isInviteAuth =
     isValidInviteCode(searchParams.get('invite_code') ?? '') &&
@@ -113,9 +115,12 @@ export default function Layout() {
   useEffect(() => {
     // Embedded OAuth may only have a cookie scoped to the authorize endpoint.
     // Do not widen it or hydrate unrelated account data on this public route.
-    // The mini-program handoff owns its session exchange. A concurrent
-    // bootstrap from the old account must not reissue its cookie.
-    if (isOAuthAuthorization || isMiniProgramAuth) return;
+    // The mini-program handoff and the onboarding completion own their session
+    // exchanges. A concurrent bootstrap from the old account must not reissue
+    // its cookie beside the page's own bearer-first exchange.
+    if (isOAuthAuthorization || isMiniProgramAuth || isWechatOaComplete) {
+      return;
+    }
     if (!isInviteAuth) setInviteSessionChecked(false);
     if (isInviteCallback || (!isInviteAuth && sessionBootstrappedRef.current)) {
       return;
@@ -201,6 +206,7 @@ export default function Layout() {
     isInviteCallback,
     isMiniProgramAuth,
     isOAuthAuthorization,
+    isWechatOaComplete,
     navigate,
   ]);
 
@@ -250,7 +256,11 @@ export default function Layout() {
             resolveColorTheme(themeInStorage?.colorTheme),
             resolveFont(themeInStorage?.font)
           );
-          if (!isOAuthAuthorization && !isMiniProgramAuth) {
+          if (
+            !isOAuthAuthorization &&
+            !isMiniProgramAuth &&
+            !isWechatOaComplete
+          ) {
             void persistDocsAppearance(uid).catch(() => undefined);
           }
         } catch {
@@ -262,7 +272,7 @@ export default function Layout() {
     };
     window.addEventListener('storage', handleStorageChange);
     const retryDocsAppearance = () => {
-      if (!isOAuthAuthorization && !isMiniProgramAuth) {
+      if (!isOAuthAuthorization && !isMiniProgramAuth && !isWechatOaComplete) {
         void persistDocsAppearance(uid).catch(() => undefined);
       }
     };
@@ -281,6 +291,7 @@ export default function Layout() {
     isInviteAuth,
     isMiniProgramAuth,
     isOAuthAuthorization,
+    isWechatOaComplete,
     navigate,
     onToggleTheme,
     storedUid,
@@ -302,7 +313,12 @@ export default function Layout() {
   }, [sessionChecked, storedUid, isOAuthAuthorization, isMiniProgramAuth]);
 
   useEffect(() => {
-    if (!uid || isOAuthAuthorization || isMiniProgramAuth) {
+    if (
+      !uid ||
+      isOAuthAuthorization ||
+      isMiniProgramAuth ||
+      isWechatOaComplete
+    ) {
       return;
     }
     track('related_relationships', {
@@ -326,7 +342,7 @@ export default function Layout() {
     return () => {
       active = false;
     };
-  }, [uid, isOAuthAuthorization, isMiniProgramAuth]);
+  }, [uid, isOAuthAuthorization, isMiniProgramAuth, isWechatOaComplete]);
 
   useEffect(() => {
     // Be compatible with extension login - only on login page
