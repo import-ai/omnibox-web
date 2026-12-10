@@ -756,6 +756,7 @@ export function APIKeyForm() {
 
                   <CopyMain
                     content={key.value}
+                    tooltip={t('copy.title')}
                     trackName="settings_api_key_copy"
                   />
 
