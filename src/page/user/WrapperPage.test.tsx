@@ -12,10 +12,10 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 jest.mock('@/components/toggle/LanguageToggle', () => ({
-  LanguageToggle: () => null,
+  LanguageToggle: () => <span>language-toggle</span>,
 }));
 jest.mock('@/components/toggle/ThemeToggle', () => ({
-  ThemeToggle: () => null,
+  ThemeToggle: () => <span>theme-toggle</span>,
 }));
 jest.mock('@/assets/logo.svg', () => 'logo.svg');
 
@@ -48,19 +48,28 @@ describe('WrapperPage', () => {
     );
 
     expect(container.textContent).toContain('login.product_name');
+    expect(container.textContent).toContain('language-toggle');
+    expect(container.textContent).toContain('theme-toggle');
     expect(container.querySelector('img[alt="OmniBox Logo"]')).not.toBeNull();
     expect(container.querySelector('.justify-center')).not.toBeNull();
   });
 
-  it('can hide the brand and align content to the top', async () => {
+  it('can hide the brand and toggles and align content to the top', async () => {
     await render(
-      <WrapperPage useCard={false} showLogo={false} contentAlign="start">
+      <WrapperPage
+        useCard={false}
+        showLogo={false}
+        showToggles={false}
+        contentAlign="start"
+      >
         <p>content</p>
       </WrapperPage>
     );
 
     expect(container.textContent).toContain('content');
     expect(container.textContent).not.toContain('login.product_name');
+    expect(container.textContent).not.toContain('language-toggle');
+    expect(container.textContent).not.toContain('theme-toggle');
     expect(container.querySelector('img[alt="OmniBox Logo"]')).toBeNull();
     expect(container.querySelector('.justify-start')).not.toBeNull();
     expect(container.querySelector('.justify-center')).toBeNull();

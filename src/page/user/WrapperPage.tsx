@@ -26,6 +26,8 @@ interface WrapperPageProps {
   contentClassName?: string;
   /** The card layout's brand link (logo + product name). */
   showLogo?: boolean;
+  /** The card layout's language/theme toggles. */
+  showToggles?: boolean;
   /** Vertical alignment of the card layout's content. */
   contentAlign?: 'center' | 'start';
   extra?: React.ReactNode;
@@ -49,6 +51,7 @@ export default function WrapperPage(props: WrapperPageProps) {
     useCard = true,
     layout = 'card',
     showLogo = true,
+    showToggles = true,
     contentAlign = 'center',
     extra,
     children,
@@ -133,7 +136,7 @@ export default function WrapperPage(props: WrapperPageProps) {
       className="absolute inset-0 overflow-y-auto bg-muted"
     >
       <div className="flex min-h-full flex-col gap-6 p-6 md:p-10">
-        {toggles}
+        {showToggles && toggles}
         <div
           className={cn(
             'flex flex-1 flex-col items-center gap-6',

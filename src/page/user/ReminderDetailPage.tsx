@@ -40,7 +40,12 @@ export default function ReminderDetailPage() {
   }, [token]);
 
   return (
-    <WrapperPage useCard={false} showLogo={false} contentAlign="start">
+    <WrapperPage
+      useCard={false}
+      showLogo={false}
+      showToggles={false}
+      contentAlign="start"
+    >
       {failure ? (
         <p className="text-center text-sm text-muted-foreground">
           {t(
