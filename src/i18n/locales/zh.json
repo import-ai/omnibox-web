@@ -2035,6 +2035,11 @@
     "failed": "打开失败，请回到公众号「小黑 OmniBox」重新点击链接",
     "go_pricing": "前往开通页"
   },
+  "reminder_detail": {
+    "bubble": "⏰「{{item}}」时间到啦！",
+    "not_found": "提醒不存在或无权查看",
+    "open_failed": "请回到公众号「小黑 OmniBox」重新打开链接"
+  },
   "billing_rules": {
     "title": "猫粮计费规则",
     "sections": [
