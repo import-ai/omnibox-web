@@ -17,13 +17,22 @@ const businessEventNames = {
   $element_viewed: elementViewedName,
   paywall_upgrade_clicked: '付费墙升级入口点击',
   paywall_dismiss: '付费墙关闭',
+  referral_reward_granted: '邀请奖励到账',
   referral_task_interacted: '拉新任务操作',
   resource_add_started: '资源新增发起',
-  resource_add_result: '资源新增结果',
-  resource_edit_result: '资源编辑结果',
+  resource_add_success: '资源新增成功',
+  resource_add_failed: '资源新增失败',
+  resource_add_cancelled: '资源新增取消',
+  resource_edit_success: '资源编辑成功',
+  resource_edit_failed: '资源编辑失败',
+  resource_edit_cancelled: '资源编辑取消',
   ai_conversation_started: 'AI 对话发起',
-  ai_conversation_result: 'AI 对话结果',
-  comment_submit_result: '标注／文档评论提交结果',
+  ai_conversation_success: 'AI 对话成功',
+  ai_conversation_failed: 'AI 对话失败',
+  ai_conversation_cancelled: 'AI 对话取消',
+  comment_submit_success: '标注／文档评论提交成功',
+  comment_submit_failed: '标注／文档评论提交失败',
+  comment_submit_cancelled: '标注／文档评论提交取消',
   comment_started: '标注／文档评论发起',
 };
 
@@ -65,11 +74,11 @@ export function beginBusinessAction(
     if (finished) return;
     finished = true;
     captureBusiness(
-      kind === 'comment' ? 'comment_submit_result' : `${kind}_result`,
+      `${kind === 'comment' ? 'comment_submit' : kind}_${status}`,
       {
         ...fields,
-        status,
         ...result,
+        status,
       }
     );
   };

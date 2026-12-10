@@ -54,7 +54,7 @@ function resolveAction(
     case 'user_login_navigate':
       return page === 'invite_confirm_page' ? 'login' : 'back_to_login';
     case 'user_namespace_submit':
-      return page === 'invite_confirm_page' ? 'accept' : 'create_workspace';
+      return page === 'invite_confirm_page' ? 'accept' : 'create';
     default:
       return productButtonSignals[signal];
   }
@@ -81,6 +81,8 @@ function owners(target: Element) {
   }
   return elements;
 }
+
+const itemIdFields = ['resource_id', 'chat_id', 'namespace_id'];
 
 export function resolveProductButton(
   signal: string,
@@ -141,11 +143,15 @@ export function resolveProductButton(
   if (definition.params) {
     const key = definition.params;
     const owner = target.closest<HTMLElement>('[data-product-value]');
-    let value = props[key] ?? owner?.dataset.productValue;
-    if (value === undefined && key === 'id')
+    const itemId = itemIdFields.includes(key);
+    let value =
+      props[key] ??
+      (itemId ? props.id : undefined) ??
+      owner?.dataset.productValue;
+    if (value === undefined && itemId)
       value =
         target.closest<HTMLElement>('[data-product-id]')?.dataset.productId;
-    if (value === undefined && (key === 'id' || key === 'resource_id'))
+    if (value === undefined && key === 'resource_id')
       value =
         target.closest<HTMLElement>('[data-resource-id]')?.dataset.resourceId;
     if (value === undefined && key === 'message_id')

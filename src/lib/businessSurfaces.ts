@@ -3,7 +3,7 @@ import { v4 as uuid } from 'uuid';
 
 import { captureBusiness } from './businessEvents';
 import { elementProperties } from './elementViewed';
-import { currentProductPage } from './pageViews';
+import { currentPageResourceId, currentProductPage } from './pageViews';
 import {
   hasPendingWebExposures,
   refreshWebExposures,
@@ -16,8 +16,12 @@ function surface(element: Element) {
 }
 
 export function inputActivated(element: HTMLTextAreaElement) {
+  const chatId = element.closest<HTMLElement>('[data-business-conversation]')
+    ?.dataset.businessConversation;
   captureBusiness('input_activation', {
     activation_id: uuid(),
+    chat_id: chatId || undefined,
+    resource_id: currentPageResourceId(),
     surface: surface(element),
     placement: surface(element) === 'copilot' ? 'copilot_panel' : 'page_main',
   });

@@ -31,6 +31,7 @@ export function CreditShortageActions({
         size="sm"
         variant="ghost"
         className="h-6 text-xs"
+        trackName="credit_shortage_view_usage"
         onClick={() => app.fire('open_settings', { tab: 'usage' })}
       >
         {t('quota.view_usage')}
@@ -51,6 +52,7 @@ export function CreditShortageActions({
             : undefined
         }
         labelKey={labelKey}
+        trackName="credit_shortage_upgrade"
         className="h-6 bg-blue-500 text-xs text-white hover:bg-blue-600"
       />
     </span>

@@ -25,7 +25,8 @@ export default function PageView({
   const { pathname, search } = useLocation();
   const { namespace_id, conversation_id, share_id } = useParams();
   const id = resource?.id ?? resourceId;
-  const type = resource && resourcePageType(resource);
+  const resourceType = resource?.resource_type;
+  const contentType = resource && resourcePageType(resource);
   useEffect(() => {
     if (pathname !== window.location.pathname) return;
     const params: Record<string, string> = {};
@@ -50,7 +51,7 @@ export default function PageView({
         break;
       case 'shared_chat_detail_page':
       case 'chat_detail_page':
-        if (conversation_id) params.id = conversation_id;
+        if (conversation_id) params.chat_id = conversation_id;
         break;
     }
     if (
@@ -63,8 +64,9 @@ export default function PageView({
       ].includes(page)
     )
       params.share_id = share_id;
-    if (id) params.id = id;
-    if (type) params.type = type;
+    if (id) params.resource_id = id;
+    if (resourceType) params.resource_type = resourceType;
+    if (contentType) params.content_type = contentType;
     capturePageView(page, params, pathname);
   }, [
     page,
@@ -74,7 +76,8 @@ export default function PageView({
     conversation_id,
     share_id,
     id,
-    type,
+    resourceType,
+    contentType,
   ]);
   return children ?? null;
 }

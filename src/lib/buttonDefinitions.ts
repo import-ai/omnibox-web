@@ -17,8 +17,9 @@ const confirmationWithBackPages = [
   'accept_invite_page',
   'account_deletion_confirm_page',
 ] as const;
-const welcomePages = ['welcome_page'] as const;
+const welcomePages = ['namespace_welcome_page'] as const;
 const oauthPages = ['oauth_authorize_page'] as const;
+const wechatOaCompletePages = ['wechat_oa_complete_page'] as const;
 const homeRedirectPages = [
   'wechat_miniprogram_auth_page',
   'not_found_page',
@@ -72,6 +73,10 @@ const conversationDetailPages = [
 ] as const;
 const referralPages = ['invite_referral_page'] as const;
 const resourceDetailPages = ['resource_detail_page'] as const;
+const resourceEditorPages = [
+  'resource_detail_page',
+  'resource_edit_page',
+] as const;
 const resourceEditPages = ['resource_edit_page'] as const;
 const writableResourcePages = [
   'resource_detail_page',
@@ -119,6 +124,15 @@ const authHeaderPages = [
 ] as const;
 
 export const buttonDefinitions: Record<string, Definition> = {
+  wechat_oa_complete_page_retry: { name: '重试', pages: wechatOaCompletePages },
+  wechat_oa_complete_page_bind_current: {
+    name: '绑定当前账号',
+    pages: wechatOaCompletePages,
+  },
+  wechat_oa_complete_page_switch_account: {
+    name: '切换账号',
+    pages: wechatOaCompletePages,
+  },
   app_download: { name: '下载小黑 App', pages: authEntryPages },
   agreement_toggle: {
     name: '勾选或取消同意协议',
@@ -140,19 +154,19 @@ export const buttonDefinitions: Record<string, Definition> = {
   login_page_google: { name: '使用 Google 登录', pages: loginPages },
   login_page_apple: { name: '使用 Apple 登录', pages: loginPages },
   submit: { name: '注册', pages: registrationPages, params: 'method' },
-  login: { name: '登录', pages: registrationPages },
+  login: { name: '去登录', pages: registrationPages },
   otp_mode: { name: '使用验证码登录', pages: loginPages },
   password_mode: { name: '使用密码登录', pages: loginPages },
   send_code: { name: '获取登录验证码', pages: loginPages, params: 'method' },
   login_page_submit: {
-    name: '使用密码登录',
+    name: '登录',
     pages: loginPages,
     params: 'method',
   },
-  register: { name: '注册', pages: loginPages },
+  register: { name: '去注册', pages: loginPages },
   resend: { name: '重新发送验证码', pages: verificationPages },
   back_to_login: { name: '返回登录页', pages: confirmationWithBackPages },
-  create_workspace: { name: '创建空间', pages: welcomePages },
+  create: { name: '创建空间', pages: welcomePages },
   confirm: { name: '确认授权', pages: oauthPages },
   switch_account: { name: '切换账号', pages: oauthPages },
   home: { name: '返回首页', pages: homeRedirectPages },
@@ -169,9 +183,17 @@ export const buttonDefinitions: Record<string, Definition> = {
   },
   language: { name: '切换语言', pages: shareHeaderPages },
   theme: { name: '切换主题', pages: shareHeaderPages },
-  breadcrumb: { name: '打开路径项', pages: resourceViewsPages, params: 'id' },
+  breadcrumb: {
+    name: '打开路径项',
+    pages: resourceViewsPages,
+    params: 'resource_id',
+  },
   breadcrumb_more: { name: '展开路径', pages: resourceViewsPages },
   more: { name: '更多操作', pages: resourceWorkspacePages },
+  resource_detail_page_more: {
+    name: '打开资源操作菜单',
+    pages: resourceDetailPages,
+  },
   copy_link: { name: '复制分享链接', pages: sharedResourcePages },
   copy_content: { name: '复制正文', pages: resourceViewsPages },
   download_menu: { name: '展开下载格式', pages: resourceDetailsPages },
@@ -197,19 +219,23 @@ export const buttonDefinitions: Record<string, Definition> = {
   open_conversation: {
     name: '打开对话',
     pages: chatHistoryPages,
-    params: 'id',
+    params: 'chat_id',
   },
-  rename: { name: '重命名对话', pages: chatWithHistoryPages, params: 'id' },
-  delete: { name: '删除对话', pages: chatWithHistoryPages, params: 'id' },
+  rename: {
+    name: '重命名对话',
+    pages: chatWithHistoryPages,
+    params: 'chat_id',
+  },
+  delete: { name: '删除对话', pages: chatWithHistoryPages, params: 'chat_id' },
   retry: { name: '重试加载列表', pages: chatHistoryPages },
-  chat_detail_page_more: { name: '更多对话操作', pages: chatDetailPages },
-  share: { name: '分享对话', pages: chatDetailPages },
+  chat_detail_page_more: { name: '打开对话菜单', pages: chatDetailPages },
+  share: { name: '进入消息分享选择', pages: chatDetailPages },
   share_select: {
-    name: '选择分享消息',
+    name: '选中分享消息',
     pages: chatDetailPages,
     params: 'message_id',
   },
-  share_cancel: { name: '取消分享', pages: chatDetailPages },
+  share_cancel: { name: '退出分享选择', pages: chatDetailPages },
   share_copy: { name: '复制分享链接', pages: chatDetailPages },
   send: { name: '发送消息', pages: chatComposerPages },
   tool_menu: { name: '打开工具菜单', pages: chatComposerPages },
@@ -222,7 +248,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   remove_context: {
     name: '移除上下文资源',
     pages: chatComposerPages,
-    params: 'id',
+    params: 'resource_id',
   },
   chat_mode: { name: '打开对话模式', pages: chatComposerPages },
   chat_mode_select: {
@@ -305,9 +331,13 @@ export const buttonDefinitions: Record<string, Definition> = {
   resource: {
     name: '查看消息引用的资源',
     pages: conversationDetailPages,
-    params: 'id',
+    params: 'resource_id',
   },
   decision_select: { name: '选择待确认项', pages: conversationDetailPages },
+  chat_detail_page_decision_select: {
+    name: '选择审批结果',
+    pages: chatDetailPages,
+  },
   decision_submit: { name: '提交决策', pages: conversationDetailPages },
   decision_confirm: { name: '确认执行', pages: conversationDetailPages },
   decision_cancel: { name: '取消执行', pages: conversationDetailPages },
@@ -315,14 +345,14 @@ export const buttonDefinitions: Record<string, Definition> = {
   details_retry: { name: '重新加载执行详情', pages: chatDetailPages },
   back: { name: '返回', pages: referralPages },
   records: { name: '查看邀请记录', pages: referralPages },
-  invite_referral_page_retry: { name: '重新加载活动', pages: referralPages },
+  invite_referral_page_retry: { name: '重新加载', pages: referralPages },
   records_retry: { name: '重新加载邀请记录', pages: referralPages },
   invite: { name: '立即邀请', pages: referralPages },
-  task: { name: '执行活动任务', pages: referralPages, params: 'task_code' },
+  task: { name: '执行新人任务', pages: referralPages, params: 'task_code' },
   context_open: {
     name: '打开已选资源',
     pages: chatComposerPages,
-    params: 'id',
+    params: 'resource_id',
   },
   pagination: {
     name: '切换历史对话分页',
@@ -332,20 +362,20 @@ export const buttonDefinitions: Record<string, Definition> = {
   chat_history_page_more: {
     name: '更多对话操作',
     pages: chatHistoryPages,
-    params: 'id',
+    params: 'chat_id',
   },
   edit: { name: '编辑资源', pages: resourceDetailPages },
   version_history: { name: '打开版本历史', pages: resourceDetailPages },
   version_select: {
     name: '选择历史版本',
     pages: resourceDetailPages,
-    params: 'id',
+    params: 'resource_id',
   },
   version_retry: { name: '重新加载版本列表', pages: resourceDetailPages },
   version_restore: {
     name: '恢复历史版本',
     pages: resourceDetailPages,
-    params: 'id',
+    params: 'resource_id',
   },
   version_close: { name: '退出历史版本', pages: resourceDetailPages },
   download_file: { name: '下载原文件', pages: resourceDetailPages },
@@ -367,7 +397,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   },
   duplicate: { name: '创建副本', pages: writableResourcePages },
   resource_detail_page_retry: {
-    name: '重试资源处理',
+    name: '重试加载',
     pages: resourceDetailPages,
   },
   resource_edit_page_retry: { name: '重试资源处理', pages: resourceEditPages },
@@ -399,7 +429,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   folder_item: {
     name: '打开文件夹子项',
     pages: resourceDetailsPages,
-    params: 'id',
+    params: 'resource_id',
   },
   filename_edit: { name: '修改原文件名', pages: resourceDetailPages },
   task_list: { name: '查看资源处理任务', pages: resourceDetailPages },
@@ -408,7 +438,7 @@ export const buttonDefinitions: Record<string, Definition> = {
     pages: resourceDetailPages,
     params: 'task_type',
   },
-  task_retry: { name: '重试处理任务', pages: resourceDetailPages },
+  retry_task: { name: '重试处理任务', pages: resourceDetailPages },
   comments_open: { name: '打开评论', pages: resourceViewsPages },
   comments_close: { name: '收起评论', pages: resourceViewsPages },
   comment_create: { name: '添加评论', pages: resourceViewsPages },
@@ -452,11 +482,15 @@ export const buttonDefinitions: Record<string, Definition> = {
     pages: resourceViewsPages,
     params: 'comment_id',
   },
-  recent_resource: { name: '打开最近资源', pages: chatHomePages, params: 'id' },
+  recent_resource: {
+    name: '打开最近资源',
+    pages: chatHomePages,
+    params: 'resource_id',
+  },
   folder_load_more: {
     name: '加载更多子资源',
     pages: resourceDetailsPages,
-    params: 'id',
+    params: 'resource_id',
   },
   code_copy: { name: '复制代码块', pages: resourceViewsPages },
   toc_jump: {
@@ -631,7 +665,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   sidebar_chat_item_button: {
     name: '侧边栏_打开对话',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'chat_id',
     common: true,
   },
   sidebar_chat_new_button: {
@@ -717,13 +751,13 @@ export const buttonDefinitions: Record<string, Definition> = {
   share_sidebar_resource_button: {
     name: '分享侧边栏_打开分享资源',
     pages: shareSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   share_sidebar_node_toggle_button: {
     name: '分享侧边栏_展开或收起文件夹',
     pages: shareSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   share_sidebar_section_toggle_button: {
@@ -734,7 +768,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   share_sidebar_context_add_button: {
     name: '分享侧边栏_添加资源到对话上下文',
     pages: shareSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_search_button: {
@@ -760,7 +794,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   sidebar_namespace_select_button: {
     name: '侧边栏_切换到指定空间',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'namespace_id',
     common: true,
   },
   sidebar_upgrade_button: {
@@ -768,7 +802,7 @@ export const buttonDefinitions: Record<string, Definition> = {
     pages: workspaceSidebarPages,
     common: true,
   },
-  sidebar_section_expand_button: {
+  sidebar_section_toggle_button: {
     name: '侧边栏_展开或收起资源分区',
     pages: workspaceSidebarPages,
     common: true,
@@ -778,10 +812,10 @@ export const buttonDefinitions: Record<string, Definition> = {
     pages: workspaceSidebarPages,
     common: true,
   },
-  sidebar_node_expand_button: {
+  sidebar_node_toggle_button: {
     name: '侧边栏_展开或收起资源节点',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_folder_create_button: {
@@ -802,13 +836,13 @@ export const buttonDefinitions: Record<string, Definition> = {
   sidebar_resource_rename_button: {
     name: '侧边栏_编辑资源',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_resource_delete_button: {
     name: '侧边栏_删除资源',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_smart_folder_create_button: {
@@ -839,7 +873,7 @@ export const buttonDefinitions: Record<string, Definition> = {
   sidebar_selection_select_button: {
     name: '侧边栏_选中资源项',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_selection_cancel_button: {
@@ -881,25 +915,25 @@ export const buttonDefinitions: Record<string, Definition> = {
   sidebar_resource_edit_button: {
     name: '侧边栏_进入资源编辑',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_locate_source_button: {
     name: '侧边栏_定位原资源',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_context_add_button: {
     name: '侧边栏_将资源加入对话',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_context_add_all_button: {
     name: '侧边栏_将全部子项加入对话',
     pages: workspaceSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   sidebar_batch_context_add_button: {
@@ -950,13 +984,13 @@ export const buttonDefinitions: Record<string, Definition> = {
   share_sidebar_resource_menu_button: {
     name: '分享侧边栏_打开资源操作菜单',
     pages: shareSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   share_sidebar_context_add_all_button: {
     name: '分享侧边栏_将所有子资源加入对话',
     pages: shareSidebarPages,
-    params: 'id',
+    params: 'resource_id',
     common: true,
   },
   auth_header_brand_home_button: {
@@ -977,6 +1011,16 @@ export const buttonDefinitions: Record<string, Definition> = {
   copilot_panel_collapse_button: {
     name: '对话面板_收起对话面板',
     pages: workspaceSidebarPages,
+    common: true,
+  },
+  credit_shortage_view_usage_button: {
+    name: '积分不足提示_查看用量',
+    pages: resourceEditorPages,
+    common: true,
+  },
+  credit_shortage_upgrade_button: {
+    name: '积分不足提示_扩容或升级',
+    pages: resourceEditorPages,
     common: true,
   },
   copilot_panel_expand_button: {

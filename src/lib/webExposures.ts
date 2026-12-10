@@ -81,7 +81,7 @@ function describe(el: HTMLElement, page: PageId): Definition | undefined {
     return {
       elementId: panel ? 'copilot_ai_input' : 'conversation_ai_input',
       props: {
-        ...(conversationId ? { conversation_id: conversationId } : {}),
+        ...(conversationId ? { chat_id: conversationId } : {}),
         ...(resourceId ? { resource_id: resourceId } : {}),
         target: 'ai_composer',
         surface: panel ? 'copilot' : 'conversation',

@@ -12,6 +12,12 @@ const selector = marker + ',' + editorLink;
 type Capture = (props: ClickProps) => void;
 let send: Capture | undefined;
 const openDialogs = new Map<Element, string>();
+const itemIdFields = [
+  'resource_id',
+  'chat_id',
+  'namespace_id',
+  'notification_id',
+];
 
 function pageProperties() {
   const page = currentProductPage();
@@ -141,10 +147,22 @@ export function resolveDialogButton(
   if (value !== undefined && fields.length === 1) data[fields[0]] ??= value;
   const resource =
     target.closest<HTMLElement>('[data-resource-id]')?.dataset.resourceId;
+  // The clicked item's own ID wins over IDs inherited from the dialog.
+  const itemId =
+    data.id ??
+    target.closest<HTMLElement>('[data-product-id]')?.dataset.productId ??
+    resource;
+  const idField = fields.find(field => itemIdFields.includes(field));
+  if (idField)
+    data[idField] =
+      itemId ??
+      (idField === 'chat_id'
+        ? (data.chat_id ?? data.conversation_id)
+        : data[idField]);
   data.resource_id ??= resource;
   data.id ??=
-    target.closest<HTMLElement>('[data-product-id]')?.dataset.productId ??
-    resource ??
+    itemId ??
+    data.chat_id ??
     data.conversation_id ??
     data.revision_id ??
     data.resource_id;

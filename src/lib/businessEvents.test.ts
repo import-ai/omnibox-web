@@ -76,9 +76,9 @@ test('one upload attempt per file includes storage failures and excludes automat
   ).rejects.toThrow();
   expect(events().map(e => e.event)).toEqual([
     'resource_add_started',
-    'resource_add_result',
+    'resource_add_success',
     'resource_add_started',
-    'resource_add_result',
+    'resource_add_failed',
   ]);
   const [start, success, retry, failed] = events();
   expect(success).toMatchObject({
@@ -114,17 +114,20 @@ test('pairs one draft with each save or explicit cancellation and preserves comm
   const all = events();
   expect(all).toHaveLength(6);
   expect(all[1]).toMatchObject({
-    event: 'resource_edit_result',
+    event: 'resource_edit_failed',
+    event_name: '资源编辑失败',
     action_id: all[0].action_id,
     status: 'failed',
   });
   expect(all[3]).toMatchObject({
-    event: 'resource_edit_result',
+    event: 'resource_edit_cancelled',
+    event_name: '资源编辑取消',
     action_id: all[2].action_id,
     status: 'cancelled',
   });
   expect(all[5]).toMatchObject({
-    event: 'comment_submit_result',
+    event: 'comment_submit_success',
+    event_name: '标注／文档评论提交成功',
     action_id: all[4].action_id,
     comment_id: 'new',
     thread_id: 'thread',
@@ -157,7 +160,8 @@ test('correlates a queued first turn with its own terminal server reply', () => 
   finishChat(id, 'cancelled');
   const [start, result] = events();
   expect(result).toMatchObject({
-    event: 'ai_conversation_result',
+    event: 'ai_conversation_success',
+    event_name: 'AI 对话成功',
     action_id: start.action_id,
     action_started_at: start.action_started_at,
     status: 'success',
