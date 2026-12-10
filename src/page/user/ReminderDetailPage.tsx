@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
-import CatHeadIcon from '@/assets/icons/CatHeadIcon';
+import logoSvg from '@/assets/logo.svg';
 import { Spinner } from '@/components/ui/Spinner';
 
 import {
@@ -15,8 +15,9 @@ import {
 import WrapperPage from './WrapperPage';
 
 /**
- * The read-only page a delivered reminder's card opens. One 小黑 bubble with
- * the full content and the occurrence time; no input and no reply.
+ * The read-only page a delivered reminder's card opens. One logo bubble with
+ * the full content and the occurrence time; no input and no reply. The message
+ * sits at the top of the page rather than vertically centered.
  */
 export default function ReminderDetailPage() {
   const { t } = useTranslation();
@@ -39,7 +40,7 @@ export default function ReminderDetailPage() {
   }, [token]);
 
   return (
-    <WrapperPage useCard={false}>
+    <WrapperPage useCard={false} showLogo={false} contentAlign="start">
       {failure ? (
         <p className="text-center text-sm text-muted-foreground">
           {t(
@@ -50,11 +51,7 @@ export default function ReminderDetailPage() {
         </p>
       ) : detail ? (
         <div className="flex w-full items-start gap-3">
-          <CatHeadIcon
-            className="size-12 shrink-0"
-            eyesKey={0}
-            eyesClassName=""
-          />
+          <img src={logoSvg} alt="OmniBox Logo" className="size-12 shrink-0" />
           <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
             <div className="whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-background px-4 py-3 text-sm text-foreground shadow-sm">
               {t('reminder_detail.bubble', { item: detail.item })}

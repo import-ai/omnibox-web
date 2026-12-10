@@ -26,10 +26,7 @@ jest.mock('./WrapperPage', () => ({
   default: ({ children }: { children?: ReactNode }) => children,
 }));
 jest.mock('@/components/ui/Spinner', () => ({ Spinner: () => null }));
-jest.mock('@/assets/icons/CatHeadIcon', () => ({
-  __esModule: true,
-  default: () => null,
-}));
+jest.mock('@/assets/logo.svg', () => 'logo.svg');
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -57,7 +54,7 @@ describe('ReminderDetailPage', () => {
     await act(async () => root.unmount());
   });
 
-  it('renders one 小黑 bubble with the full item and occurrence time', async () => {
+  it('renders one reminder bubble with the full item and occurrence time', async () => {
     get.mockResolvedValue({
       item: '取快递\n记得带身份证',
       occurrence_at: '2026-12-03T00:00:00Z',
@@ -74,6 +71,7 @@ describe('ReminderDetailPage', () => {
       '⏰「取快递\n记得带身份证」时间到啦！'
     );
     expect(container.textContent).toContain('2026-12-03 08:00:00');
+    expect(container.querySelector('img[alt="OmniBox Logo"]')).not.toBeNull();
   });
 
   it('shows the not-found copy when the viewer is not the recipient', async () => {
