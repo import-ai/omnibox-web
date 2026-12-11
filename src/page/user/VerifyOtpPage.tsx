@@ -11,6 +11,7 @@ import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { buildUrl } from '@/lib/utils';
 import {
+  registrationInviteHeaders,
   restoreInviteFromUrl,
   withInviteCode,
 } from '@/page/inviteReferral/authInviteParams';
@@ -31,7 +32,12 @@ export default function VerifyOtpPage() {
   const phone = params.get('phone');
   const redirect = params.get('redirect');
   const magicToken = params.get('token');
-  const openedWithInvite = isValidInviteCode(params.get('invite_code') ?? '');
+  const isSignup = params.get('flow') === 'signup';
+  const inviteCode = params.get('invite_code') ?? '';
+  const openedWithInvite = isValidInviteCode(inviteCode);
+  const signupHeaders = isSignup
+    ? registrationInviteHeaders(undefined, inviteCode)
+    : undefined;
 
   // Determine verification type
   const isPhoneVerification = !!phone && !email;
@@ -123,6 +129,14 @@ export default function VerifyOtpPage() {
     try {
       let response;
 
+      const config = {
+        mute: true,
+        headers: registrationInviteHeaders(
+          undefined,
+          params.get('invite_code') ?? ''
+        ),
+      };
+
       if (isPhoneVerification) {
         response = await http.post(
           'auth/verify-phone-otp',
@@ -131,7 +145,7 @@ export default function VerifyOtpPage() {
             code: otpCode,
             lang: localStorage.getItem('i18nextLng'),
           },
-          { mute: true }
+          config
         );
       } else {
         response = await http.post(
@@ -141,7 +155,7 @@ export default function VerifyOtpPage() {
             code: otpCode,
             lang: localStorage.getItem('i18nextLng'),
           },
-          { mute: true }
+          config
         );
       }
 
@@ -166,21 +180,27 @@ export default function VerifyOtpPage() {
       try {
         if (isPhoneVerification) {
           await http.post(
-            'auth/send-phone-otp',
+            isSignup ? 'auth/send-signup-phone-otp' : 'auth/send-phone-otp',
             withCaptchaParam({ phone: identifier }, captchaVerifyParam),
-            { mute: true }
+            {
+              mute: true,
+              headers: signupHeaders,
+            }
           );
         } else {
           await http.post(
-            'auth/send-otp',
+            isSignup ? 'auth/send-signup-otp' : 'auth/send-otp',
             withCaptchaParam(
               {
                 email: identifier,
-                url: `${window.location.origin}${buildUrl('/user/verify-otp', withInviteCode({ redirect }))}`,
+                url: `${window.location.origin}${buildUrl('/user/verify-otp', { redirect, flow: isSignup ? 'signup' : undefined, invite_code: openedWithInvite ? inviteCode : undefined })}`,
               },
               captchaVerifyParam
             ),
-            { mute: true }
+            {
+              mute: true,
+              headers: signupHeaders,
+            }
           );
         }
 

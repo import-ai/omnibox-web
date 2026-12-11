@@ -9,12 +9,17 @@ import { getLangOnly } from '@/lib/lang';
 import type { AuthTraceHeaders } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { cn } from '@/lib/utils';
+import {
+  getInviteCodeForAuthUrl,
+  registrationInviteHeaders,
+} from '@/page/inviteReferral/authInviteParams';
 
 export function ScanForm({ headers }: { headers?: AuthTraceHeaders }) {
   const { i18n } = useTranslation();
   const { theme } = useTheme();
   const [params] = useSearchParams();
   const redirect = params.get('redirect');
+  const inviteCode = getInviteCodeForAuthUrl(params.toString());
   const [opacity, setOpacity] = useState(true);
   const [loading, setLoading] = useState(true);
 
@@ -43,7 +48,7 @@ export function ScanForm({ headers }: { headers?: AuthTraceHeaders }) {
       .then(WxLogin => {
         return http
           .get('/wechat/qrcode', {
-            headers,
+            headers: registrationInviteHeaders(headers, inviteCode),
             params: redirect ? { redirect } : undefined,
           })
           .then(response => {
@@ -106,7 +111,7 @@ export function ScanForm({ headers }: { headers?: AuthTraceHeaders }) {
     return () => {
       cancelled = true;
     };
-  }, [headers, i18n.language, redirect, theme.content]);
+  }, [headers, i18n.language, inviteCode, redirect, theme.content]);
 
   return (
     <div className="h-[400px] relative overflow-hidden rounded-sm mx-[-24px]">

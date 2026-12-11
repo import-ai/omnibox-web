@@ -11,6 +11,7 @@ import {
   captureAuthButton,
 } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
+import { registrationInviteHeaders } from '@/page/inviteReferral/authInviteParams';
 
 import { useAgreementConsent } from '../AgreementConsent';
 import { prepareH5WechatOAuthState } from './h5WechatAuthSync';
@@ -39,7 +40,7 @@ export default function WeChat(props: IProps) {
     if (isWeChat) {
       http
         .get('/wechat/auth-url', {
-          headers,
+          headers: registrationInviteHeaders(headers),
           params: {
             ...(redirect ? { redirect } : {}),
           },

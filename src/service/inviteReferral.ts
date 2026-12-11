@@ -75,7 +75,7 @@ export function validateInviteCode(inviteCode: string) {
   return http.post<{ valid: boolean }>(
     '/invite-referral/invite-code/validate',
     { invite_code: inviteCode },
-    { mute: true }
+    { mute: true, headers: { 'X-Registration-Invite-Version': '1' } }
   );
 }
 

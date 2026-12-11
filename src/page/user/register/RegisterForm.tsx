@@ -31,7 +31,10 @@ import {
 import { http } from '@/lib/request';
 import { buildUrl } from '@/lib/utils';
 import { phoneSchema } from '@/lib/validationSchemas';
-import { withInviteCode } from '@/page/inviteReferral/authInviteParams';
+import {
+  registrationInviteHeaders,
+  withInviteCode,
+} from '@/page/inviteReferral/authInviteParams';
 import { InviteCodeEntry } from '@/page/inviteReferral/InviteCodeEntry';
 import { isSupportedEmail } from '@/page/user/login/emailDomains';
 import { EmailSuggestionInput } from '@/page/user/login/EmailSuggestionInput';
@@ -105,11 +108,14 @@ export function RegisterForm({ children, contactMethod }: IProps) {
           withCaptchaParam(
             {
               email: data.email,
-              url: `${window.location.origin}${buildUrl('/user/verify-otp', withInviteCode({ redirect }))}`,
+              url: `${window.location.origin}${buildUrl('/user/verify-otp', withInviteCode({ redirect, flow: 'signup' }))}`,
             },
             captchaVerifyParam
           ),
-          { ...CAPTCHA_REQUEST_CONFIG, headers }
+          {
+            ...CAPTCHA_REQUEST_CONFIG,
+            headers: registrationInviteHeaders(headers),
+          }
         );
 
         if (response.exists) {
@@ -132,7 +138,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
         navigate(
           buildUrl(
             '/user/verify-otp',
-            withInviteCode({ email: data.email, redirect })
+            withInviteCode({ email: data.email, redirect, flow: 'signup' })
           )
         );
         return { captchaResult: true, bizResult: true };
@@ -153,7 +159,10 @@ export function RegisterForm({ children, contactMethod }: IProps) {
         const response = await http.post(
           'auth/send-signup-phone-otp',
           withCaptchaParam({ phone: data.phone }, captchaVerifyParam),
-          { ...CAPTCHA_REQUEST_CONFIG, headers }
+          {
+            ...CAPTCHA_REQUEST_CONFIG,
+            headers: registrationInviteHeaders(headers),
+          }
         );
 
         if (response.exists) {
@@ -176,7 +185,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
         navigate(
           buildUrl(
             '/user/verify-otp',
-            withInviteCode({ phone: data.phone, redirect })
+            withInviteCode({ phone: data.phone, redirect, flow: 'signup' })
           )
         );
         return { captchaResult: true, bizResult: true };
