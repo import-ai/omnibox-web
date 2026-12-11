@@ -1408,6 +1408,95 @@ describe('compaction projections in phased turns', () => {
       status: 'compacted',
     });
   });
+
+  it('keeps a compact stopped anchor as the group final message and process copy', () => {
+    const compactAssistant = phased(
+      buildMessage({
+        id: 'compact-assistant',
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'streaming tools',
+          tool_calls: [
+            {
+              id: 'call',
+              type: 'function',
+              function: { name: 'web_search', arguments: '{}' },
+            },
+          ],
+        },
+        attrs: { compact: { status: 'compacted' } },
+      })
+    );
+    const stoppedTool = phased(
+      toolResult('stopped-tool', {
+        status: MessageStatus.STOPPED,
+        attrs: { turn_status: 'stopped' },
+      })
+    );
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      compactAssistant,
+      stoppedTool,
+    ]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.stopped).toBe(true);
+    expect(process.messages.map(message => message.id)).toEqual([
+      'compact-assistant',
+      'stopped-tool',
+    ]);
+    expect(process.finalMessage).toBe(process.messages[0]);
+    expect(process.finalMessage.id).toBe('compact-assistant');
+    expect(process.processCopyIds).toEqual(['compact-assistant']);
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(process.messages[0].message.content).toBe('streaming tools');
+    expect(process.messages[0].message.tool_calls).toHaveLength(1);
+
+    const row = visible(items, 2);
+    expect(row.stoppedAnswer).toBe(true);
+    expect(row.message.id).toBe('compact-assistant');
+    expect(row.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+
+  it('anchors a compact failed continuation after a promoted answer', () => {
+    const promoted = buildMessage({
+      id: 'answer',
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Promoted' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const failed = phased(
+      buildMessage({
+        id: 'compact-failed-continuation',
+        status: MessageStatus.FAILED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'continuation body',
+        },
+        attrs: {
+          compact: { status: 'compacting' },
+          error_message: 'boom',
+        },
+      })
+    );
+    const items = buildMessageDisplayItems([phasedUser(), promoted, failed]);
+
+    expect(items).toHaveLength(4);
+    expect(visible(items, 1).message).toBe(promoted);
+    const process = collapsed(items, 2);
+    expect(process.finalMessage).toBe(process.messages[0]);
+    expect(process.finalMessage.id).toBe('compact-failed-continuation');
+    expect(process.processCopyIds).toEqual(['compact-failed-continuation']);
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(process.messages[0].message.content).toBe('continuation body');
+
+    const row = visible(items, 3);
+    expect(row.message.id).toBe('compact-failed-continuation');
+    expect(row.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(row.message.attrs?.error_message).toBe('boom');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
 });
 
 describe('marker-less pro turns keep the pinned layout', () => {

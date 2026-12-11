@@ -1001,4 +1001,78 @@ describe('phased terminal rows', () => {
     expect(html).not.toContain('half body');
     expect(html).not.toContain('secret thought');
   });
+
+  test('renders a compact stopped anchor as the only visible row and one process copy', async () => {
+    const compactAssistant = phasedNode('compact-assistant', {
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'streaming tools',
+        tool_calls: [
+          {
+            id: 'call',
+            type: 'function',
+            function: { name: 'web_search', arguments: '{}' },
+          },
+        ],
+      },
+      attrs: { compact: { status: 'compacted' } },
+    });
+    const stoppedTool = phasedNode('stopped-tool', {
+      status: MessageStatus.STOPPED,
+      message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'call' },
+      attrs: { turn_status: 'stopped' },
+    });
+    const messages = [phasedQuery(), compactAssistant, stoppedTool].map(
+      (message, index) => ({ ...message, clientKey: index + 1 })
+    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <Messages
+          conversation={{
+            id: 'c',
+            mapping: Object.fromEntries(
+              messages.map(message => [message.id, message])
+            ),
+          }}
+          messages={messages}
+          messageOperator={
+            { getParent: () => undefined } as unknown as MessageOperator
+          }
+          onEdit={() => {}}
+          onRegenerate={() => {}}
+        />
+      );
+    });
+    const details = Array.from(container.querySelectorAll('details'));
+    await act(async () => {
+      for (const detail of details) {
+        detail.open = true;
+        detail.dispatchEvent(new Event('toggle'));
+      }
+    });
+
+    expect(
+      container.querySelectorAll('#message-compact-assistant')
+    ).toHaveLength(1);
+    expect(
+      container.querySelectorAll('#process-message-compact-assistant')
+    ).toHaveLength(1);
+    const outside = container.querySelector('#message-compact-assistant');
+    expect(
+      outside?.querySelectorAll('[data-stopped-answer="true"]')
+    ).toHaveLength(1);
+    expect(
+      outside?.querySelector('[data-body]')?.getAttribute('data-body')
+    ).toBe('');
+    expect(
+      container
+        .querySelector('#process-message-compact-assistant [data-body]')
+        ?.getAttribute('data-body')
+    ).toBe('streaming tools');
+    await act(async () => root.unmount());
+    container.remove();
+  });
 });

@@ -356,8 +356,8 @@ export function Messages(props: IProps) {
     message => message.message.role !== OpenAIMessageRole.SYSTEM
   );
   const displayItems = buildMessageDisplayItems(filteredMessages);
-  // The last assistant row owns the actions, including a stopped turn whose
-  // outcome row lives inside the process disclosure.
+  // The last assistant row owns the actions, including phased outcome rows
+  // rendered outside the process disclosure.
   const lastAssistantId = filteredMessages.reduce((lastId, message) => {
     return message.message.role === OpenAIMessageRole.ASSISTANT
       ? message.id

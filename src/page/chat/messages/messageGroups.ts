@@ -346,12 +346,21 @@ function pushPhasedItems(turn: MessageDetail[], result: MessageDisplayItem[]) {
   );
   let processMessages: MessageDetail[] = [];
   let processCopyIds: string[] = [];
+  let statusAnchorCopy: MessageDetail | undefined;
+
+  function pushStatusAnchor(message: MessageDetail) {
+    statusAnchorCopy = withoutCompact(message);
+    processMessages.push(statusAnchorCopy);
+    // The reply area renders the anchor as its outcome row, so the copy inside
+    // the disclosure needs the process-message id even when it is not final.
+    processCopyIds.push(message.id);
+  }
 
   function flush(options: { stopped?: boolean } = {}) {
     if (processMessages.length === 0) return;
     const finalMessage =
-      statusAnchor && processMessages.includes(statusAnchor)
-        ? statusAnchor
+      statusAnchorCopy && processMessages.includes(statusAnchorCopy)
+        ? statusAnchorCopy
         : (answer ?? processMessages[processMessages.length - 1]);
     result.push({
       type: 'collapsed_process',
@@ -387,7 +396,7 @@ function pushPhasedItems(turn: MessageDetail[], result: MessageDisplayItem[]) {
     }
     if (isProcessMessage(message) && message.attrs?.compact) {
       if (message === statusAnchor) {
-        processMessages.push(withoutCompact(message));
+        pushStatusAnchor(message);
       } else {
         flush();
         result.push({
@@ -400,7 +409,8 @@ function pushPhasedItems(turn: MessageDetail[], result: MessageDisplayItem[]) {
       continue;
     }
     if (isProcessMessage(message)) {
-      processMessages.push(message);
+      if (message === statusAnchor) pushStatusAnchor(message);
+      else processMessages.push(message);
       continue;
     }
     flush();
