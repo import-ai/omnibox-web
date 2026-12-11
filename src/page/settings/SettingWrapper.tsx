@@ -1,6 +1,12 @@
 import axios from 'axios';
 import { X } from 'lucide-react';
-import { useContext, useEffect, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
@@ -31,6 +37,7 @@ import { RemainQuota } from './tabs/quota';
 interface SettingWrapperProps {
   open: boolean;
   initialTab?: string;
+  usageSection?: 'basic' | 'premium' | 'credits';
   autoAction?:
     | {
         type: 'bind';
@@ -45,6 +52,7 @@ interface SettingWrapperProps {
 export default function SettingWrapper({
   open,
   initialTab,
+  usageSection,
   autoAction,
   onClose,
 }: SettingWrapperProps) {
@@ -55,6 +63,7 @@ export default function SettingWrapper({
   const [userIsOwnerOrAdmin, setUserIsOwnerOrAdmin] = useState(false);
   const [userIsOwner, setUserIsOwner] = useState(false);
   const [activeKey, onActiveKey] = useState(initialTab || 'profile');
+  const contentRef = useRef<HTMLDivElement>(null);
   const { user } = useUser();
   const extensions = useContext(SettingsExtensionsContext);
 
@@ -63,6 +72,17 @@ export default function SettingWrapper({
       onActiveKey(initialTab);
     }
   }, [initialTab]);
+
+  useLayoutEffect(() => {
+    if (
+      open &&
+      activeKey === 'usage' &&
+      usageSection === 'premium' &&
+      contentRef.current
+    ) {
+      contentRef.current.scrollTop = 0;
+    }
+  }, [open, activeKey, usageSection, namespaceId]);
 
   const items = [
     { value: 'localRuntime', children: <DeviceSettings /> },
@@ -106,7 +126,12 @@ export default function SettingWrapper({
                   </p>
                 </div>
                 <Separator className="my-6" />
-                <RemainQuota namespaceId={namespaceId} />
+                <RemainQuota
+                  namespaceId={namespaceId}
+                  focusSection={
+                    usageSection === 'premium' ? undefined : usageSection
+                  }
+                />
                 {userIsOwnerOrAdmin && (
                   <>
                     <AutoRenewalSection
@@ -189,7 +214,10 @@ export default function SettingWrapper({
 
   return (
     <SettingsToastProvider>
-      <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[12px] bg-card lg:flex-row">
+      <div
+        data-dialog-surface={activeKey}
+        className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[12px] bg-card lg:flex-row"
+      >
         {/* Sidebar */}
         <div className="w-full shrink-0 lg:w-[247px]">
           <SettingsSidebar
@@ -215,7 +243,10 @@ export default function SettingWrapper({
         </button>
 
         {/* Content area */}
-        <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-background px-5 py-4 scrollbar-gutter-stable lg:p-4 lg:pl-10 lg:pt-10 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5">
+        <div
+          ref={contentRef}
+          className="min-h-0 min-w-0 flex-1 overflow-auto bg-background px-5 py-4 scrollbar-gutter-stable lg:p-4 lg:pl-10 lg:pt-10 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
+        >
           {items.find(item => item.value === activeKey)?.children}
         </div>
       </div>

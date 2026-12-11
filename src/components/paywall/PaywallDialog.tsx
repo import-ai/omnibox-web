@@ -1,3 +1,5 @@
+import './PaywallDialog.css';
+
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,10 +12,12 @@ import {
 } from '@/components/omnibox/Dialog';
 import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { NamespaceTier } from '@/interface';
+import { captureBusiness } from '@/lib/businessEvents';
 import { track } from '@/lib/sendTrackEvent';
 import { getUpgradeLink } from '@/lib/upgradeLink';
 import { useNamespaceRole } from '@/lib/useNamespaceRole';
 
+import { exposePaywall, paywallExposure } from './paywallAnalytics';
 import { usePaywall } from './paywallContext';
 import { PAYWALL_SCENES, paywallCopyKey } from './paywallScenes';
 import type { PaywallDismissReason } from './paywallTypes';
@@ -33,6 +37,7 @@ export function PaywallDialog() {
     request?.isOwner === undefined && namespace?.is_owner === undefined
   );
   const viewTrackedRef = useRef<number | null>(null);
+  const dismissReasonRef = useRef<PaywallDismissReason>('close');
 
   const tier = namespace?.tier ?? request?.tier ?? NamespaceTier.BASIC;
   const isOwner =
@@ -47,6 +52,19 @@ export function PaywallDialog() {
   const open = Boolean(request && definition && roleResolved);
 
   useEffect(() => {
+    if (!open || !request) return;
+    const visible = () =>
+      exposePaywall(request, isOwner ? 'owner' : 'member', tier);
+    visible();
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, [open, request, isOwner, tier]);
+
+  useEffect(() => {
+    dismissReasonRef.current = 'close';
+  }, [request?.id]);
+
+  useEffect(() => {
     if (!open || !request || viewTrackedRef.current === request.id) return;
     viewTrackedRef.current = request.id;
     void track('paywall_view', {
@@ -56,7 +74,28 @@ export function PaywallDialog() {
       trigger: request.trigger,
       namespace_id: request.namespaceId,
       quota_exhausted: request.quotaExhausted ?? true,
+      experiment_variant: request.experimentVariant,
+      threshold_kibble: request.thresholdCredits,
+      remaining_kibble:
+        request.remainingCredits === undefined
+          ? undefined
+          : toDisplayCredits(request.remainingCredits),
     }).catch(() => undefined);
+    if (request.scene === 'credits_low') {
+      void track('credits_low_balance_view', {
+        surface: 'modal',
+        role: isOwner ? 'owner' : 'member',
+        namespace_tier: tier,
+        namespace_id: request.namespaceId,
+        experiment_variant: request.experimentVariant,
+        threshold_kibble: request.thresholdCredits,
+        remaining_kibble:
+          request.remainingCredits === undefined
+            ? undefined
+            : toDisplayCredits(request.remainingCredits),
+        model: 'agent_2_1',
+      }).catch(() => undefined);
+    }
   }, [isOwner, open, request, tier]);
 
   if (!request || !definition || !roleResolved) return null;
@@ -70,7 +109,9 @@ export function PaywallDialog() {
   const title = isOwner ? t(`${copyKey}.title`) : t('paywall.non_owner_title');
   const description = isOwner
     ? t(`${copyKey}.description`)
-    : `${t(`${copyKey}.title`)}\n${t(`${copyKey}.description`)}`;
+    : request.scene === 'credits_low'
+      ? t('paywall.credits_low.non_owner_description')
+      : `${t(`${copyKey}.title`)}\n${t(`${copyKey}.description`)}`;
   const cta =
     isOwner && !noticeOnly ? t(`${copyKey}.cta`) : t('paywall.acknowledge');
 
@@ -84,7 +125,29 @@ export function PaywallDialog() {
         trigger: request.trigger,
         namespace_id: request.namespaceId,
         quota_exhausted: request.quotaExhausted ?? true,
+        experiment_variant: request.experimentVariant,
+        threshold_kibble: request.thresholdCredits,
+        remaining_kibble:
+          request.remainingCredits === undefined
+            ? undefined
+            : toDisplayCredits(request.remainingCredits),
       }).catch(() => undefined);
+      if (request.scene === 'credits_low') {
+        void track('credits_low_balance_cta_click', {
+          surface: 'modal',
+          action: 'acknowledge',
+          role: isOwner ? 'owner' : 'member',
+          namespace_tier: tier,
+          namespace_id: request.namespaceId,
+          experiment_variant: request.experimentVariant,
+          threshold_kibble: request.thresholdCredits,
+          remaining_kibble:
+            request.remainingCredits === undefined
+              ? undefined
+              : toDisplayCredits(request.remainingCredits),
+          model: 'agent_2_1',
+        }).catch(() => undefined);
+      }
       handleDismiss('acknowledge');
       return;
     }
@@ -97,10 +160,43 @@ export function PaywallDialog() {
       trigger: request.trigger,
       namespace_id: request.namespaceId,
       quota_exhausted: request.quotaExhausted ?? true,
+      experiment_variant: request.experimentVariant,
+      threshold_kibble: request.thresholdCredits,
+      remaining_kibble:
+        request.remainingCredits === undefined
+          ? undefined
+          : toDisplayCredits(request.remainingCredits),
     }).catch(() => undefined);
+    if (request.scene === 'credits_low') {
+      void track('credits_low_balance_cta_click', {
+        surface: 'modal',
+        action: 'pricing',
+        role: 'owner',
+        namespace_tier: tier,
+        namespace_id: request.namespaceId,
+        experiment_variant: request.experimentVariant,
+        threshold_kibble: request.thresholdCredits,
+        remaining_kibble:
+          request.remainingCredits === undefined
+            ? undefined
+            : toDisplayCredits(request.remainingCredits),
+        model: 'agent_2_1',
+      }).catch(() => undefined);
+    }
+    const exposure_id = paywallExposure(request);
+    captureBusiness('paywall_upgrade_clicked', {
+      exposure_id,
+      button_id: 'paywall_dialog_upgrade_button',
+      scene: request.scene,
+      action: 'pricing',
+      trigger: request.trigger ?? request.scene,
+      namespace_id: request.namespaceId,
+    });
     handleDismiss('navigate');
     window.open(
-      getUpgradeLink(i18n, request.namespaceId, definition.entry),
+      getUpgradeLink(i18n, request.namespaceId, definition.entry, {
+        exposure_id,
+      }),
       '_blank',
       'noopener,noreferrer'
     );
@@ -110,34 +206,46 @@ export function PaywallDialog() {
     <Dialog
       open={open}
       onOpenChange={nextOpen => {
-        if (!nextOpen) handleDismiss('dismiss');
+        if (!nextOpen) handleDismiss(dismissReasonRef.current);
       }}
     >
       <DialogContent
-        className="w-[337px] max-w-[calc(100vw-32px)] gap-0 rounded-2xl p-5"
+        data-product-dialog="paywall_dialog"
+        data-dialog-params={JSON.stringify({
+          scene: request?.scene,
+          trigger: request?.trigger,
+        })}
+        data-paywall-dialog=""
+        className="w-[337px] max-w-[calc(100vw-32px)] gap-0 rounded-[12px] p-5 ring-0 [&>[data-slot=dialog-close]]:right-3 [&>[data-slot=dialog-close]]:top-[22px] [&>[data-slot=dialog-close]]:text-muted-foreground [&>[data-slot=dialog-close]]:hover:text-foreground"
         aria-describedby={undefined}
+        onEscapeKeyDown={() => {
+          dismissReasonRef.current = 'escape';
+        }}
+        onPointerDownOutside={() => {
+          dismissReasonRef.current = 'dismiss';
+        }}
       >
-        <div className="flex items-center gap-3 pr-7">
+        <div className="flex items-center gap-2.5 pr-7">
           <img
             src={logoSvg}
             alt=""
-            className="size-10 shrink-0 rounded-[10px]"
+            className="size-9 shrink-0 rounded-[8.57px]"
           />
-          <span className="min-w-0 flex-1 truncate text-[17px] font-semibold leading-6 text-foreground">
+          <span className="min-w-0 flex-1 truncate text-base font-semibold leading-6 text-foreground">
             {t('paywall.brand')}
           </span>
         </div>
 
-        <DialogTitle className="mt-6 text-[22px] font-bold leading-8 text-foreground">
+        <DialogTitle className="mt-4 text-2xl font-semibold leading-9 text-foreground">
           {title}
         </DialogTitle>
-        <DialogDescription className="mt-2 whitespace-pre-line text-[15px] leading-6 text-muted-foreground">
+        <DialogDescription className="mt-3.5 whitespace-pre-line text-sm leading-[21px] text-muted-foreground">
           {description}
         </DialogDescription>
 
         <button
           type="button"
-          className="mt-6 h-11 w-full rounded-xl bg-foreground text-base font-semibold text-background transition-opacity hover:opacity-90 active:opacity-80"
+          className="mt-4 h-12 w-full rounded-[10px] bg-foreground text-base font-semibold leading-6 text-background transition-opacity hover:opacity-90 active:opacity-80"
           onClick={handleCta}
         >
           {cta}
@@ -145,4 +253,8 @@ export function PaywallDialog() {
       </DialogContent>
     </Dialog>
   );
+}
+
+function toDisplayCredits(units: number) {
+  return Math.round((units / 1_000_000) * 100) / 100;
 }

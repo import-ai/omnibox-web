@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ImagePreviewDialog } from '@/components/ImagePreviewDialog';
 import type { ResourceCommentAttachment } from '@/interface';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import {
   hasMentionCard,
@@ -136,6 +137,7 @@ export function ResourceCommentBody({
           aria-label={t('chat.image.preview')}
           className="omnibox-comment-message__image-button"
           onClick={event => {
+            trackProductAction('product:comment_image');
             trackButtonClick('resource_comment_open');
             const handleClick = (
               event: React.MouseEvent<HTMLButtonElement>
@@ -157,7 +159,13 @@ export function ResourceCommentBody({
         </button>
       ))}
       <ImagePreviewDialog
-        alt={preview?.name}
+        entry="comment"
+        items={images.map(image => ({
+          id: image.id,
+          src: image.url,
+          alt: image.name,
+        }))}
+        initialItemId={preview?.id}
         open={!!preview}
         src={preview?.url}
         invokerRef={invokerRef}

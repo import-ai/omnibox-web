@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/Form';
 import { Input } from '@/components/ui/input';
 import { Role } from '@/interface';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import isEmail from '@/lib/isEmail';
 import { http } from '@/lib/request';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
@@ -135,7 +136,7 @@ export default function InviteForm(props: IProps) {
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(handleSubmit)}
+        onSubmit={dialogFormSubmit('submit', form.handleSubmit, handleSubmit)}
         className="space-y-4 px-px"
       >
         <FormField
@@ -250,6 +251,10 @@ export default function InviteForm(props: IProps) {
         />
         <div className="flex justify-center">
           <Button
+            data-dialog-values={JSON.stringify({
+              role: form.watch('role'),
+              permission: form.watch('permission'),
+            })}
             trackName="settings_invitation_submit"
             type="submit"
             disabled={loading || !canInvite}

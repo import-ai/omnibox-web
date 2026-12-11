@@ -3,6 +3,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { FORCE_PRIVATE_SEARCH } from '@/const';
 import { ResourceMeta } from '@/interface.ts';
 import {
+  beginChat,
+  bindChatMessage,
+  finishChat,
+} from '@/lib/chatBusinessEvents';
+import {
   chatErrorDetails,
   isChatCancellation,
   isTransientChatError,
@@ -119,31 +124,14 @@ export function extractOriginalMessageSettings(message: MessageDetail): {
   };
 }
 
-export function prepareBody(
-  conversationId: string,
+export function prepareMessageContent(
   query: string,
   tools: ToolType[],
   context: IResTypeContext[],
-  channel: AgentRequestChannel,
-  parent_message_id: string | undefined,
-  lang: WizardLang | undefined,
-  enable_thinking?: boolean,
-  currentResourceId?: string,
-  edition?: 'basic' | 'pro',
-  level?: string
-): ChatRequestBody {
-  const body: ChatRequestBody = {
-    conversation_id: conversationId,
-    query,
-    lang,
-    channel,
-  };
-  if (edition && level) {
-    body.edition = edition;
-    body.level = level;
-  } else {
-    body.enable_thinking = enable_thinking ?? false;
-  }
+  currentResourceId?: string
+) {
+  const body: Pick<ChatRequestBody, 'query' | 'tools' | 'current_resource_id'> =
+    { query };
   if (currentResourceId) {
     body.current_resource_id = currentResourceId;
   }
@@ -155,7 +143,7 @@ export function prepareBody(
   }
   for (const tool of tools) {
     if (tool === ToolType.REASONING) {
-      if (!edition) body.enable_thinking = true;
+      continue;
     } else if (tool === ToolType.PRIVATE_SEARCH) {
       body.tools = body?.tools || [];
       const tool: PrivateSearch = {
@@ -171,6 +159,36 @@ export function prepareBody(
     }
   }
 
+  return body;
+}
+
+export function prepareBody(
+  conversationId: string,
+  query: string,
+  tools: ToolType[],
+  context: IResTypeContext[],
+  channel: AgentRequestChannel,
+  parent_message_id: string | undefined,
+  lang: WizardLang | undefined,
+  enable_thinking?: boolean,
+  currentResourceId?: string,
+  edition?: 'basic' | 'pro',
+  level?: string
+): ChatRequestBody {
+  const body: ChatRequestBody = {
+    conversation_id: conversationId,
+    ...prepareMessageContent(query, tools, context, currentResourceId),
+    lang,
+    channel,
+  };
+  if (edition && level) {
+    body.edition = edition;
+    body.level = level;
+  } else {
+    body.enable_thinking = enable_thinking ?? false;
+  }
+  if (!edition && tools.includes(ToolType.REASONING))
+    body.enable_thinking = true;
   if (parent_message_id) {
     body.parent_message_id = parent_message_id;
   }
@@ -182,16 +200,20 @@ export function beginPendingQuery(
   query: string,
   parentId?: string,
   attrs?: MessageDetail['attrs'],
-  id: string = uuidv4()
+  id: string = uuidv4(),
+  activate = true
 ): string {
-  operator.add({
-    response_type: 'bos',
-    id,
-    role: OpenAIMessageRole.USER,
-    parentId: parentId || '',
-    created_at: new Date().toISOString(),
-    attrs: { ...attrs, pending_query: true, client_request_id: id },
-  });
+  operator.add(
+    {
+      response_type: 'bos',
+      id,
+      role: OpenAIMessageRole.USER,
+      parentId: parentId || '',
+      created_at: new Date().toISOString(),
+      attrs: { ...attrs, pending_query: true, client_request_id: id },
+    },
+    activate
+  );
   operator.update({ response_type: 'delta', message: { content: query } }, id);
   return id;
 }
@@ -221,6 +243,9 @@ export interface AskOutcome {
 }
 
 export interface AskOptions {
+  analyticsSurface?: string;
+  traceparent?: string;
+  approvalMode?: ChatRequestBody['approval_mode'];
   // Report a pending decision in the outcome instead of showing it as an
   // error, so the caller can decide it and send the message again.
   deferPendingInterrupt?: boolean;
@@ -232,6 +257,8 @@ export interface AskOptions {
   followLatest?: boolean;
   // The server put the user message under another parent than requested.
   onReparented?: (parentId: string) => void;
+  onUserMessageAccepted?: () => void;
+  keepCurrentBranchUntilAccepted?: boolean;
 }
 
 export function ask(
@@ -271,6 +298,7 @@ export function ask(
     edition,
     level
   );
+  chatReq.approval_mode = options.approvalMode;
   chatReq.namespace_id = namespaceId;
   chatReq.share_id = shareId;
   chatReq.share_password = sharePassword;
@@ -307,13 +335,22 @@ export function ask(
               ? { ...tool_call, status: 'pending' }
               : undefined,
           },
-          pendingQueryId
+          pendingQueryId,
+          !options.keepCurrentBranchUntilAccepted
         )
       : undefined;
   if (pendingId) chatReq.client_request_id = pendingId;
   let acceptedId = pendingId ? undefined : parent_message_id;
+  // A direct send under an existing user message seeds acceptedId with that
+  // message, but the server has not accepted this request yet. Preflight
+  // refusals must still reach the caller in that case.
+  let serverAccepted = false;
   let assistantId: string | undefined;
   let streamError = false;
+  const analyticsId =
+    query.trim() && !tool_call?.decisions?.length
+      ? (pendingId ?? uuidv4())
+      : undefined;
   const errorStage = tool_call?.decisions?.length ? 'decision' : 'stream';
   const outcome: AskOutcome = { failed: false, requestId: pendingId };
 
@@ -327,7 +364,7 @@ export function ask(
         chatResponse.response_type === 'error' &&
         chatResponse.code === 'interrupt_already_decided' &&
         options.reportAlreadyDecided &&
-        !acceptedId
+        !serverAccepted
       ) {
         outcome.failed = true;
         outcome.alreadyDecided = true;
@@ -342,7 +379,7 @@ export function ask(
           chatResponse.code === 'decision_not_applied') &&
         chatResponse.message_id &&
         options.deferPendingInterrupt &&
-        !acceptedId
+        !serverAccepted
       ) {
         outcome.failed = true;
         outcome.pendingInterrupt = {
@@ -362,26 +399,45 @@ export function ask(
         chatResponse.id = acceptedId;
         data = JSON.stringify(chatResponse);
       }
+      const acceptsUserMessage =
+        !serverAccepted &&
+        chatResponse.response_type === 'bos' &&
+        chatResponse.role === OpenAIMessageRole.USER;
       if (chatResponse.response_type === 'bos') {
         if (chatResponse.role === OpenAIMessageRole.USER) {
-          acceptedId = chatResponse.id;
-          outcome.acceptedMessageId = chatResponse.id;
-          if (
-            chatResponse.parentId &&
-            parent_message_id &&
-            chatResponse.parentId !== parent_message_id
-          )
-            options.onReparented?.(chatResponse.parentId);
-          // Also reconciles an older backend that does not echo the optional request ID.
-          chatResponse.attrs = {
-            ...chatResponse.attrs,
-            client_request_id: pendingId,
-          };
-          data = JSON.stringify(chatResponse);
+          // The server accepted this request even when the send was seeded
+          // with a direct parent; the refusal guards must stop intercepting.
+          serverAccepted = true;
+          if (!acceptedId) {
+            acceptedId = chatResponse.id;
+            outcome.acceptedMessageId = chatResponse.id;
+            if (
+              chatResponse.parentId &&
+              parent_message_id &&
+              chatResponse.parentId !== parent_message_id
+            )
+              options.onReparented?.(chatResponse.parentId);
+            // Also reconciles an older backend that does not echo the optional request ID.
+            chatResponse.attrs = {
+              ...chatResponse.attrs,
+              client_request_id: pendingId,
+            };
+            data = JSON.stringify(chatResponse);
+          }
         } else if (chatResponse.role === OpenAIMessageRole.ASSISTANT)
           assistantId = chatResponse.id;
       }
+      if (
+        chatResponse.response_type === 'bos' &&
+        (chatResponse.role === 'user' || chatResponse.role === 'assistant')
+      )
+        bindChatMessage(analyticsId, chatResponse.id, chatResponse.role);
+      if (chatResponse.response_type === 'stopped')
+        finishChat(analyticsId, 'cancelled');
+      if (chatResponse.response_type === 'done' && !streamError)
+        finishChat(analyticsId, 'success');
       if (chatResponse.response_type === 'error') {
+        finishChat(analyticsId, 'failed', chatResponse.code);
         streamError = true;
         outcome.failed = true;
         outcome.errorMessage = chatResponse.message;
@@ -401,6 +457,7 @@ export function ask(
         }
       }
       messageProcessor(messageOperator, data);
+      if (acceptsUserMessage) options.onUserMessageAccepted?.();
 
       if (
         pendingDisplayParts &&
@@ -423,12 +480,25 @@ export function ask(
         pendingDisplayParts = undefined;
       }
     },
-    streamCancelUrl(url)
+    streamCancelUrl(url),
+    undefined,
+    options.traceparent
   );
   return {
     ...transport,
     outcome,
+    cancel: async () => {
+      await transport.cancel();
+      finishChat(analyticsId, 'cancelled');
+    },
     start: async () => {
+      if (analyticsId)
+        beginChat(
+          analyticsId,
+          conversationId,
+          options.analyticsSurface ?? 'conversation',
+          options.traceparent
+        );
       try {
         await transport.start();
         if (
@@ -448,6 +518,7 @@ export function ask(
           outcome.transientError = true;
           return;
         }
+        finishChat(analyticsId, 'failed', chatErrorDetails(error).code);
         if (!streamError) {
           let id = pendingId;
           if (acceptedId) {
@@ -459,6 +530,8 @@ export function ask(
                 role: OpenAIMessageRole.ASSISTANT,
                 parentId: acceptedId,
                 created_at: new Date().toISOString(),
+                // Client-only: history requests must not use it as a branch.
+                attrs: { client_request_id: id },
               });
           }
           reportChatError(error, {

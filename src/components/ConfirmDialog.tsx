@@ -15,6 +15,10 @@ import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
 interface ConfirmDialogProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   open: boolean;
   title: ReactNode;
   description?: ReactNode;
@@ -34,6 +38,7 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
+  dialogAnalytics,
   open,
   title,
   description,
@@ -62,6 +67,7 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
+        {...dialogAnalytics}
         className={cn(
           'w-11/12 max-w-lg sm:max-w-lg bg-popover',
           contentClassName

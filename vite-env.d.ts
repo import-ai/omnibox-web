@@ -5,8 +5,8 @@ interface ImportMetaEnv {
   readonly VITE_FORCE_ASK?: string;
   readonly VITE_FORCE_PRIVATE_SEARCH?: string;
   readonly VITE_WECHAT_MP_ENV?: string;
-  readonly VITE_CHAT_HOME_DEFAULT_INPUT_ZH?: string;
-  readonly VITE_CHAT_HOME_DEFAULT_INPUT_EN?: string;
+  readonly VITE_POSTHOG_PROJECT_TOKEN?: string;
+  readonly VITE_POSTHOG_HOST?: string;
   // more env variables...
 }
 

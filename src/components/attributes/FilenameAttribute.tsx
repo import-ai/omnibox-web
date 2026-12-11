@@ -93,8 +93,12 @@ function FilenameAttributeValue({
         {filename}
       </Button>
       <ImagePreviewDialog
+        entry="attachment"
         alt={filename}
         src={previewUrl}
+        download={{
+          run: () => downloadFile(namespaceId, resourceId, filename),
+        }}
         open={!!previewUrl}
         invokerRef={invokerRef}
         onOpenChange={open => {

@@ -140,6 +140,10 @@ export function NodeActionsContent({
               >
                 <DropdownMenuItem
                   key={item.key}
+                  data-business-entry={
+                    item.key === 'batch_create' ? 'batch_folder' : item.key
+                  }
+                  data-business-placement="child_menu"
                   variant={item.destructive ? 'destructive' : 'default'}
                   className={cn(
                     menuItemClass,

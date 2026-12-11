@@ -96,10 +96,19 @@ export function MarkdownAnchor({
     (!node.properties.target || node.properties.target !== 'blank')
   ) {
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer">
+      <a
+        data-product-button="message_content"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         {children}
       </a>
     );
   }
-  return <a href={href}>{children}</a>;
+  return (
+    <a data-product-button="message_content" href={href}>
+      {children}
+    </a>
+  );
 }

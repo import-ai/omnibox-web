@@ -1,7 +1,12 @@
-import { lazy, Suspense } from 'react';
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { type ComponentType, lazy, type ReactElement, Suspense } from 'react';
+import {
+  createBrowserRouter,
+  isRouteErrorResponse,
+  RouterProvider,
+} from 'react-router-dom';
 
 import Loading from '@/components/loading';
+import PageView from '@/components/PageView';
 import { PaywallProvider } from '@/components/paywall';
 import CoreApp from '@/hooks/app.class';
 import AppContext from '@/hooks/appContext';
@@ -10,6 +15,8 @@ import { PublicSiteOriginContext } from '@/hooks/publicSiteContext';
 import Layout from '@/layout';
 import Error from '@/layout/ErrorPage';
 import { lazyRoute } from '@/lib/lazyRoute';
+import type { PageId } from '@/lib/pageViews';
+import { captureProductException } from '@/lib/productAnalytics';
 import ChatPage from '@/page/chat';
 import ChatHomePage from '@/page/chat/ChatHomePage';
 import { CurrentDeviceContext } from '@/page/localRuntime/runtime';
@@ -36,6 +43,10 @@ const WechatMiniProgramAuthPage = lazy(
   () => import('@/page/user/wechat/MiniProgramAuthPage')
 );
 const LoginLinkPage = lazy(() => import('@/page/user/LoginLinkPage'));
+const ReminderDetailPage = lazy(() => import('@/page/user/ReminderDetailPage'));
+const WechatOaCompletePage = lazy(
+  () => import('@/page/user/WechatOaCompletePage')
+);
 const GoogleAuthConfirmPage = lazy(
   () => import('@/page/user/google/AuthConfirmPage')
 );
@@ -54,17 +65,42 @@ const SharedChatConversationPage = lazy(
 
 const WelcomePage = lazy(() => import('@/page/welcome'));
 
+function trackedPage(page: PageId, element: ReactElement) {
+  return <PageView page={page}>{element}</PageView>;
+}
+
+function trackedLazyRoute(
+  page: PageId,
+  load: () => Promise<{ default: ComponentType }>
+) {
+  return async () => {
+    const { default: Component } = await load();
+    return {
+      Component: () => trackedPage(page, <Component />),
+    };
+  };
+}
+
 const loadResourcePage = lazyRoute(() => import('@/page/resource'));
 const loadRssItemRedirect = lazyRoute(
   () => import('@/page/resource/RssItemRedirect')
 );
-const loadChatConversationsPage = lazyRoute(
+const loadChatConversationsPage = trackedLazyRoute(
+  'chat_history_page',
   () => import('@/page/chat/conversations')
 );
-const loadChatConversationPage = lazyRoute(
+const loadChatConversationPage = trackedLazyRoute(
+  'chat_detail_page',
   () => import('@/page/chat/conversation')
 );
-const loadInviteReferralPage = lazyRoute(() => import('@/page/inviteReferral'));
+const loadInviteReferralPage = trackedLazyRoute(
+  'invite_referral_page',
+  () => import('@/page/inviteReferral')
+);
+
+function reportRouteError(error: unknown) {
+  if (!isRouteErrorResponse(error)) captureProductException(error);
+}
 
 const app = new CoreApp();
 const router = createBrowserRouter([
@@ -72,7 +108,9 @@ const router = createBrowserRouter([
     path: '/captcha',
     element: (
       <Suspense fallback={<Loading />}>
-        <CaptchaPage />
+        <PageView page="captcha_page">
+          <CaptchaPage />
+        </PageView>
       </Suspense>
     ),
     errorElement: <Error />,
@@ -88,55 +126,84 @@ const router = createBrowserRouter([
     children: [
       {
         path: 'user/login',
-        element: <LoginPage />,
+        element: trackedPage('login_page', <LoginPage />),
       },
       {
         path: 'user/auth/confirm',
-        element: <WechatAuthConfirmPage />,
+        element: trackedPage(
+          'wechat_auth_callback_page',
+          <WechatAuthConfirmPage />
+        ),
       },
       {
         path: 'user/auth/miniprogram',
-        element: <WechatMiniProgramAuthPage />,
+        element: trackedPage(
+          'wechat_miniprogram_auth_page',
+          <WechatMiniProgramAuthPage />
+        ),
       },
       {
         path: 'user/auth/login-link',
-        element: <LoginLinkPage />,
+        element: trackedPage(
+          'wechat_official_account_login_page',
+          <LoginLinkPage />
+        ),
+      },
+      {
+        path: 'user/reminder/:token',
+        element: <ReminderDetailPage />,
+      },
+      {
+        path: 'user/auth/wechat-oa/complete',
+        element: trackedPage(
+          'wechat_oa_complete_page',
+          <WechatOaCompletePage />
+        ),
       },
       {
         path: 'user/auth/confirm/google',
-        element: <GoogleAuthConfirmPage />,
+        element: trackedPage(
+          'google_auth_callback_page',
+          <GoogleAuthConfirmPage />
+        ),
       },
       {
         path: 'oauth/authorize',
-        element: <OAuthAuthorizePage />,
+        element: trackedPage('oauth_authorize_page', <OAuthAuthorizePage />),
       },
       {
         path: 'welcome',
-        element: <WelcomePage />,
+        element: trackedPage('namespace_welcome_page', <WelcomePage />),
       },
       {
         path: 'user/sign-up',
-        element: <RegisterPage />,
+        element: trackedPage('register_page', <RegisterPage />),
       },
       {
         path: 'user/verify-otp',
-        element: <VerifyOtpPage />,
+        element: trackedPage('verification_code_page', <VerifyOtpPage />),
       },
       {
         path: 'user/accept-invite',
-        element: <AcceptInvitePage />,
+        element: trackedPage('accept_invite_page', <AcceptInvitePage />),
       },
       {
         path: 'user/account/delete/confirm',
-        element: <AccountDeleteConfirmPage />,
+        element: trackedPage(
+          'account_deletion_confirm_page',
+          <AccountDeleteConfirmPage />
+        ),
       },
       {
         path: 'invite/confirm',
-        element: <InvitePage />,
+        element: trackedPage('invite_confirm_page', <InvitePage />),
       },
       {
         path: 'invite/:namespace_id/:invitation_id',
-        element: <InviteRedirectPage />,
+        element: trackedPage(
+          'workspace_invitation_page',
+          <InviteRedirectPage />
+        ),
       },
       {
         path: ':namespace_id',
@@ -165,7 +232,7 @@ const router = createBrowserRouter([
             children: [
               {
                 index: true,
-                element: <ChatHomePage />,
+                element: trackedPage('chat_home_page', <ChatHomePage />),
               },
               {
                 path: 'conversations',
@@ -198,11 +265,17 @@ const router = createBrowserRouter([
           },
           {
             path: 'chat',
-            element: <SharedChatHomePage />,
+            element: trackedPage(
+              'shared_chat_home_page',
+              <SharedChatHomePage />
+            ),
           },
           {
             path: 'chat/:conversation_id',
-            element: <SharedChatConversationPage />,
+            element: trackedPage(
+              'shared_chat_detail_page',
+              <SharedChatConversationPage />
+            ),
           },
         ],
       },
@@ -228,7 +301,7 @@ export default function Main({
           <CurrentDeviceContext.Provider value={getCurrentDeviceId}>
             <PublicSiteOriginContext.Provider value={publicSiteOrigin}>
               <PaywallProvider>
-                <RouterProvider router={router} />
+                <RouterProvider router={router} onError={reportRouteError} />
               </PaywallProvider>
             </PublicSiteOriginContext.Provider>
           </CurrentDeviceContext.Provider>

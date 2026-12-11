@@ -8,6 +8,12 @@ import { clearConversationCache } from '@/page/chat/conversation/conversationCac
  * must react immediately, such as cancelling in-flight requests, listen here.
  */
 export const CREDENTIAL_CHANGED_EVENT = 'omnibox:credential-changed';
+export const AUTHENTICATION_COMPLETED_EVENT =
+  'omnibox:authentication-completed';
+
+export function notifyAuthenticationCompleted() {
+  window.dispatchEvent(new Event(AUTHENTICATION_COMPLETED_EVENT));
+}
 
 export function subscribeCredentials(
   listener: (credential: { userId: string; token: string } | null) => void
@@ -31,17 +37,23 @@ export function subscribeCredentials(
   };
 }
 
-export function setGlobalCredential(userId: string, token: string) {
+export function setGlobalCredential(
+  userId: string,
+  token: string | null,
+  options: { pendingVerification?: boolean } = {}
+) {
   const previousUserId = localStorage.getItem('uid');
   if (previousUserId !== userId) {
     clearConversationCache();
   }
   localStorage.setItem('uid', userId);
-  localStorage.setItem('token', token);
+  if (token === null) localStorage.removeItem('token');
+  else localStorage.setItem('token', token);
   // The httpOnly token cookie belongs to the backend. Writing it here would
   // create a second, javascript-readable cookie with a different SameSite
   // policy and let the two copies drift out of sync.
   window.dispatchEvent(new Event(CREDENTIAL_CHANGED_EVENT));
+  if (token && !options.pendingVerification) notifyAuthenticationCompleted();
 }
 
 export function removeGlobalCredential() {

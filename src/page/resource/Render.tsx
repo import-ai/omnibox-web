@@ -32,6 +32,7 @@ import {
   type ResourceCommentsController,
   useResourceComments,
 } from './comments/useResourceComments';
+import { useEditorButtonTracking } from './editor/useEditorButtonTracking';
 import { parseScrollToLine } from './scrollToLine';
 import { rewriteShareAttachmentUrls } from './shareAttachmentUrls';
 import { useResourceImageFailures } from './useResourceImageFailures';
@@ -116,6 +117,7 @@ function OmniboxRender(props: OmniboxRenderProps) {
   const search = searchParams.get('query');
   const [isScrollLineVisible, setIsScrollLineVisible] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
+  useEditorButtonTracking(containerRef, i18n.language, false);
   const { failedImageCount, retryFailedImages } = useResourceImageFailures(
     containerRef,
     t('chat.image.load_failed'),
@@ -123,7 +125,10 @@ function OmniboxRender(props: OmniboxRenderProps) {
   );
   const { registerImagePreview, imagePreviewProps } = useResourceImagePreview(
     `read:${namespaceId ?? ''}:${getReadonlyResourceEditorKey(resource)}`,
-    containerRef
+    containerRef,
+    {
+      scopedShare: !!shareId,
+    }
   );
   const handleEditorReady = useCallback(
     (editor: Parameters<typeof registerImagePreview>[0]) => {
@@ -200,7 +205,7 @@ function OmniboxRender(props: OmniboxRenderProps) {
       style={style}
       className={editorClassName}
     >
-      <ImagePreviewDialog {...imagePreviewProps} />
+      <ImagePreviewDialog entry="resource" {...imagePreviewProps} />
       {failedImageCount > 0 ? (
         <div
           role="alert"
@@ -211,6 +216,7 @@ function OmniboxRender(props: OmniboxRenderProps) {
             type="button"
             variant="outline"
             size="xs"
+            data-product-button="image_retry"
             onClick={retryFailedImages}
           >
             {t('actions.retry')}

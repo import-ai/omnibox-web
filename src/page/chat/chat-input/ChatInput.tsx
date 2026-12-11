@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
 import {
   forwardRef,
   useCallback,
@@ -10,8 +11,11 @@ import { useTranslation } from 'react-i18next';
 
 import { ImagePreviewDialog } from '@/components/ImagePreviewDialog';
 import { trackInputActivation } from '@/lib/behaviorTracking';
+import { inputActivated } from '@/lib/businessSurfaces';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
+import { useWebExposure } from '@/lib/webExposures';
+import { useChatRouteParams } from '@/page/chat/ChatRouteParamsContext';
 
 import { composerTextLayoutClassName } from './composerLayout';
 import ComposerOverlay from './ComposerOverlay';
@@ -64,6 +68,52 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
 
     useImperativeHandle(ref, () => composer.handle, [composer.handle]);
 
+    const { compact } = useChatRouteParams();
+    const exposure = useWebExposure(
+      props.readOnly
+        ? undefined
+        : compact
+          ? 'copilot_ai_input'
+          : 'conversation_ai_input'
+    );
+    const textarea = (
+      <textarea
+        ref={composer.textareaRef}
+        data-business-target={props.readOnly ? undefined : 'ai_composer'}
+        value={composer.displayText}
+        rows={1}
+        readOnly={props.readOnly}
+        placeholder={t('chat.textarea.placeholder')}
+        className={cn(
+          'relative z-10 block min-h-[60px] max-h-[200px] w-full resize-none overflow-y-hidden border-0 bg-transparent text-transparent outline-hidden',
+          composerTextLayoutClassName,
+          'caret-foreground placeholder:text-muted-foreground selection:bg-[#117bfa]/20 selection:text-transparent'
+        )}
+        onFocus={event => {
+          if (!props.readOnly) inputActivated(event.currentTarget);
+          if (!props.readOnly) trackInputActivation('ai_composer');
+        }}
+        onBlur={composer.rememberSelection}
+        onChange={event => {
+          if (!props.readOnly) {
+            trackButtonClick(composerTrackName('edit'));
+          }
+          composer.handleTextChange(event);
+        }}
+        onClick={() => {
+          if (!props.readOnly) {
+            trackButtonClick(composerTrackName('select'));
+          }
+          composer.rememberSelection();
+        }}
+        onCompositionEnd={() => composer.setIsComposing(false)}
+        onCompositionStart={() => composer.setIsComposing(true)}
+        onKeyDown={props.readOnly ? undefined : composer.handleKeyDown}
+        onKeyUp={composer.rememberSelection}
+        onScroll={composer.handleScroll}
+        onSelect={composer.rememberSelection}
+      />
+    );
     return (
       <div className="mb-[2px] min-h-[60px] min-w-0">
         {props.images.length > 0 && (
@@ -117,7 +167,13 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
           </div>
         )}
         <ImagePreviewDialog
-          alt={preview?.name}
+          entry="composer"
+          items={props.images.map(image => ({
+            id: image.id,
+            src: image.url,
+            alt: image.name,
+          }))}
+          initialItemId={preview?.id}
           open={preview !== null}
           src={preview?.url}
           invokerRef={invokerRef}
@@ -132,40 +188,13 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
             toolRanges={composer.toolRanges}
             overlayRef={composer.overlayRef}
           />
-          <textarea
-            ref={composer.textareaRef}
-            value={composer.displayText}
-            rows={1}
-            readOnly={props.readOnly}
-            placeholder={t('chat.textarea.placeholder')}
-            className={cn(
-              'relative z-10 block min-h-[60px] max-h-[200px] w-full resize-none overflow-y-hidden border-0 bg-transparent text-transparent outline-hidden',
-              composerTextLayoutClassName,
-              'caret-foreground placeholder:text-muted-foreground selection:bg-[#117bfa]/20 selection:text-transparent'
-            )}
-            onFocus={() => {
-              if (!props.readOnly) trackInputActivation('ai_composer');
-            }}
-            onBlur={composer.rememberSelection}
-            onChange={event => {
-              if (!props.readOnly) {
-                trackButtonClick(composerTrackName('edit'));
-              }
-              composer.handleTextChange(event);
-            }}
-            onClick={() => {
-              if (!props.readOnly) {
-                trackButtonClick(composerTrackName('select'));
-              }
-              composer.rememberSelection();
-            }}
-            onCompositionEnd={() => composer.setIsComposing(false)}
-            onCompositionStart={() => composer.setIsComposing(true)}
-            onKeyDown={props.readOnly ? undefined : composer.handleKeyDown}
-            onKeyUp={composer.rememberSelection}
-            onScroll={composer.handleScroll}
-            onSelect={composer.rememberSelection}
-          />
+          {exposure ? (
+            <PostHogCaptureOnViewed {...exposure}>
+              {textarea}
+            </PostHogCaptureOnViewed>
+          ) : (
+            textarea
+          )}
         </div>
       </div>
     );

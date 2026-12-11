@@ -29,6 +29,11 @@ export function SidebarTriggerButton({ collapse }: IProps) {
       <Tooltip>
         <TooltipTrigger asChild>
           <SidebarTrigger
+            data-product-button={
+              window.location.pathname.startsWith('/s/')
+                ? 'share_sidebar_collapse_button'
+                : 'sidebar_collapse_button'
+            }
             className={cn(
               sidebarToolbarIconButtonClassName,
               'size-7 [&_svg]:size-4'

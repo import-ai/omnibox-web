@@ -9,17 +9,43 @@ log_format json_log escape=json
     '"request_id":"$req_id",'
     '"trace_id":"$upstream_http_x_trace_id",'
     '"method":"$request_method",'
-    '"uri":"$request_uri",'
+    '"uri":"$log_uri",'
     '"server_protocol":"$server_protocol",'
     '"status":$status,'
     '"bytes_sent":$bytes_sent,'
     '"body_bytes_sent":$body_bytes_sent,'
     '"request_time":"$request_time",'
     '"upstream_response_time":"$upstream_response_time",'
-    '"referer":"$http_referer",'
+    '"referer":"$log_referer",'
     '"user_agent":"$http_user_agent",'
     '"host":"$host"'
   '}';
+
+# The onboarding completion and login URLs carry one-time handoff codes, the
+# authorize URL a session token, and the JS-SDK signature URL the full page
+# URL. Log the path without the query so a log reader cannot replay them.
+map $request_uri $log_uri {
+    default $request_uri;
+    ~^/user/auth/wechat-oa/complete $uri;
+    ~^/user/login $uri;
+    ~^/user/sign-up $uri;
+    ~^/user/verify-otp $uri;
+    ~^/user/auth/login-link $uri;
+    ~^/user/reminder/ "/user/reminder/[redacted]";
+    ~^/api/v1/wechat-oa/reminders/deliveries/ "/api/v1/wechat-oa/reminders/deliveries/[redacted]";
+    ~^/api/v1/wechat-oa/onboarding/authorize $uri;
+    ~^/api/v1/wechat/js-sdk/signature $uri;
+}
+
+map $http_referer $log_referer {
+    default $http_referer;
+    ~/user/auth/wechat-oa/complete "[redacted]";
+    ~*%2fuser%2fauth%2fwechat-oa%2fcomplete "[redacted]";
+    ~*handoff%3d "[redacted]";
+    ~*/user/reminder/[A-Za-z0-9_-]+ "[redacted]";
+    ~*%2fuser%2freminder%2f "[redacted]";
+    ~*/api/v1/wechat-oa/reminders/deliveries/ "[redacted]";
+}
 
 map $upstream_http_cache_control $cache_control_value {
     ""      "no-cache";
@@ -29,7 +55,7 @@ map $upstream_http_cache_control $cache_control_value {
 # Keep browser entry routes in sync with src/App.tsx.
 map $uri $is_spa_route {
     default 0;
-    "~*^/(?:welcome|captcha|oauth/authorize|user/(?:login|sign-up|verify-otp|accept-invite|account/delete/confirm|auth/(?:confirm(?:/google)?|miniprogram|login-link))|invite/confirm)/?$" 1;
+    "~*^/(?:welcome|captcha|oauth/authorize|user/(?:login|sign-up|verify-otp|accept-invite|account/delete/confirm|auth/(?:confirm(?:/google)?|miniprogram|login-link|wechat-oa/complete)|reminder/[A-Za-z0-9_-]+)|invite/confirm)/?$" 1;
     "~*^/invite/[0-9A-Za-z]{6}/[0-9A-Za-z]{6}/?$" 1;
     "~*^/[0-9A-Za-z]{6}(?:/invite-referral|/[0-9A-Za-z]{16}(?:/edit|/rss-items/[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})?|/chat(?:/conversations|/[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})?)?/?$" 1;
     "~*^/s/[0-9A-Za-z]{10}(?:/[0-9A-Za-z]{16}(?:/rss-items/[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})?|/chat(?:/[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})?)?/?$" 1;

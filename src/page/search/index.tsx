@@ -274,6 +274,9 @@ export default function SearchMenu({ open, onOpenChange }: IProps) {
 
   return (
     <SearchDialog
+      dialogAnalytics={{
+        'data-product-dialog': 'workspace_resource_search_dialog',
+      }}
       open={open}
       onOpenChange={onOpenChange}
       value={keywords}

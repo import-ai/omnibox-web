@@ -1,12 +1,12 @@
 /** @jest-environment jsdom */
 
+import { captureBusiness } from '@/lib/businessEvents';
 import { registerInviteReferral } from '@/service/inviteReferral';
 
 import {
   consumeInviteReferralLanding,
   getStoredInviteRegistration,
   markInviteReferralLanding,
-  markOrganicActivationLanding,
   registerInviteAfterLogin,
   retryPendingInviteRegistration,
   setStoredInviteRegistration,
@@ -16,6 +16,10 @@ import {
   isValidInviteCode,
   shouldRegisterInvite,
 } from './registrationPolicy';
+
+jest.mock('@/lib/businessEvents', () => ({
+  captureBusiness: jest.fn(() => ({})),
+}));
 
 jest.mock('@/service/inviteReferral', () => ({
   registerInviteReferral: jest.fn(),
@@ -28,6 +32,7 @@ describe('invite referral registration policy', () => {
     sessionStorage.clear();
     localStorage.clear();
     mockedRegisterInviteReferral.mockReset();
+    jest.mocked(captureBusiness).mockClear();
   });
 
   it('accepts a 6-digit invite code', () => {
@@ -53,17 +58,15 @@ describe('invite referral registration policy', () => {
     ).toBe(false);
   });
 
-  it('marks a new user who registered without an invite code for activation', async () => {
+  it('skips invite registration for a new user without a code', async () => {
     await expect(registerInviteAfterLogin(true, 'user-1')).resolves.toEqual({
       result: null,
-      activation: true,
     });
     expect(mockedRegisterInviteReferral).not.toHaveBeenCalled();
   });
 
-  it('routes the remembered landing to the activation page', () => {
-    markOrganicActivationLanding();
-    expect(consumeInviteReferralLanding()).toBe('activation');
+  it('ignores a stale organic landing but keeps a successful invite landing', () => {
+    sessionStorage.setItem('omnibox.inviteReferral.landing', 'activation');
     expect(consumeInviteReferralLanding()).toBeNull();
 
     markInviteReferralLanding(false);
@@ -75,7 +78,6 @@ describe('invite referral registration policy', () => {
 
     await expect(registerInviteAfterLogin(false, 'user-1')).resolves.toEqual({
       result: null,
-      activation: false,
     });
     expect(getStoredInviteRegistration()).toEqual({
       code: '',
@@ -90,6 +92,7 @@ describe('invite referral registration policy', () => {
       response: { status: 503 },
     });
     await registerInviteAfterLogin(true, 'user-1');
+    expect(captureBusiness).not.toHaveBeenCalled();
     expect(getStoredInviteRegistration().code).toBe('');
 
     mockedRegisterInviteReferral.mockResolvedValueOnce({
@@ -100,13 +103,14 @@ describe('invite referral registration policy', () => {
     await expect(retryPendingInviteRegistration('user-1')).resolves.toEqual(
       expect.objectContaining({ requires_phone_binding: true })
     );
+    expect(captureBusiness).not.toHaveBeenCalled();
     await expect(retryPendingInviteRegistration('user-1')).resolves.toBeNull();
     mockedRegisterInviteReferral.mockClear();
     await registerInviteAfterLogin(true, 'user-2');
     expect(mockedRegisterInviteReferral).not.toHaveBeenCalled();
   });
 
-  it('does not mark activation when invite registration succeeds', async () => {
+  it('returns the result when invite registration succeeds', async () => {
     setStoredInviteRegistration({ code: '123456', source: 'manual' });
     mockedRegisterInviteReferral.mockResolvedValueOnce({
       is_invited_new_user: true,
@@ -117,6 +121,17 @@ describe('invite referral registration policy', () => {
     await expect(registerInviteAfterLogin(true, 'user-1')).resolves.toEqual({
       result: expect.objectContaining({ is_invited_new_user: true }),
     });
+  });
+
+  it('leaves invite confirmation reporting to the server', async () => {
+    setStoredInviteRegistration({ code: '123456', source: 'manual' });
+    mockedRegisterInviteReferral.mockResolvedValueOnce({
+      is_invited_new_user: true,
+      requires_phone_binding: false,
+      task_expires_at: '2026-10-01T00:00:00Z',
+    });
+    await registerInviteAfterLogin(true, 'user-1');
+    expect(captureBusiness).not.toHaveBeenCalled();
   });
 
   it('clears ordinary attribution after a terminal failure', async () => {

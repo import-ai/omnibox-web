@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const config = readFileSync('nginx.conf.template', 'utf8');
-const notFoundPage = readFileSync('public/404.html', 'utf8');
+const notFoundPage = readFileSync('404.html', 'utf8');
 
 function patterns(pattern: RegExp) {
   return [...config.matchAll(pattern)].map(match => new RegExp(match[1], 'i'));
@@ -21,6 +21,8 @@ describe('nginx routes', () => {
       '/user/auth/confirm',
       '/user/auth/miniprogram',
       '/user/auth/login-link',
+      '/user/reminder/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '/user/auth/wechat-oa/complete',
       '/user/auth/confirm/google',
       '/user/sign-up',
       '/user/verify-otp',
@@ -68,6 +70,71 @@ describe('nginx routes', () => {
     expect(notFoundPage).toContain('href="/"');
     expect(notFoundPage).toContain("localStorage.getItem('i18nextLng')");
     expect(notFoundPage).toContain('404 页面未找到');
+  });
+
+  it('redacts onboarding credentials from access logs', () => {
+    expect(config).toMatch(/"uri":"\$log_uri",/);
+    expect(config).toMatch(/"referer":"\$log_referer",/);
+
+    const mapBlock = (name: string) =>
+      config.split(`map ${name} {`)[1]?.split('}')[0] ?? '';
+    const uriMap = mapBlock('$request_uri $log_uri');
+    const redactedPaths = [
+      '/user/auth/wechat-oa/complete',
+      '/user/login',
+      '/user/sign-up',
+      '/user/verify-otp',
+      '/api/v1/wechat-oa/onboarding/authorize',
+      '/api/v1/wechat/js-sdk/signature',
+    ];
+    for (const path of redactedPaths) {
+      expect(uriMap).toContain(`~^${path} $uri;`);
+    }
+    expect(uriMap).toContain('default $request_uri;');
+    // The reminder page and detail API carry their capability in the path, so
+    // the whole segment is replaced; the login link drops the redirect query.
+    expect(uriMap).toContain('~^/user/auth/login-link $uri;');
+    expect(uriMap).toContain('~^/user/reminder/ "/user/reminder/[redacted]";');
+    expect(uriMap).toContain(
+      '~^/api/v1/wechat-oa/reminders/deliveries/ "/api/v1/wechat-oa/reminders/deliveries/[redacted]";'
+    );
+    const refererMap = mapBlock('$http_referer $log_referer');
+    expect(refererMap).toContain(
+      '~/user/auth/wechat-oa/complete "[redacted]";'
+    );
+    expect(refererMap).toContain(
+      '~*%2fuser%2fauth%2fwechat-oa%2fcomplete "[redacted]";'
+    );
+    expect(refererMap).toContain('~*handoff%3d "[redacted]";');
+    expect(refererMap).toContain(
+      '~*/user/reminder/[A-Za-z0-9_-]+ "[redacted]";'
+    );
+    expect(refererMap).toContain('~*%2fuser%2freminder%2f "[redacted]";');
+    expect(refererMap).toContain(
+      '~*/api/v1/wechat-oa/reminders/deliveries/ "[redacted]";'
+    );
+
+    // A login/sign-up URL percent-encodes the completion redirect in its
+    // Referer; the literal pattern does not match it.
+    const refererPatterns = [
+      ...refererMap.matchAll(/~[*]?(\S+) "\[redacted\]";/g),
+    ].map(match => new RegExp(match[1], 'i'));
+    const encodedReferer =
+      'https://www.omnibox.pro/user/login?redirect=' +
+      '%2Fuser%2Fauth%2Fwechat-oa%2Fcomplete%3Fhandoff%3Dcode-1%26mp%3D1%26lng%3Dzh-CN';
+    expect(refererPatterns.some(pattern => pattern.test(encodedReferer))).toBe(
+      true
+    );
+
+    const token = 'a'.repeat(32);
+    const reminderReferers = [
+      `https://www.omnibox.pro/user/reminder/${token}`,
+      `https://www.omnibox.pro/user/auth/login-link?redirect=%2Fuser%2Freminder%2F${token}`,
+      `https://www.omnibox.pro/api/v1/wechat-oa/reminders/deliveries/${token}`,
+    ];
+    for (const referer of reminderReferers) {
+      expect(refererPatterns.some(pattern => pattern.test(referer))).toBe(true);
+    }
   });
 
   it('falls back to the browser language when storage is unavailable', () => {

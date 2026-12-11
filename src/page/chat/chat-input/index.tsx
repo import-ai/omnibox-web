@@ -15,6 +15,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { usePaywall } from '@/components/paywall/paywallContext';
 import { WorkspaceResourcePicker } from '@/components/resourcePicker';
 import type { ResourceMeta } from '@/interface';
+import {
+  buttonTraceHeaders,
+  trackProductAction,
+} from '@/lib/buttonInteraction';
 import { normalizeResourceMeta } from '@/lib/resourceMeta';
 import { cn } from '@/lib/utils';
 import DecisionInput from '@/page/chat/chat-input/DecisionInput';
@@ -61,6 +65,7 @@ interface IProps {
   ) => ReactNode;
   initialApprovalMode?: ApprovalMode;
   approvalModeResetKey?: string;
+  onApprovalModeChange?: (mode: ApprovalMode) => void;
   suppressInitialToolRestore?: boolean;
   loading: boolean;
   waitingForAssistantDelta?: boolean;
@@ -69,7 +74,9 @@ interface IProps {
   imageUploadDisabledReason?: string;
   proUnsupported?: boolean;
   initialQuery?: string;
+  onboardingQuery?: string;
   fillQuery?: string;
+  steerMessage?: (params: SendMessageParams) => Promise<void>;
   sendMessage: (params: SendMessageParams) => void | Promise<void>;
   // Keep the text box next to the decision buttons; text sent there rejects
   // the pending tool calls first (the sendMessage handler does that).
@@ -91,6 +98,7 @@ export default function ChatArea(props: IProps) {
     renderResourcePicker,
     initialApprovalMode,
     approvalModeResetKey,
+    onApprovalModeChange,
     suppressInitialToolRestore = false,
     loading,
     waitingForAssistantDelta = false,
@@ -99,8 +107,10 @@ export default function ChatArea(props: IProps) {
     imageUploadDisabledReason,
     proUnsupported = false,
     initialQuery,
+    onboardingQuery,
     fillQuery: fillQueryText,
     sendMessage,
+    steerMessage,
     textWhilePending = false,
     onStop,
     composerSurface = messages.length > 0 ? 'conversation' : 'home',
@@ -149,7 +159,7 @@ export default function ChatArea(props: IProps) {
   const [images, setImages] = useState<ComposerChatImage[]>(() =>
     getChatInputImageDraft(draftScope)
   );
-  const submittingRef = useRef(false);
+  const submittingRef = useRef<symbol | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPreparingImages, setIsPreparingImages] = useState(false);
   const imagesRef = useRef(images);
@@ -158,6 +168,7 @@ export default function ChatArea(props: IProps) {
     saveChatInputImageDraft(draftScope, images);
   }, [draftScope, images]);
   const {
+    isOnboardingQuery,
     approvalMode,
     clearComposerAfterSend,
     composerInitialState,
@@ -179,8 +190,12 @@ export default function ChatArea(props: IProps) {
     initialApprovalMode,
     approvalModeResetKey,
     suppressInitialToolRestore,
-    initialQuery,
+    initialQuery: initialQuery ?? (images.length ? undefined : onboardingQuery),
   });
+
+  useEffect(() => {
+    onApprovalModeChange?.(approvalMode);
+  }, [approvalMode, onApprovalModeChange]);
   // The composer text as of its latest change, read when a failed send decides
   // whether the draft can go back without overwriting something new.
   const composerTextRef = useRef(query);
@@ -218,7 +233,7 @@ export default function ChatArea(props: IProps) {
     imageUploadDisabled || selection?.edition === 'basic';
   const hasUnsupportedImages = imageUploadBlocked && images.length > 0;
   const disabled =
-    loading ||
+    (loading && (!steerMessage || streamState === 'offline')) ||
     isSubmitting ||
     hasUnsupportedImages ||
     !query ||
@@ -285,7 +300,13 @@ export default function ChatArea(props: IProps) {
         draftScope
       );
       if (!finishPreparation) return;
-      submittingRef.current = true;
+      trackProductAction('product:send', {
+        has_value: Boolean(v),
+        image_count: imagesRef.current.length,
+      });
+      const traceparent = buttonTraceHeaders()?.traceparent;
+      const submission = Symbol();
+      submittingRef.current = submission;
       setIsSubmitting(true);
       try {
         const localTools = selection
@@ -317,21 +338,38 @@ export default function ChatArea(props: IProps) {
           composerTextRef.current = '';
           setIsPreparingImages(false);
         };
-        if (pendingImages.length) setIsPreparingImages(true);
+        if (
+          pendingImages.length ||
+          steerMessage ||
+          composerSurface === 'conversation'
+        )
+          setIsPreparingImages(true);
         else clearPreparedDraft();
         try {
-          await sendMessage({
+          await (steerMessage ?? sendMessage)({
+            ...(traceparent && { traceparent }),
             query: v,
+            ...(composerSurface === 'home' &&
+              isOnboardingQuery &&
+              v === onboardingQuery && { isOnboardingQuery: true }),
             selectedResources: localContext,
             tools: localTools,
             mode,
             approvalMode,
             displayParts: localDisplayParts,
+            ...(composerSurface === 'home' && { composerState: draft.state }),
             images: pendingImages,
             ...selection,
             onImagesUploaded: () => {
               clearPreparedDraft();
               finishPreparation();
+              // Keep the synchronous double-submit guard until React applies the draft clear.
+              queueMicrotask(() => {
+                if (submittingRef.current === submission) {
+                  submittingRef.current = null;
+                  setIsSubmitting(false);
+                }
+              });
             },
           });
         } catch (error) {
@@ -359,6 +397,17 @@ export default function ChatArea(props: IProps) {
                 }))
               );
             });
+            // A refusal can arrive before React has flushed the composer
+            // clear from the send; when that clear lands after this restore
+            // the editor is empty while the draft's query is set. Re-assert
+            // the editor once the queue has drained; a draft the user typed
+            // in the meantime is already in the editor and is left alone.
+            window.setTimeout(() => {
+              const editor = inputRef.current?.getState();
+              if (editor && !editor.displayText && state.displayText) {
+                inputRef.current?.restore(state);
+              }
+            }, 0);
           }
           throw error;
         }
@@ -367,23 +416,29 @@ export default function ChatArea(props: IProps) {
         // Request and stream layers report errors; allow a new submission.
       } finally {
         finishPreparation();
-        submittingRef.current = false;
-        setIsSubmitting(false);
-        setIsPreparingImages(false);
+        if (submittingRef.current === submission) {
+          submittingRef.current = null;
+          setIsSubmitting(false);
+          setIsPreparingImages(false);
+        }
       }
     }
   }, [
     draftScope,
     namespaceId,
+    isOnboardingQuery,
+    onboardingQuery,
     approvalMode,
     selection,
     disabled,
     clearComposerAfterSend,
+    composerSurface,
     inputRef,
     mode,
     query,
     selectedResources,
     sendMessage,
+    steerMessage,
     tools,
     images,
     handleToolsChange,
@@ -401,6 +456,7 @@ export default function ChatArea(props: IProps) {
       sendMessage={params =>
         sendMessage({
           ...params,
+          approvalMode,
           ...(interruptedTurn?.edition && interruptedTurn.level
             ? { edition: interruptedTurn.edition, level: interruptedTurn.level }
             : {}),
@@ -549,8 +605,8 @@ export default function ChatArea(props: IProps) {
                   t('chat.image.agent_1_1_unsupported'))
                 : undefined
             }
-            loading={loading}
-            waitingForAssistantDelta={waitingForAssistantDelta}
+            loading={loading && !(steerMessage && query.trim())}
+            waitingForAssistantDelta={waitingForAssistantDelta && !steerMessage}
             streamState={streamState}
             mode={mode}
             setMode={setMode}

@@ -201,7 +201,10 @@ export default function PermissionAction(props: IProps) {
         }
       />
       <AlertDialog open={permission !== 'full_access'}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="permission_demote_dialog"
+          data-dialog-params={JSON.stringify({ resource_id, permission })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t('permission.demote')}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -217,7 +220,10 @@ export default function PermissionAction(props: IProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={remove}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="permission_remove_dialog"
+          data-dialog-params={JSON.stringify({ resource_id })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{removeSelfLabel}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -237,7 +243,11 @@ export default function PermissionAction(props: IProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={ownerOnly}>
-        <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+        <AlertDialogContent
+          data-product-dialog="permission_owner_required_dialog"
+          data-dialog-params={JSON.stringify({ resource_id })}
+          className="w-[85%] max-w-sm sm:max-w-sm"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('permission.owner_full_access_required')}
@@ -256,7 +266,10 @@ export default function PermissionAction(props: IProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={grant}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="permission_grant_dialog"
+          data-dialog-params={JSON.stringify({ resource_id })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('permission.grant_permission')}

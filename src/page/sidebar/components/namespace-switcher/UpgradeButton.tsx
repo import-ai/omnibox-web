@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { UpgradeIcon } from '@/assets/icons/UpgradeIcon';
 import useProNamespaces from '@/hooks/useProNamespaces';
 import { NamespaceTier } from '@/interface';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
@@ -34,6 +35,13 @@ export function UpgradeButton() {
   return (
     <button
       onClick={() => {
+        if (
+          new URL(
+            getUpgradeLink(i18n, namespaceId, 'settings_sidebar'),
+            location.href
+          ).origin === location.origin
+        )
+          trackProductAction('product:sidebar_upgrade_button');
         trackButtonClick('sidebar_plan_upgrade');
         handleClick();
       }}

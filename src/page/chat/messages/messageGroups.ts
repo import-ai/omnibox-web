@@ -10,6 +10,7 @@ type MessageDisplayItem =
       message: MessageDetail;
       /** Pro turns render only the answer, without its reasoning or tool UI. */
       suppressProcessUi?: boolean;
+      stoppedAnswer?: boolean;
     }
   | {
       type: 'collapsed_process';
@@ -17,6 +18,7 @@ type MessageDisplayItem =
       finalMessage: MessageDetail;
       /** The turn still produces output, so the summary reports progress. */
       running: boolean;
+      stopped?: boolean;
     };
 
 function isResponseMessage(message: MessageDetail) {
@@ -134,6 +136,41 @@ function pushLegacyItems(
     const responseMessages = messages.slice(start, index);
     const finalMessage = responseMessages[responseMessages.length - 1];
     const stopped = isStoppedMessage(finalMessage);
+    if (stopped && !isFinalAnswer(finalMessage)) {
+      const lastAssistant = responseMessages
+        .slice()
+        .reverse()
+        .find(item => item.message.role === OpenAIMessageRole.ASSISTANT);
+      if (lastAssistant) {
+        result.push({
+          type: 'collapsed_process',
+          messages: responseMessages.map(message =>
+            message === lastAssistant
+              ? {
+                  ...message,
+                  message: { ...message.message, content: undefined },
+                }
+              : message
+          ),
+          finalMessage: lastAssistant,
+          stopped: true,
+        });
+        result.push({
+          type: 'message',
+          stoppedAnswer: true,
+          message: {
+            ...lastAssistant,
+            has_reasoning: false,
+            tool_call_summaries: undefined,
+            message: {
+              role: OpenAIMessageRole.ASSISTANT,
+              content: lastAssistant.message.content,
+            },
+          },
+        });
+        continue;
+      }
+    }
     const hasFinalReasoning = Boolean(
       finalMessage.has_reasoning ||
       finalMessage.message.reasoning_content?.trim()
@@ -161,10 +198,13 @@ function pushLegacyItems(
         messages: processMessages,
         finalMessage,
         running: false,
+        stopped,
       });
-      if (!stopped || answerMessage.message.content?.trim()) {
-        result.push({ type: 'message', message: answerMessage });
-      }
+      result.push({
+        type: 'message',
+        message: answerMessage,
+        stoppedAnswer: stopped,
+      });
       continue;
     }
 

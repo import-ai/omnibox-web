@@ -1,7 +1,10 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { v4 as uuid } from 'uuid';
 
+import { captureBusiness } from '@/lib/businessEvents';
 import { track } from '@/lib/sendTrackEvent';
 
+import { endPaywall } from './paywallAnalytics';
 import { PaywallContext } from './paywallContext';
 import { PaywallDialog } from './PaywallDialog';
 import { PAYWALL_SCENES } from './paywallScenes';
@@ -23,13 +26,38 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       const current = requestRef.current;
       if (!current) return;
       requestRef.current = null;
+      endPaywall(current, reason);
       void track('paywall_dismiss', {
         scene: current.scene,
         reason,
         trigger: current.trigger,
         namespace_id: current.namespaceId,
         quota_exhausted: current.quotaExhausted ?? true,
+        experiment_variant: current.experimentVariant,
+        threshold_kibble: current.thresholdCredits,
+        remaining_kibble: toDisplayCredits(current.remainingCredits),
       }).catch(() => undefined);
+      if (
+        current.scene === 'credits_low' &&
+        (reason === 'close' || reason === 'dismiss' || reason === 'escape')
+      ) {
+        void track('credits_low_balance_dismiss', {
+          surface: 'modal',
+          dismiss:
+            reason === 'close'
+              ? 'button'
+              : reason === 'escape'
+                ? 'escape'
+                : 'outside',
+          role: current.isOwner ? 'owner' : 'member',
+          namespace_tier: current.tier,
+          namespace_id: current.namespaceId,
+          experiment_variant: current.experimentVariant,
+          threshold_kibble: current.thresholdCredits,
+          remaining_kibble: toDisplayCredits(current.remainingCredits),
+        }).catch(() => undefined);
+      }
+      current.onDismiss?.(reason);
       setRequest(null);
     },
     []
@@ -43,6 +71,14 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       if (current) {
         const currentPriority = PAYWALL_SCENES[current.scene].priority;
         if (currentPriority >= PAYWALL_SCENES[scene].priority) {
+          captureBusiness('paywall_suppressed', {
+            attempt_id: uuid(),
+            scene,
+            reason: 'priority',
+            active_scene: current.scene,
+            trigger: options.trigger ?? scene,
+            namespace_id: options.namespaceId,
+          });
           void track('paywall_suppressed', {
             scene,
             reason: 'priority',
@@ -51,10 +87,11 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
             namespace_id: options.namespaceId,
             quota_exhausted: quotaExhausted,
           }).catch(() => undefined);
-          return;
+          return false;
         }
       }
 
+      if (current) endPaywall(current, 'replaced');
       const next: PaywallRequest = {
         ...options,
         id: ++nextIdRef.current,
@@ -63,6 +100,7 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       };
       requestRef.current = next;
       setRequest(next);
+      return true;
     },
     []
   );
@@ -78,4 +116,10 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       <PaywallDialog />
     </PaywallContext.Provider>
   );
+}
+
+function toDisplayCredits(units?: number) {
+  return units === undefined
+    ? undefined
+    : Math.round((units / 1_000_000) * 100) / 100;
 }

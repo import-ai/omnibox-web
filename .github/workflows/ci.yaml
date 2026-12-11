@@ -60,6 +60,9 @@ jobs:
       - name: Test composer credit usage indicator
         run: pnpm exec jest src/page/chat/chat-input/AgentCreditsIndicator src/page/chat/chat-input/ThinkingLevelSelector.test.tsx src/page/chat/chat-input/useThinkingLevel.test.tsx --runInBand
 
+      - name: Run low Kibble prompt regression tests
+        run: pnpm exec jest src/page/chat/agent-credits src/page/chat/credits-low-balance src/components/paywall/PaywallDialog.test.tsx --runInBand
+
       - name: Test task management
         run: pnpm exec jest src/page/settings/tabs/members/tasks/TaskList.test.tsx --runInBand
 
@@ -84,8 +87,8 @@ jobs:
       - name: Test anonymous captcha entry
         run: pnpm exec jest src/page/captcha/CaptchaPage.test.tsx src/hooks/useCaptcha.test.tsx src/lib/captcha.test.ts --runInBand
 
-      - name: Test auth agreement consent
-        run: pnpm exec jest src/page/user --runInBand
+      - name: Test user authentication and request handling
+        run: pnpm exec jest src/page/user src/lib/request.test.ts --runInBand
 
       - name: Test non-button behavior tracking
         run: pnpm exec jest src/components/BehaviorExposure.test.tsx src/page/chat/home/FeatureCards.test.tsx src/lib/behaviorEngine.test.ts src/lib/behaviorRequest.test.ts src/lib/behaviorTracking.test.tsx src/lib/sendTrackEvent.behavior.test.ts src/page/chat/chat-input/ThinkingLevelSelector.exposure.test.tsx --runInBand
@@ -123,7 +126,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=sha
+            type=sha,enable=${{ !startsWith(github.ref, 'refs/tags/') }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -139,6 +142,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        env:
+          POSTHOG_ENV: ${{ startsWith(github.ref, 'refs/tags/v') && 'PROD' || github.event_name == 'pull_request' && 'TEST' || 'PRE' }}
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -146,6 +151,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VITE_CHAT_HOME_DEFAULT_INPUT_ZH=${{ vars.VITE_CHAT_HOME_DEFAULT_INPUT_ZH }}
-            VITE_CHAT_HOME_DEFAULT_INPUT_EN=${{ vars.VITE_CHAT_HOME_DEFAULT_INPUT_EN }}
+            VITE_POSTHOG_HOST=${{ env.POSTHOG_ENV != 'PRE' && vars[format('POSTHOG_HOST_{0}', env.POSTHOG_ENV)] || '' }}
+            VITE_POSTHOG_PROJECT_TOKEN=${{ env.POSTHOG_ENV != 'PRE' && vars[format('POSTHOG_PROJECT_TOKEN_{0}', env.POSTHOG_ENV)] || '' }}
           platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}

@@ -33,6 +33,7 @@ export function ResourceCommentsToggleButton({
   };
   return (
     <IconButton
+      data-product-button={panel.panelOpen ? 'comments_close' : 'comments_open'}
       trackName="resource_comment_toggle"
       type="button"
       size="sm"

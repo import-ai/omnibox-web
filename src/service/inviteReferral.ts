@@ -1,3 +1,4 @@
+import { captureBusiness } from '@/lib/businessEvents';
 import { http } from '@/lib/request';
 
 export type InviteSource = 'manual' | 'link' | 'qr_code';
@@ -99,16 +100,37 @@ export function fetchInviteOverview(signal?: AbortSignal) {
   });
 }
 
-export function fetchInviteRecords(
+function captureGrantedRewards(records: InviteRecord[]) {
+  try {
+    for (const record of records) {
+      if (!record.id || record.grant_status !== 'granted') continue;
+      const key = 'posthog:referral_reward_granted:' + record.id;
+      if (localStorage.getItem(key)) continue;
+      const captured = captureBusiness('referral_reward_granted', {
+        settlement_id: record.id,
+        task_code: record.task_code,
+        completed_at: record.completed_at,
+        callback_source: 'invite_records',
+      });
+      if (captured) localStorage.setItem(key, '1');
+    }
+  } catch {
+    // Reporting must not interfere with the invite records response.
+  }
+}
+
+export async function fetchInviteRecords(
   offset = 0,
   limit = 20,
   signal?: AbortSignal
 ) {
-  return http.get<InviteRecordsPage>(
+  const page = await http.get<InviteRecordsPage>(
     `/invite-referral/records?offset=${offset}&limit=${limit}`,
     {
       signal,
       mute: true,
     }
   );
+  if (page?.items) captureGrantedRewards(page.items);
+  return page;
 }

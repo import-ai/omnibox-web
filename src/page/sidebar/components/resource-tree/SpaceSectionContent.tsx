@@ -247,7 +247,10 @@ export function SpaceSectionContent({
     >
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <SidebarMenuButton className="group/sidebar-header h-(--sidebar-row-height) py-0">
+          <SidebarMenuButton
+            asChild
+            className="group/sidebar-header h-(--sidebar-row-height) py-0"
+          >
             <div className="relative size-full">
               <SidebarGroupLabel
                 onClick={handleHeaderToggle}
@@ -327,6 +330,8 @@ export function SpaceSectionContent({
                     }}
                   >
                     <DropdownMenuItem
+                      data-business-entry="create_file"
+                      data-business-placement="root_menu"
                       className={menuItemClass}
                       onClick={handleCreateFile}
                     >
@@ -343,6 +348,8 @@ export function SpaceSectionContent({
                     }}
                   >
                     <DropdownMenuItem
+                      data-business-entry="create_folder"
+                      data-business-placement="root_menu"
                       className={menuItemClass}
                       onClick={handleCreateFolder}
                     >
@@ -359,6 +366,8 @@ export function SpaceSectionContent({
                     }}
                   >
                     <DropdownMenuItem
+                      data-business-entry="create_rss_folder"
+                      data-business-placement="root_menu"
                       className={menuItemClass}
                       onClick={handleCreateRssFolder}
                     >
@@ -375,6 +384,8 @@ export function SpaceSectionContent({
                     }}
                   >
                     <DropdownMenuItem
+                      data-business-entry="create_smart_folder"
+                      data-business-placement="root_menu"
                       className={menuItemClass}
                       onClick={handleCreateSmartFolder}
                     >
@@ -391,6 +402,8 @@ export function SpaceSectionContent({
                     }}
                   >
                     <DropdownMenuItem
+                      data-business-entry="upload_file"
+                      data-business-placement="root_menu"
                       className={menuItemClass}
                       onClick={handleUploadClick}
                     >
@@ -407,6 +420,8 @@ export function SpaceSectionContent({
                     }}
                   >
                     <DropdownMenuItem
+                      data-business-entry="add_link"
+                      data-business-placement="root_menu"
                       className={menuItemClass}
                       onClick={handleCreateLink}
                     >
@@ -439,6 +454,8 @@ export function SpaceSectionContent({
             }}
           >
             <ContextMenuItem
+              data-business-entry="create_file"
+              data-business-placement="root_menu"
               className={menuItemClass}
               onClick={handleCreateFile}
             >
@@ -455,6 +472,8 @@ export function SpaceSectionContent({
             }}
           >
             <ContextMenuItem
+              data-business-entry="create_folder"
+              data-business-placement="root_menu"
               className={menuItemClass}
               onClick={handleCreateFolder}
             >
@@ -471,6 +490,8 @@ export function SpaceSectionContent({
             }}
           >
             <ContextMenuItem
+              data-business-entry="create_rss_folder"
+              data-business-placement="root_menu"
               className={menuItemClass}
               onClick={handleCreateRssFolder}
             >
@@ -487,6 +508,8 @@ export function SpaceSectionContent({
             }}
           >
             <ContextMenuItem
+              data-business-entry="create_smart_folder"
+              data-business-placement="root_menu"
               className={menuItemClass}
               onClick={handleCreateSmartFolder}
             >
@@ -503,6 +526,8 @@ export function SpaceSectionContent({
             }}
           >
             <ContextMenuItem
+              data-business-entry="upload_file"
+              data-business-placement="root_menu"
               className={menuItemClass}
               onClick={handleUploadClick}
             >
@@ -519,6 +544,8 @@ export function SpaceSectionContent({
             }}
           >
             <ContextMenuItem
+              data-business-entry="add_link"
+              data-business-placement="root_menu"
               className={menuItemClass}
               onClick={handleCreateLink}
             >

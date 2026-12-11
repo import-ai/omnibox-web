@@ -1,6 +1,8 @@
 import { ResourceMeta } from '@/interface.ts';
 import { ConversationDetail } from '@/page/chat/core/types/conversation.ts';
 
+import type { ComposerState } from './composerState';
+
 export enum ToolType {
   WEB_SEARCH = 'web_search',
   PRIVATE_SEARCH = 'private_search',
@@ -95,6 +97,7 @@ export enum AgentRequestChannel {
 }
 
 export interface ChatRequestBody {
+  approval_mode?: ApprovalMode;
   client_request_id?: string;
   conversation_id: string;
   query: string;
@@ -143,11 +146,15 @@ export function defaultRejectDecisions(count: number): Decision[] {
 export type ApprovalMode = 'manual' | 'auto_approve' | 'auto_reject';
 
 export interface SendMessageParams {
+  businessRequestId?: string;
+  traceparent?: string;
   query: string;
+  isOnboardingQuery?: boolean;
   tools: ToolType[];
   selectedResources: IResTypeContext[];
   mode: ChatMode;
   displayParts?: ChatMessageDisplayPart[];
+  composerState?: ComposerState;
   decisions?: Decision[];
   approvalMode?: ApprovalMode;
   recommendedQuestionId?: string;

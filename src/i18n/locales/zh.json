@@ -1,4 +1,21 @@
 {
+  "image_viewer": {
+    "controls": "图片操作",
+    "previous": "上一张",
+    "next": "下一张",
+    "zoom_out": "缩小",
+    "zoom_in": "放大",
+    "actual_size": "原始尺寸",
+    "fit": "适应窗口",
+    "rotate": "旋转",
+    "open_original": "打开原图",
+    "first_image": "已是第一张",
+    "last_image": "已是最后一张",
+    "min_zoom": "已缩至最小",
+    "max_zoom": "已放至最大",
+    "zoom_unavailable": "图片未就绪，无法缩放",
+    "rotate_unavailable": "图片未就绪，无法旋转"
+  },
   "back_to_front": "返回首页",
   "untitled": "未命名",
   "edit": "编辑",
@@ -21,6 +38,12 @@
         "description": "想存入更多内容，前往投喂小黑",
         "cta": "购买加油包"
       }
+    },
+    "credits_low": {
+      "title": "猫粮快用完啦！",
+      "description": "获取更多投喂小黑",
+      "cta": "了解高级版",
+      "non_owner_description": "猫粮快用完啦"
     },
     "credits_limit": {
       "basic": {
@@ -133,6 +156,7 @@
     "back": "返回",
     "expand_tags": "展开全部通知类型",
     "collapse_tags": "收起通知类型",
+    "gift_space_unavailable": "无法访问该空间，可能已失去权限或空间已删除。",
     "notification_type": "通知类型",
     "created_at": "创建时间",
     "tags": {
@@ -142,7 +166,8 @@
       "marketing": "营销活动",
       "changelog": "更新日志",
       "survey": "问卷调研",
-      "activity_reward": "活动奖励"
+      "activity_reward": "活动奖励",
+      "entitlement_gift": "权益赠送"
     }
   },
   "welcome": {
@@ -508,6 +533,8 @@
     }
   },
   "login": {
+    "clip_login_failed": "此链接已失效或无法验证微信身份。你仍可使用原账号进入小黑。",
+    "clip_account_switched": "已切换至『{{nickname}}』",
     "product_name": "小黑",
     "logout": "退出登录",
     "submit": "登录",
@@ -971,6 +998,12 @@
       "send_failed": "发送失败",
       "retry_send": "重新发送",
       "decision_submitted": "权限选择已提交",
+      "decision_executing": "已批准，正在执行",
+      "decision_rejecting": "已拒绝，正在处理",
+      "decision_completed": "操作已完成",
+      "decision_failed": "执行失败",
+      "decision_unknown": "执行结果未知",
+      "decision_retry": "重试",
       "thinking": "思考中"
     },
     "tips": "请输入消息",
@@ -981,6 +1014,8 @@
       "add": "添加图片",
       "remove": "移除图片",
       "preview": "预览图片",
+      "zoom_in": "放大",
+      "fit_width": "适应宽度",
       "share_unsupported": "分享聊天不支持上传图片",
       "agent_1_1_unsupported": "Agent 1.1 不支持图片输入"
     },
@@ -1210,6 +1245,13 @@
       "expand_button": "购买",
       "upgrade_button": "升级",
       "buy_button": "购买"
+    },
+    "credits_low": {
+      "title": "猫粮快用完啦",
+      "owner_description": "获取更多投喂小黑",
+      "non_owner_description": "请联系空间所有者购买",
+      "buy_button": "购买",
+      "acknowledge_button": "我知道了"
     },
     "trial": {
       "not_owner": "请联系空间所有者进行升级"
@@ -1592,14 +1634,19 @@
       "hours": "小时"
     },
     "credits_title": "猫粮",
+    "activity_permanent": "永久有效",
     "ledger_title": "猫粮明细",
     "ledger_empty": "暂无猫粮明细",
     "ledger_failed": "猫粮明细加载失败，请稍后重试",
     "ledger_total": "每页 20 条 · 共 {{total}} 条",
     "activity_types": {
+      "admin_gift": "后台赠送",
       "reward": "奖励猫粮",
       "subscription": "订阅猫粮",
+      "subscription_basic": "基础版订阅猫粮",
+      "subscription_premium": "高级版订阅猫粮",
       "subscription_expired": "订阅猫粮过期",
+      "subscription_upgrade_expiry": "升级停用基础版订阅猫粮",
       "topup": "加油包",
       "pdf": "PDF 解析",
       "image": "图片解析",
@@ -1815,7 +1862,7 @@
       "skip": "跳过",
       "submit": "绑定并领取奖励",
       "description": "为确认新用户身份并发放邀请奖励，请绑定手机号。",
-      "bubble": "绑定手机号，领取 600 猫粮"
+      "bubble": "为确认新用户身份并发放邀请奖励，请绑定手机号～"
     },
     "code": {
       "entry": "有邀请码？填写 >",
@@ -1989,6 +2036,11 @@
     "failed": "打开失败，请回到公众号「小黑 OmniBox」重新点击链接",
     "go_pricing": "前往开通页"
   },
+  "reminder_detail": {
+    "bubble": "⏰「{{item}}」时间到啦！",
+    "not_found": "提醒不存在或无权查看",
+    "open_failed": "请回到公众号「小黑 OmniBox」重新打开链接"
+  },
   "billing_rules": {
     "title": "猫粮计费规则",
     "sections": [
@@ -2046,5 +2098,71 @@
         "description": "每张图片按 1 页计费；PDF 按本次提交解析的页数计费。"
       }
     ]
+  },
+  "wechat_oa_onboarding": {
+    "title_bound": "绑定成功",
+    "title_success": "登录成功",
+    "title_failure": "绑定失败",
+    "wechat": {
+      "linked_title": "微信登录方式已关联",
+      "linked_desc": "下次可用当前微信登录该小黑账号。",
+      "conflict_account_title": "当前账号已关联其他微信",
+      "conflict_wechat_title": "当前微信已关联其他账号",
+      "unverified_title": "暂时无法验证微信身份",
+      "unverified_desc": "请回到服务号「小黑 OmniBox」重新点击链接，或点击重试。",
+      "bind_current": "绑定当前微信",
+      "switch_account": "切换账号",
+      "or": "或",
+      "retry": "重试"
+    },
+    "assistant": {
+      "bound_title": "微信 AI 对话助手已绑定",
+      "bound_desc": "已绑定到「{{namespace}}」。",
+      "bound_created_desc": "已创建并绑定到「{{namespace}}」。",
+      "pending_title": "微信 AI 对话助手待绑定",
+      "select_desc": "请返回服务号，点击要绑定的空间名称。",
+      "create_desc": "请返回服务号，点击「创建个人空间」。",
+      "unbound_title": "微信 AI 对话助手未绑定",
+      "paused_desc": "已保留原有微信登录关联，未自动绑定助手。",
+      "failure_title": "微信 AI 对话助手",
+      "failure_desc": "请返回服务号查看绑定结果。",
+      "elsewhere_desc": "该微信已绑定其他账号的微信 AI 对话助手，请先在对应账号中解绑后再试。",
+      "blocked_desc": "当前账号的空间已绑定其他微信，请先在 OmniBox 助手管理中解绑，或让已绑定的微信发送「/解绑」，然后回到服务号继续。",
+      "pending_reload_desc": "请回到服务号重新点击链接。"
+    },
+    "errors": {
+      "expired": {
+        "title": "链接已失效",
+        "desc": "请回到服务号「小黑 OmniBox」发送消息重新获取入口。"
+      },
+      "not_wechat": {
+        "title": "请在微信中打开",
+        "desc": "请从服务号「小黑 OmniBox」的对话中重新打开链接。"
+      },
+      "oauth_failed": {
+        "title": "微信授权失败",
+        "desc": "请回到服务号「小黑 OmniBox」重新点击链接。"
+      },
+      "identity_mismatch": {
+        "title": "微信身份不匹配",
+        "desc": "请回到服务号「小黑 OmniBox」重新点击链接。"
+      },
+      "unverified": {
+        "title": "暂时无法验证微信身份",
+        "desc": "请回到服务号「小黑 OmniBox」重新点击链接，或点击重试。"
+      },
+      "account_changed": {
+        "title": "链接已由其他账号完成",
+        "desc": "请回到服务号「小黑 OmniBox」重新获取入口。"
+      },
+      "unavailable": {
+        "title": "服务暂时不可用",
+        "desc": "请稍后点击重试，或回到服务号「小黑 OmniBox」继续。"
+      }
+    },
+    "loading": "正在确认绑定结果……",
+    "return_button": "返回小黑微信 AI 对话助手",
+    "return_hint": "若未自动返回，请关闭当前页面，返回刚才的小黑服务号会话。",
+    "return_hint_mp": "或点击右上角「关闭」返回对话"
   }
 }
