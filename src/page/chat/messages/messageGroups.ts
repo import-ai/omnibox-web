@@ -153,6 +153,7 @@ function pushLegacyItems(
               : message
           ),
           finalMessage: lastAssistant,
+          running: false,
           stopped: true,
         });
         result.push({
