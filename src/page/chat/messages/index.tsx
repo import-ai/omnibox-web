@@ -373,6 +373,7 @@ export function Messages(props: IProps) {
       stoppedAnswer = false,
       hideProcessActions = false,
       suppressProcessUi = false,
+      processCopy = false,
     } = {}
   ) {
     if (!stoppedAnswer && !hasVisibleMessageContent(message, chatOnly)) {
@@ -383,11 +384,12 @@ export function Messages(props: IProps) {
       message.message.role === OpenAIMessageRole.ASSISTANT &&
       message.id === lastAssistantId;
     const isCompacting = message.attrs?.compact?.status === 'compacting';
-    const shouldRenderMessage = !(isCompacting && !message.message.content);
+    const shouldRenderMessage =
+      !(isCompacting && !message.message.content) || stoppedAnswer;
     return (
       <div
         key={message.clientKey}
-        id={`${isFinalReasoning ? 'process-message' : 'message'}-${message.id}`}
+        id={`${isFinalReasoning || processCopy ? 'process-message' : 'message'}-${message.id}`}
         className="scroll-mt-4"
       >
         {message.attrs?.compact && (
@@ -426,7 +428,8 @@ export function Messages(props: IProps) {
               </ConversationShareMessageRow>
             );
           })()}
-        {message.status === MessageStatus.FAILED && (
+        {(message.status === MessageStatus.FAILED ||
+          Boolean(message.attrs?.error_message)) && (
           <div
             role="alert"
             className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive"
@@ -502,6 +505,9 @@ export function Messages(props: IProps) {
                       isFinalReasoning: message.id === item.finalMessage.id,
                       expandProcessDetails: true,
                       hideProcessActions: item.stopped,
+                      processCopy: Boolean(
+                        item.processCopyIds?.includes(message.id)
+                      ),
                     }
                   )
                 )
