@@ -184,7 +184,6 @@ export default function useContext() {
     () => ({ userId, namespaceId }),
     [namespaceId, userId]
   );
-  const [loading, setLoading] = useState<boolean>(false);
   const [busyDecision, setBusyDecision] = useState<{
     id: string;
     kind: 'retry' | 'reject';
@@ -214,6 +213,22 @@ export default function useContext() {
   );
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
+  const [streamStart, setStreamStart] = useState<
+    typeof conversation.mapping | null
+  >(null);
+  const loading = streamStart !== null;
+  const setLoading = useCallback(
+    (value: boolean | ((previous: boolean) => boolean)) => {
+      const mapping = conversationRef.current.mapping;
+      // Exclude answers already present when this stream started.
+      setStreamStart(previous =>
+        (typeof value === 'function' ? value(previous !== null) : value)
+          ? (previous ?? mapping)
+          : null
+      );
+    },
+    []
+  );
   const channel = AgentRequestChannel.WEB;
   const messages = useMemo((): MessageDetail[] => {
     if (conversation.id !== conversationId) return [];
@@ -1251,8 +1266,19 @@ export default function useContext() {
     waitingForAssistantDelta,
   ]);
 
+  const tail = active;
+  const timing = tail?.attrs?.answer_timing;
+  const processingAnswerId =
+    tail &&
+    timing?.status === 'running' &&
+    streamStart &&
+    streamStart[tail.id]?.attrs?.answer_timing?.run_id !== timing.run_id
+      ? tail.id
+      : undefined;
+
   return {
     ...history,
+    processingAnswerId,
     loading: mergedLoading,
     submissions: submissions.receipts,
     steerMessage:

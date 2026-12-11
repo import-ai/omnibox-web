@@ -1,17 +1,21 @@
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
+import { Spinner } from '@/components/ui/Spinner';
+
 import { DetailLoadState, useMessageDetails } from './MessageDetailsContext';
 
 export function ProcessDetails({
   id,
   ids,
   title,
+  processing = false,
   children,
 }: {
   id?: string;
   ids: string[];
   title: string;
+  processing?: boolean;
   children: () => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -30,6 +34,7 @@ export function ProcessDetails({
       }}
     >
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1 py-3 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        {processing && <Spinner className="size-4" />}
         <span>{title}</span>
         <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
       </summary>

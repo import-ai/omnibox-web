@@ -39,6 +39,7 @@ export interface DecisionBusy {
 interface IProps {
   conversation: ConversationDetail;
   messages: MessageDetail[];
+  processingAnswerId?: string;
   messageOperator: MessageOperator;
   onRegenerate: (messageId: string) => void;
   onEdit: EditUserMessage;
@@ -270,6 +271,7 @@ export function Messages(props: IProps) {
   const lastScrolledMessageRef = useRef<string | null>(null);
   const {
     messages,
+    processingAnswerId,
     conversation,
     messageOperator,
     onRegenerate,
@@ -466,6 +468,8 @@ export function Messages(props: IProps) {
     <div className="space-y-4">
       {displayItems.map((item, index) => {
         if (item.type === 'collapsed_process') {
+          const processing =
+            !item.stopped && item.finalMessage.id === processingAnswerId;
           const visibleProcessMessages = item.messages.filter(message =>
             hasVisibleMessageContent(message, chatOnly)
           );
@@ -474,14 +478,17 @@ export function Messages(props: IProps) {
             <ProcessDetails
               key={`process_${item.messages[0].id}`}
               ids={item.messages.map(message => message.id)}
+              processing={processing}
               title={
                 item.stopped
                   ? t('chat.messages.process.stopped')
-                  : (formatAnswerDuration(
-                      item.finalMessage,
-                      t,
-                      item.messages
-                    ) ?? t('chat.messages.process.details'))
+                  : processing
+                    ? t('chat.messages.process.processing')
+                    : (formatAnswerDuration(
+                        item.finalMessage,
+                        t,
+                        item.messages
+                      ) ?? t('chat.messages.process.details'))
               }
             >
               {() =>

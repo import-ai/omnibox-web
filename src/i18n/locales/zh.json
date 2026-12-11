@@ -1062,6 +1062,7 @@
         "tokens": "{{estimated}} / {{trigger}} 词元"
       },
       "process": {
+        "processing": "处理中…",
         "details": "处理过程",
         "duration": {
           "less_than_second": "不足 1 秒",

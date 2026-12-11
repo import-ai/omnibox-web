@@ -1061,6 +1061,7 @@
         "tokens": "{{estimated}} / {{trigger}} tokens"
       },
       "process": {
+        "processing": "Processing…",
         "details": "Process details",
         "duration": {
           "less_than_second": "Less than 1 second",

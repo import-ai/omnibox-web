@@ -71,19 +71,31 @@ test('an expanded history process opens both detail panels and resets them on re
   const root = createRoot(container);
 
   try {
-    act(() => {
-      root.render(
-        <MessageDetailsContext.Provider value={load}>
-          <Messages
-            conversation={{ id: 'chat', mapping: { process, answer } }}
-            messages={[process, answer]}
-            messageOperator={messageOperator}
-            onRegenerate={() => {}}
-            onEdit={() => {}}
-          />
-        </MessageDetailsContext.Provider>
-      );
-    });
+    const render = (processingAnswerId?: string) =>
+      act(() => {
+        root.render(
+          <MessageDetailsContext.Provider value={load}>
+            <Messages
+              conversation={{ id: 'chat', mapping: { process, answer } }}
+              messages={[process, answer]}
+              processingAnswerId={processingAnswerId}
+              messageOperator={messageOperator}
+              onRegenerate={() => {}}
+              onEdit={() => {}}
+            />
+          </MessageDetailsContext.Provider>
+        );
+      });
+
+    render(answer.id);
+    expect(container.querySelector('summary')?.textContent).toBe(
+      'chat.messages.process.processing'
+    );
+    render('next-answer');
+    expect(container.querySelector('summary')?.textContent).toBe(
+      'chat.messages.process.details'
+    );
+    render();
 
     const details = container.querySelector('details')!;
     const summary = details.querySelector('summary')!;
