@@ -345,6 +345,7 @@ describe('stopped message projections', () => {
             tool,
           ],
           finalMessage: assistant,
+          running: false,
           stopped: true,
         },
         {
