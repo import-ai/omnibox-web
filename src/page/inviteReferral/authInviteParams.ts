@@ -32,6 +32,15 @@ export function getInviteCodeForAuthUrl(
   return isValidInviteCode(fromStore) ? fromStore : '';
 }
 
+export function registrationInviteHeaders(
+  headers?: Record<string, string>,
+  code = getInviteCodeForAuthUrl()
+) {
+  return isValidInviteCode(code)
+    ? { ...headers, 'X-Registration-Invite-Code': code }
+    : headers;
+}
+
 export function withInviteCode(
   params: AuthQueryParams,
   search = typeof window === 'undefined' ? '' : window.location.search

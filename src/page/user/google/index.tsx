@@ -10,6 +10,7 @@ import {
   captureAuthButton,
 } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
+import { registrationInviteHeaders } from '@/page/inviteReferral/authInviteParams';
 
 import { useAgreementConsent } from '../AgreementConsent';
 
@@ -33,7 +34,7 @@ export default function Google(props: IProps) {
   const loginWithGoogle = (headers?: AuthTraceHeaders) => {
     http
       .get('/google/auth-url', {
-        headers,
+        headers: registrationInviteHeaders(headers),
         params: redirect ? { redirect } : undefined,
       })
       .then(authUrl => {

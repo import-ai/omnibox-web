@@ -135,6 +135,7 @@ beforeEach(() => {
     'email=a%40qq.com&phone=%2B8613812345678&redirect=%2Fs%2Fshared&invite_code=ABCD'
   );
   localStorage.clear();
+  sessionStorage.clear();
   originalApple = window.AppleID;
   Object.defineProperty(navigator, 'userAgent', {
     value: ua,
@@ -292,6 +293,21 @@ it('gates external H5 WeChat before creating a session or launching the mini pro
     redirect: '/s/shared',
     oauthState: 'state',
     oauthDeviceToken: 'device',
+  });
+});
+it('refreshes the Apple authorization state when the selected invite changes', async () => {
+  window.AppleID = { auth: { init: jest.fn(), signIn: jest.fn() } };
+  jest.mocked(http.get).mockResolvedValue({ state: 'apple-state' });
+  await render(<Apple />);
+  params.set('invite_code', '000042');
+  await render(<Apple />);
+  expect(http.get).toHaveBeenLastCalledWith('/apple/auth-config', {
+    headers: { 'X-Registration-Invite-Code': '000042' },
+  });
+  params.delete('invite_code');
+  await render(<Apple />);
+  expect(http.get).toHaveBeenLastCalledWith('/apple/auth-config', {
+    headers: undefined,
   });
 });
 it('starts preconfigured Apple sign-in synchronously from the consent click', async () => {

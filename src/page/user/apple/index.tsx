@@ -13,6 +13,10 @@ import {
   captureAuthButton,
 } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
+import {
+  getInviteCodeForAuthUrl,
+  registrationInviteHeaders,
+} from '@/page/inviteReferral/authInviteParams';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
 
 import { useAgreementConsent } from '../AgreementConsent';
@@ -57,6 +61,7 @@ export default function Apple(props: IProps) {
   const { runWithConsent } = useAgreementConsent();
   const [searchParams] = useSearchParams();
   const redirect = searchParams.get('redirect');
+  const inviteCode = getInviteCodeForAuthUrl(searchParams.toString());
   const [sdkLoaded, setSdkLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [configStatus, setConfigStatus] =
@@ -105,29 +110,34 @@ export default function Apple(props: IProps) {
     };
   }, [i18n, t]);
 
-  const loadAuthConfig = useCallback((headers?: AuthTraceHeaders) => {
-    const requestId = ++configRequestRef.current;
-    configLoadingRef.current = true;
-    authConfigRef.current = null;
-    setConfigStatus('loading');
-    http
-      .get('/apple/auth-config', { headers })
-      .then(config => {
-        if (requestId !== configRequestRef.current) return;
-        authConfigRef.current = config;
-        setConfigStatus('ready');
-      })
-      .catch(() => {
-        if (requestId !== configRequestRef.current) return;
-        authConfigRef.current = null;
-        setConfigStatus('error');
-      })
-      .finally(() => {
-        if (requestId === configRequestRef.current) {
-          configLoadingRef.current = false;
-        }
-      });
-  }, []);
+  const loadAuthConfig = useCallback(
+    (headers?: AuthTraceHeaders) => {
+      const requestId = ++configRequestRef.current;
+      configLoadingRef.current = true;
+      authConfigRef.current = null;
+      setConfigStatus('loading');
+      http
+        .get('/apple/auth-config', {
+          headers: registrationInviteHeaders(headers, inviteCode),
+        })
+        .then(config => {
+          if (requestId !== configRequestRef.current) return;
+          authConfigRef.current = config;
+          setConfigStatus('ready');
+        })
+        .catch(() => {
+          if (requestId !== configRequestRef.current) return;
+          authConfigRef.current = null;
+          setConfigStatus('error');
+        })
+        .finally(() => {
+          if (requestId === configRequestRef.current) {
+            configLoadingRef.current = false;
+          }
+        });
+    },
+    [inviteCode]
+  );
 
   // Prefetch once the SDK is ready so confirmation never waits on the network.
   useEffect(() => {

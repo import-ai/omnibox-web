@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
+import { registrationInviteHeaders } from '@/page/inviteReferral/authInviteParams';
 import { setGlobalCredential } from '@/page/user/util';
 
 import MetaPage from './MetaPage';
@@ -48,6 +49,10 @@ export default function AcceptInvitePage() {
         { lang: localStorage.getItem('i18nextLng') },
         {
           params: { token: inviteToken },
+          headers: registrationInviteHeaders(
+            undefined,
+            params.get('invite_code') ?? ''
+          ),
         }
       );
 
