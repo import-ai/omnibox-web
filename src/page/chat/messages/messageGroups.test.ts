@@ -769,6 +769,36 @@ describe('agent 2.1 turns hide the process while streaming', () => {
     }
   });
 
+  it('shows a message promoted from process to answer only as the answer', () => {
+    expect(
+      describeItems([
+        proUser(),
+        buildMessage({
+          id: 'interim',
+          message: {
+            role: OpenAIMessageRole.ASSISTANT,
+            content: 'Let me check that.',
+          },
+          attrs: { answer_phase: 'process' },
+        }),
+        buildMessage({
+          id: 'promoted',
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['interim'],
+        finalMessageId: 'promoted',
+        running: false,
+      },
+      { type: 'message', id: 'promoted', suppressProcessUi: true },
+    ]);
+  });
+
   it('hides the process when phase markers arrive without edition', () => {
     expect(
       describeItems([

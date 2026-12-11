@@ -84,7 +84,7 @@ function isRunningMessage(message: MessageDetail) {
   );
 }
 
-/** Wizard marks the tools-disabled answer call before its first delta. */
+/** Wizard marks the answer call before its first delta. */
 function isAnswerPhase(message: MessageDetail) {
   return (
     message.message.role === OpenAIMessageRole.ASSISTANT &&
