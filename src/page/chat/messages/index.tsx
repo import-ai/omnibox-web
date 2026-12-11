@@ -140,6 +140,7 @@ function renderMessage(
   regeneratingParentId: string | null,
   hideActions: boolean,
   expandProcessDetails: boolean,
+  suppressProcessUi: boolean,
   onShareMessage?: (messageId: string) => void,
   decisionBusy?: DecisionBusy | null,
   onRetryDecision?: (messageId: string) => void,
@@ -189,6 +190,7 @@ function renderMessage(
         regenerating={regeneratingParentId === parentId}
         stoppedAnswer={stoppedAnswer}
         hideActions={hideActions}
+        suppressProcessUi={suppressProcessUi}
         expandProcessDetails={expandProcessDetails}
         onShare={onShareMessage}
         busyDecisionId={decisionBusy?.id}
@@ -354,6 +356,8 @@ export function Messages(props: IProps) {
     message => message.message.role !== OpenAIMessageRole.SYSTEM
   );
   const displayItems = buildMessageDisplayItems(filteredMessages);
+  // The last assistant row owns the actions, including phased outcome rows
+  // rendered outside the process disclosure.
   const lastAssistantId = filteredMessages.reduce((lastId, message) => {
     return message.message.role === OpenAIMessageRole.ASSISTANT
       ? message.id
@@ -368,6 +372,8 @@ export function Messages(props: IProps) {
       expandProcessDetails = false,
       stoppedAnswer = false,
       hideProcessActions = false,
+      suppressProcessUi = false,
+      processCopy = false,
     } = {}
   ) {
     if (!stoppedAnswer && !hasVisibleMessageContent(message, chatOnly)) {
@@ -378,11 +384,12 @@ export function Messages(props: IProps) {
       message.message.role === OpenAIMessageRole.ASSISTANT &&
       message.id === lastAssistantId;
     const isCompacting = message.attrs?.compact?.status === 'compacting';
-    const shouldRenderMessage = !(isCompacting && !message.message.content);
+    const shouldRenderMessage =
+      !(isCompacting && !message.message.content) || stoppedAnswer;
     return (
       <div
         key={message.clientKey}
-        id={`${isFinalReasoning ? 'process-message' : 'message'}-${message.id}`}
+        id={`${isFinalReasoning || processCopy ? 'process-message' : 'message'}-${message.id}`}
         className="scroll-mt-4"
       >
         {message.attrs?.compact && (
@@ -402,6 +409,7 @@ export function Messages(props: IProps) {
               regeneratingParentId,
               hideProcessActions || Boolean(shareSelection?.isSelecting),
               expandProcessDetails,
+              suppressProcessUi,
               onShareMessage,
               decisionBusy,
               onRetryDecision,
@@ -420,7 +428,8 @@ export function Messages(props: IProps) {
               </ConversationShareMessageRow>
             );
           })()}
-        {message.status === MessageStatus.FAILED && (
+        {(message.status === MessageStatus.FAILED ||
+          Boolean(message.attrs?.error_message)) && (
           <div
             role="alert"
             className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive"
@@ -477,12 +486,15 @@ export function Messages(props: IProps) {
               title={
                 item.stopped
                   ? t('chat.messages.process.stopped')
-                  : (formatAnswerDuration(
-                      item.finalMessage,
-                      t,
-                      item.messages
-                    ) ?? t('chat.messages.process.details'))
+                  : item.running
+                    ? t('chat.messages.process.running')
+                    : (formatAnswerDuration(
+                        item.finalMessage,
+                        t,
+                        item.messages
+                      ) ?? t('chat.messages.process.details'))
               }
+              running={item.running}
             >
               {() =>
                 visibleProcessMessages.map((message, processIndex) =>
@@ -493,6 +505,9 @@ export function Messages(props: IProps) {
                       isFinalReasoning: message.id === item.finalMessage.id,
                       expandProcessDetails: true,
                       hideProcessActions: item.stopped,
+                      processCopy: Boolean(
+                        item.processCopyIds?.includes(message.id)
+                      ),
                     }
                   )
                 )
@@ -504,7 +519,10 @@ export function Messages(props: IProps) {
         return renderMessageBlock(
           item.message,
           index === displayItems.length - 1,
-          { stoppedAnswer: item.stoppedAnswer }
+          {
+            stoppedAnswer: item.stoppedAnswer,
+            suppressProcessUi: item.suppressProcessUi,
+          }
         );
       })}
     </div>

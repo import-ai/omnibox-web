@@ -1,4 +1,11 @@
+/**
+ * @jest-environment jsdom
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+
 import * as React from 'react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { MessageOperator } from '../core/messageOperator';
@@ -30,12 +37,35 @@ jest.mock('@/page/share/ShareChatOnlyContext', () => ({
   useShareChatOnly: () => mockChatOnly,
 }));
 jest.mock('@/page/chat/messages/role/AssistantMessage', () => ({
-  AssistantMessage: ({ citations }: { citations: Citation[] }) => (
-    <output>{JSON.stringify(citations)}</output>
+  AssistantMessage: ({
+    citations,
+    message,
+    stoppedAnswer,
+    suppressProcessUi,
+  }: {
+    citations: Citation[];
+    message: MessageDetail;
+    stoppedAnswer?: boolean;
+    suppressProcessUi?: boolean;
+  }) => (
+    <>
+      <output>{JSON.stringify(citations)}</output>
+      <i data-body={message.message.content ?? ''} />
+      <i data-reasoning={message.message.reasoning_content ?? ''} />
+      {suppressProcessUi ? <i data-suppress="true" /> : null}
+      {stoppedAnswer ? <i data-stopped-answer="true" /> : null}
+    </>
   ),
 }));
 jest.mock('@/page/chat/messages/role/ToolMessage', () => ({
-  ToolMessage: () => null,
+  ToolMessage: ({ message }: { message: MessageDetail }) => (
+    <i
+      data-tool-body={message.message.content ?? ''}
+      data-tool-citations={(message.attrs?.citations ?? [])
+        .map(citation => citation.id)
+        .join(',')}
+    />
+  ),
 }));
 jest.mock('@/page/chat/messages/role/UserMessage', () => ({
   UserMessage: () => null,
@@ -460,6 +490,76 @@ test('shows stopped for a persisted turn outcome without timing metadata', () =>
   expect(renderAnswer([source])).toContain('Stopped');
 });
 
+describe('agent 2.1 streaming', () => {
+  const toolCall = (status: MessageStatus) =>
+    node('tool-call', {
+      status,
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        reasoning_content: 'thinking',
+        tool_calls: [
+          {
+            id: 'call',
+            type: 'function',
+            function: { name: 'web_search', arguments: '{}' },
+          },
+        ],
+      },
+    });
+  const toolResult = node('tool-result', {
+    message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'call' },
+  });
+  const proQuery = (edition: 'pro' | 'basic') =>
+    node('user', {
+      message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+      attrs: { edition },
+    });
+
+  test('reports progress and hides the tool round before the answer starts', () => {
+    const html = renderAnswer([
+      proQuery('pro'),
+      toolCall(MessageStatus.STREAMING),
+      toolResult,
+    ]);
+    expect(html).toContain('Processing…');
+    expect(html.match(/<summary/g)).toHaveLength(1);
+    expect(html).not.toContain('data-suppress="true"');
+    expect(html).not.toContain('<output>');
+  });
+
+  test('renders only the answer while it streams', () => {
+    const html = renderAnswer([
+      proQuery('pro'),
+      toolCall(MessageStatus.SUCCESS),
+      toolResult,
+      node('answer', {
+        status: MessageStatus.STREAMING,
+        message: { role: OpenAIMessageRole.ASSISTANT, content: 'Partial' },
+      }),
+    ]);
+    expect(html).toContain('Process details');
+    expect(html.match(/<summary/g)).toHaveLength(1);
+    expect(html.match(/<output>/g)).toHaveLength(1);
+    expect(html).toContain('data-suppress="true"');
+  });
+
+  test('keeps agent 1.1 turns expanded while streaming', () => {
+    const html = renderAnswer([
+      proQuery('basic'),
+      toolCall(MessageStatus.STREAMING),
+      toolResult,
+      node('answer', {
+        status: MessageStatus.STREAMING,
+        message: { role: OpenAIMessageRole.ASSISTANT, content: 'Partial' },
+      }),
+    ]);
+    expect(html).not.toContain('<summary');
+    expect(html).not.toContain('data-suppress="true"');
+    // Agent 1.1 keeps the tool round and the answer in the reply area.
+    expect(html.match(/<output>/g)).toHaveLength(2);
+  });
+});
+
 describe('decision receipt', () => {
   function interruptAssistant(): MessageDetail {
     return node('a', {
@@ -658,5 +758,321 @@ describe('decision receipt', () => {
     ]);
     expect(html).toContain('chat.delivery.decision_failed');
     expect(html).not.toContain('chat.delivery.decision_retry');
+  });
+});
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('phased terminal rows', () => {
+  const phasedQuery = () =>
+    node('user', {
+      message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+      attrs: { edition: 'pro' },
+    });
+
+  const phasedNode = (id: string, overrides: Partial<MessageDetail> = {}) =>
+    node(id, {
+      ...overrides,
+      attrs: { ...overrides.attrs, answer_phase: 'process' },
+    });
+
+  const toolCallNode = (overrides: Partial<MessageDetail> = {}) =>
+    phasedNode('tool-call', {
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'leaked body',
+        reasoning_content: 'leaked reasoning',
+        tool_calls: [
+          {
+            id: 'call',
+            type: 'function',
+            function: { name: 'web_search', arguments: '{}' },
+          },
+        ],
+      },
+      ...overrides,
+    });
+
+  test('shows only the error alert for a failed process body', () => {
+    const failed = phasedNode('failed', {
+      status: MessageStatus.FAILED,
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'half body',
+        reasoning_content: 'secret thought',
+      },
+      attrs: { error_message: 'boom', error_code: 'E_BOOM' },
+    });
+    const html = renderAnswer([phasedQuery(), toolCallNode(), failed]);
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('chat.errors.unknown');
+    expect(html).not.toContain('half body');
+    expect(html).not.toContain('secret thought');
+    expect(html).not.toContain('leaked body');
+    expect(html.match(/id="message-failed"/g)).toHaveLength(1);
+    expect(html).not.toContain('id="process-message-failed"');
+    expect(html.match(/<summary/g)).toHaveLength(1);
+  });
+
+  test('keeps failed tool citations and body out of the reply area', () => {
+    const failedTool = phasedNode('failed-tool', {
+      status: MessageStatus.FAILED,
+      message: {
+        role: OpenAIMessageRole.TOOL,
+        tool_call_id: 'call',
+        content: 'tool body',
+      },
+      attrs: {
+        error_message: 'tool boom',
+        citations: [
+          { id: 'C-tool', title: 'source', link: 'https://example.com' },
+        ],
+      },
+    });
+    const html = renderAnswer([phasedQuery(), toolCallNode(), failedTool]);
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('data-tool-body=""');
+    expect(html).toContain('data-tool-citations=""');
+    expect(html).not.toContain('tool body');
+    expect(html).not.toContain('C-tool');
+  });
+
+  test('shows a stopped outcome row for a process stopped before the answer', () => {
+    const stoppedTool = phasedNode('stopped-tool', {
+      status: MessageStatus.STOPPED,
+      message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'call' },
+      attrs: { turn_status: 'stopped' },
+    });
+    const html = renderAnswer([phasedQuery(), toolCallNode(), stoppedTool]);
+
+    expect(html).toContain('Stopped');
+    expect(html).toContain('data-stopped-answer="true"');
+    expect(html).not.toContain('leaked body');
+    expect(html).not.toContain('leaked reasoning');
+    expect(html.match(/data-stopped-answer="true"/g)).toHaveLength(1);
+  });
+
+  test('merges compact and stopped into a single divider outcome row', () => {
+    const stopped = phasedNode('compact-stopped', {
+      status: MessageStatus.STOPPED,
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'compacting body',
+      },
+      attrs: { compact: { status: 'compacting' } },
+    });
+    const html = renderAnswer([phasedQuery(), stopped]);
+
+    expect(html.match(/chat\.messages\.context_compacted/g)).toHaveLength(1);
+    expect(html).not.toContain('chat.messages.context_compacting');
+    expect(html.match(/data-stopped-answer="true"/g)).toHaveLength(1);
+    expect(html).not.toContain('compacting body');
+    expect(html.match(/id="message-compact-stopped"/g)).toHaveLength(1);
+  });
+
+  test('merges compact and failed into a single divider alert row', () => {
+    const failed = phasedNode('compact-failed', {
+      status: MessageStatus.FAILED,
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'compacting body',
+      },
+      attrs: { compact: { status: 'compacting' }, error_message: 'boom' },
+    });
+    const html = renderAnswer([phasedQuery(), failed]);
+
+    expect(html.match(/chat\.messages\.context_compacted/g)).toHaveLength(1);
+    expect(html).not.toContain('chat.messages.context_compacting');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('compacting body');
+  });
+
+  test('renders the stopped action block on a compacting empty answer', () => {
+    const answer = node('answer', {
+      status: MessageStatus.STOPPED,
+      message: { role: OpenAIMessageRole.ASSISTANT },
+      attrs: {
+        answer_phase: 'answer',
+        compact: { status: 'compacting' },
+      },
+    });
+    const html = renderAnswer([phasedQuery(), answer]);
+
+    expect(html).toContain('chat.messages.context_compacting');
+    expect(html).toContain('data-stopped-answer="true"');
+  });
+
+  test('renders one divider and the outside anchor for a non-anchor compact message', () => {
+    const compact = phasedNode('compact', {
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'middle body',
+      },
+      attrs: { compact: { status: 'compacted' } },
+    });
+    const answer = node('answer', {
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const html = renderAnswer([phasedQuery(), toolCallNode(), compact, answer]);
+
+    expect(html.match(/chat\.messages\.context_compacted/g)).toHaveLength(1);
+    expect(html.match(/id="message-compact"/g)).toHaveLength(1);
+    expect(html).not.toContain('id="process-message-compact"');
+    expect(html).not.toContain('middle body');
+    expect(html.match(/<summary/g)).toHaveLength(2);
+  });
+
+  test('renders the non-anchor compact body copy as a process message inside', async () => {
+    const compact = phasedNode('compact', {
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'middle body',
+      },
+      attrs: { compact: { status: 'compacted' } },
+    });
+    const answer = node('answer', {
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const messages = [phasedQuery(), toolCallNode(), compact, answer].map(
+      (message, index) => ({ ...message, clientKey: index + 1 })
+    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <Messages
+          conversation={{
+            id: 'c',
+            mapping: Object.fromEntries(
+              messages.map(message => [message.id, message])
+            ),
+          }}
+          messages={messages}
+          messageOperator={
+            { getParent: () => undefined } as unknown as MessageOperator
+          }
+          onEdit={() => {}}
+          onRegenerate={() => {}}
+        />
+      );
+    });
+    const details = Array.from(container.querySelectorAll('details'));
+    expect(details).toHaveLength(2);
+    await act(async () => {
+      for (const detail of details) {
+        detail.open = true;
+        detail.dispatchEvent(new Event('toggle'));
+      }
+    });
+    expect(container.querySelectorAll('#message-compact')).toHaveLength(1);
+    expect(container.querySelectorAll('#process-message-compact')).toHaveLength(
+      1
+    );
+    expect(
+      container
+        .querySelector('#process-message-compact [data-body]')
+        ?.getAttribute('data-body')
+    ).toBe('middle body');
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test('keeps a chat-only share alert without leaking the process body', () => {
+    mockChatOnly = true;
+    const failed = phasedNode('failed', {
+      status: MessageStatus.FAILED,
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'half body',
+        reasoning_content: 'secret thought',
+      },
+      attrs: { error_message: 'boom' },
+    });
+    const html = renderAnswer([phasedQuery(), toolCallNode(), failed]);
+
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('half body');
+    expect(html).not.toContain('secret thought');
+  });
+
+  test('renders a compact stopped anchor as the only visible row and one process copy', async () => {
+    const compactAssistant = phasedNode('compact-assistant', {
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'streaming tools',
+        tool_calls: [
+          {
+            id: 'call',
+            type: 'function',
+            function: { name: 'web_search', arguments: '{}' },
+          },
+        ],
+      },
+      attrs: { compact: { status: 'compacted' } },
+    });
+    const stoppedTool = phasedNode('stopped-tool', {
+      status: MessageStatus.STOPPED,
+      message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'call' },
+      attrs: { turn_status: 'stopped' },
+    });
+    const messages = [phasedQuery(), compactAssistant, stoppedTool].map(
+      (message, index) => ({ ...message, clientKey: index + 1 })
+    );
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <Messages
+          conversation={{
+            id: 'c',
+            mapping: Object.fromEntries(
+              messages.map(message => [message.id, message])
+            ),
+          }}
+          messages={messages}
+          messageOperator={
+            { getParent: () => undefined } as unknown as MessageOperator
+          }
+          onEdit={() => {}}
+          onRegenerate={() => {}}
+        />
+      );
+    });
+    const details = Array.from(container.querySelectorAll('details'));
+    await act(async () => {
+      for (const detail of details) {
+        detail.open = true;
+        detail.dispatchEvent(new Event('toggle'));
+      }
+    });
+
+    expect(
+      container.querySelectorAll('#message-compact-assistant')
+    ).toHaveLength(1);
+    expect(
+      container.querySelectorAll('#process-message-compact-assistant')
+    ).toHaveLength(1);
+    const outside = container.querySelector('#message-compact-assistant');
+    expect(
+      outside?.querySelectorAll('[data-stopped-answer="true"]')
+    ).toHaveLength(1);
+    expect(
+      outside?.querySelector('[data-body]')?.getAttribute('data-body')
+    ).toBe('');
+    expect(
+      container
+        .querySelector('#process-message-compact-assistant [data-body]')
+        ?.getAttribute('data-body')
+    ).toBe('streaming tools');
+    await act(async () => root.unmount());
+    container.remove();
   });
 });

@@ -345,6 +345,7 @@ describe('stopped message projections', () => {
             tool,
           ],
           finalMessage: assistant,
+          running: false,
           stopped: true,
         },
         {
@@ -360,4 +361,1323 @@ describe('stopped message projections', () => {
       ]);
     }
   );
+});
+
+function proUser(id = 'user') {
+  return buildMessage({
+    id,
+    message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+    attrs: { edition: 'pro' },
+  });
+}
+
+function basicUser(id = 'user') {
+  return buildMessage({
+    id,
+    message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+    attrs: { edition: 'basic' },
+  });
+}
+
+function toolCallAssistant(id: string, overrides: Partial<MessageDetail> = {}) {
+  return buildMessage({
+    id,
+    ...overrides,
+    message: {
+      role: OpenAIMessageRole.ASSISTANT,
+      reasoning_content: 'thinking',
+      tool_calls: [
+        {
+          id: 'tool-call',
+          type: 'function',
+          function: { name: 'web_search', arguments: '{}' },
+        },
+      ],
+    },
+  });
+}
+
+function toolResult(id: string, overrides: Partial<MessageDetail> = {}) {
+  return buildMessage({
+    id,
+    ...overrides,
+    message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'tool-call' },
+  });
+}
+
+function answer(
+  id: string,
+  content: string,
+  overrides: Partial<MessageDetail> = {}
+) {
+  return buildMessage({
+    id,
+    ...overrides,
+    message: { role: OpenAIMessageRole.ASSISTANT, content },
+  });
+}
+
+function describeItems(messages: MessageDetail[]) {
+  return buildMessageDisplayItems(messages).map(item =>
+    item.type === 'message'
+      ? {
+          type: 'message' as const,
+          id: item.message.id,
+          suppressProcessUi: Boolean(item.suppressProcessUi),
+        }
+      : {
+          type: 'process' as const,
+          ids: item.messages.map(message => message.id),
+          finalMessageId: item.finalMessage.id,
+          running: item.running,
+        }
+  );
+}
+
+describe('agent 2.1 turns hide the process while streaming', () => {
+  it('collapses a running tool round before any answer arrives', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call', {
+          status: MessageStatus.STREAMING,
+        }),
+        toolResult('tool-message'),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'tool-message',
+        running: true,
+      },
+    ]);
+  });
+
+  it('shows the answer growing while the finished process stays collapsed', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        answer('final-answer', 'Partial', { status: MessageStatus.STREAMING }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'final-answer',
+        running: false,
+      },
+      { type: 'message', id: 'final-answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('collapses a single process message', () => {
+    expect(describeItems([proUser(), toolResult('tool-message')])).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['tool-message'],
+        finalMessageId: 'tool-message',
+        running: false,
+      },
+    ]);
+  });
+
+  it('moves superseded answer text into the process', () => {
+    expect(
+      describeItems([
+        proUser(),
+        answer('draft-answer', 'Let me check that.'),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        answer('final-answer', 'Done'),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['draft-answer', 'assistant-tool-call', 'tool-message'],
+        finalMessageId: 'final-answer',
+        running: false,
+      },
+      { type: 'message', id: 'final-answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('keeps the stopped partial answer visible', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        answer('final-answer', 'Partial', { status: MessageStatus.STOPPED }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'final-answer',
+        running: false,
+      },
+      { type: 'message', id: 'final-answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('keeps failures and compaction dividers outside the collapsed process', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        buildMessage({
+          id: 'compacted',
+          message: { role: OpenAIMessageRole.ASSISTANT },
+          attrs: { compact: { status: 'compacted' } },
+        }),
+        answer('failed-answer', 'Half', {
+          status: MessageStatus.FAILED,
+          attrs: { error_message: 'boom' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'failed-answer',
+        running: false,
+      },
+      { type: 'message', id: 'compacted', suppressProcessUi: false },
+      { type: 'message', id: 'failed-answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('keeps a failed process message visible when it holds no answer text', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message', {
+          status: MessageStatus.FAILED,
+          attrs: { error_message: 'tool failed' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call'],
+        finalMessageId: 'assistant-tool-call',
+        running: false,
+      },
+      { type: 'message', id: 'tool-message', suppressProcessUi: false },
+    ]);
+  });
+
+  it('keeps agent 1.1 and edition-less history on the legacy layout', () => {
+    const legacyTurn = (user: MessageDetail) => [
+      user,
+      toolResult('tool-message'),
+      answer('final-answer', 'In progress', {
+        status: MessageStatus.STREAMING,
+      }),
+    ];
+    expect(describeItems(legacyTurn(basicUser()))).toEqual(
+      describeItems(
+        legacyTurn(
+          buildMessage({
+            id: 'user',
+            message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+          })
+        )
+      )
+    );
+    expect(describeItems(legacyTurn(basicUser()))).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      { type: 'message', id: 'tool-message', suppressProcessUi: false },
+      { type: 'message', id: 'final-answer', suppressProcessUi: false },
+    ]);
+  });
+
+  it('keeps the answer reasoning inside the collapsed process', () => {
+    const source = buildMessage({
+      id: 'final-answer',
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'Done',
+        reasoning_content: 'thinking',
+      },
+    });
+    const before = JSON.stringify(source);
+    const items = buildMessageDisplayItems([proUser(), source]);
+    expect(items).toHaveLength(3);
+    const process = items[1];
+    if (process.type !== 'collapsed_process') throw new Error('no process');
+    expect(process.messages).toHaveLength(1);
+    expect(process.messages[0].message.content).toBeUndefined();
+    expect(process.messages[0].message.reasoning_content).toBe('thinking');
+    expect(items[2]).toMatchObject({
+      type: 'message',
+      suppressProcessUi: true,
+      message: { message: { content: 'Done' } },
+    });
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it('keeps a later tool round reporting progress after an answer exists', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        answer('draft-answer', 'Let me check that.'),
+        toolCallAssistant('next-tool-call', {
+          status: MessageStatus.STREAMING,
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'draft-answer',
+        running: false,
+      },
+      { type: 'message', id: 'draft-answer', suppressProcessUi: true },
+      {
+        type: 'process',
+        ids: ['next-tool-call'],
+        finalMessageId: 'draft-answer',
+        running: true,
+      },
+    ]);
+  });
+
+  it('uses the marked answer phase before any answer text arrives', () => {
+    expect(
+      describeItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        buildMessage({
+          id: 'answer',
+          status: MessageStatus.STREAMING,
+          message: { role: OpenAIMessageRole.ASSISTANT },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'answer',
+        running: false,
+      },
+      { type: 'message', id: 'answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('keeps unmarked interim text in the process when an answer is marked', () => {
+    expect(
+      describeItems([
+        proUser(),
+        answer('interim', 'Let me check that.'),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        buildMessage({
+          id: 'answer',
+          status: MessageStatus.STREAMING,
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['interim', 'assistant-tool-call', 'tool-message'],
+        finalMessageId: 'answer',
+        running: false,
+      },
+      { type: 'message', id: 'answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('keeps unmarked interim text out of the reply area while a phased turn runs', () => {
+    expect(
+      describeItems([
+        proUser(),
+        buildMessage({
+          id: 'interim',
+          status: MessageStatus.STREAMING,
+          message: {
+            role: OpenAIMessageRole.ASSISTANT,
+            content: 'Let me check that.',
+          },
+          attrs: { answer_phase: 'process' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['interim'],
+        finalMessageId: 'interim',
+        running: true,
+      },
+    ]);
+  });
+
+  it('keeps process text hidden across EOS and streams only the marked answer', () => {
+    const query = proUser();
+    const interim = answer('interim', 'Let me check that.', {
+      status: MessageStatus.STREAMING,
+      attrs: { answer_phase: 'process' },
+    });
+    const ended = { ...interim, status: MessageStatus.SUCCESS };
+    const starting = answer('final', '', {
+      status: MessageStatus.PENDING,
+      attrs: { answer_phase: 'answer' },
+    });
+    const streaming = answer('final', 'Done', {
+      status: MessageStatus.STREAMING,
+      attrs: { answer_phase: 'answer' },
+    });
+
+    for (const [messages, visibleIds] of [
+      [[query, interim], ['user']],
+      [[query, ended], ['user']],
+      [
+        [query, ended, starting],
+        ['user', 'final'],
+      ],
+      [
+        [query, ended, streaming],
+        ['user', 'final'],
+      ],
+    ] as const) {
+      expect(
+        describeItems([...messages])
+          .filter(item => item.type === 'message')
+          .map(item => item.id)
+      ).toEqual(visibleIds);
+    }
+  });
+
+  it('shows a message promoted from process to answer only as the answer', () => {
+    expect(
+      describeItems([
+        proUser(),
+        buildMessage({
+          id: 'interim',
+          message: {
+            role: OpenAIMessageRole.ASSISTANT,
+            content: 'Let me check that.',
+          },
+          attrs: { answer_phase: 'process' },
+        }),
+        buildMessage({
+          id: 'promoted',
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['interim'],
+        finalMessageId: 'promoted',
+        running: false,
+      },
+      { type: 'message', id: 'promoted', suppressProcessUi: true },
+    ]);
+  });
+
+  it('hides the process when phase markers arrive without edition', () => {
+    expect(
+      describeItems([
+        buildMessage({
+          id: 'user',
+          message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+        }),
+        buildMessage({
+          id: 'interim',
+          message: {
+            role: OpenAIMessageRole.ASSISTANT,
+            content: 'Let me check that.',
+          },
+          attrs: { answer_phase: 'process' },
+        }),
+        buildMessage({
+          id: 'tool',
+          message: { role: OpenAIMessageRole.TOOL },
+          attrs: { answer_phase: 'process' },
+        }),
+        buildMessage({
+          id: 'answer',
+          status: MessageStatus.STREAMING,
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['interim', 'tool'],
+        finalMessageId: 'answer',
+        running: false,
+      },
+      { type: 'message', id: 'answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('treats an image-only prompt as a pro turn', () => {
+    expect(
+      describeItems([
+        buildMessage({
+          id: 'user',
+          message: { role: OpenAIMessageRole.USER },
+          attrs: { edition: 'pro' },
+        }),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        answer('final-answer', 'Done'),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['assistant-tool-call', 'tool-message'],
+        finalMessageId: 'final-answer',
+        running: false,
+      },
+      { type: 'message', id: 'final-answer', suppressProcessUi: true },
+    ]);
+  });
+
+  it('keeps the previous turn intact when an image-only prompt follows', () => {
+    expect(
+      describeItems([
+        proUser('user-1'),
+        answer('answer-1', 'First'),
+        buildMessage({
+          id: 'user-2',
+          message: { role: OpenAIMessageRole.USER },
+          attrs: { edition: 'pro' },
+        }),
+        toolResult('tool-2'),
+        answer('answer-2', 'Second'),
+      ])
+    ).toEqual([
+      { type: 'message', id: 'user-1', suppressProcessUi: false },
+      { type: 'message', id: 'answer-1', suppressProcessUi: true },
+      { type: 'message', id: 'user-2', suppressProcessUi: false },
+      {
+        type: 'process',
+        ids: ['tool-2'],
+        finalMessageId: 'answer-2',
+        running: false,
+      },
+      { type: 'message', id: 'answer-2', suppressProcessUi: true },
+    ]);
+  });
+
+  it('pairs the index with the answer of a pro turn', () => {
+    expect(
+      buildMessageIndexItems([
+        proUser(),
+        toolCallAssistant('assistant-tool-call'),
+        toolResult('tool-message'),
+        answer('final-answer', 'Answer.'),
+      ])
+    ).toEqual([
+      {
+        answerMessageId: 'final-answer',
+        id: 'user',
+        targetMessageId: 'user',
+        query: 'Question?',
+        answer: 'Answer.',
+      },
+    ]);
+  });
+});
+
+function phasedUser(id = 'user') {
+  return buildMessage({
+    id,
+    message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+    attrs: { edition: 'pro' },
+  });
+}
+
+function phased(
+  message: MessageDetail,
+  phase: 'process' | 'answer' = 'process'
+) {
+  return {
+    ...message,
+    attrs: { ...message.attrs, answer_phase: phase },
+  };
+}
+
+function collapsed(
+  items: ReturnType<typeof buildMessageDisplayItems>,
+  index: number
+) {
+  const item = items[index];
+  if (item.type !== 'collapsed_process')
+    throw new Error('missing process group');
+  return item;
+}
+
+function visible(
+  items: ReturnType<typeof buildMessageDisplayItems>,
+  index: number
+) {
+  const item = items[index];
+  if (item.type !== 'message') throw new Error('missing message row');
+  return item;
+}
+
+describe('phased terminal status rows', () => {
+  it('projects a terminal failed process message to an alert-only row', () => {
+    const failed = phased(
+      buildMessage({
+        id: 'failed-assistant',
+        status: MessageStatus.FAILED,
+        has_reasoning: true,
+        tool_call_summaries: [{ id: 'call', name: 'web_search' }],
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'half output',
+          reasoning_content: 'secret thought',
+        },
+        attrs: {
+          error_message: 'provider exploded',
+          error_code: 'E_PROVIDER',
+        },
+      })
+    );
+    const source = [
+      phasedUser(),
+      phased(toolCallAssistant('tool-call')),
+      failed,
+    ];
+    const before = JSON.stringify(source);
+    const items = buildMessageDisplayItems(source);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.messages.map(message => message.id)).toEqual([
+      'tool-call',
+      'failed-assistant',
+    ]);
+    expect(process.finalMessage).toBe(failed);
+    expect(process.messages[1].message.content).toBe('half output');
+    expect(process.messages[1].message.reasoning_content).toBe(
+      'secret thought'
+    );
+
+    const row = visible(items, 2);
+    expect(row.suppressProcessUi).toBeUndefined();
+    expect(row.stoppedAnswer).toBeUndefined();
+    expect(row.message.id).toBe('failed-assistant');
+    expect(row.message.status).toBe(MessageStatus.FAILED);
+    expect(row.message.attrs?.error_message).toBe('provider exploded');
+    expect(row.message.attrs?.error_code).toBe('E_PROVIDER');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+    expect(row.message.has_reasoning).toBe(false);
+    expect(row.message.tool_call_summaries).toBeUndefined();
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it('anchors the failed row at the real error source over synthetic tool rows', () => {
+    const realError = phased(
+      toolResult('real-error', {
+        status: MessageStatus.FAILED,
+      })
+    );
+    realError.attrs = {
+      ...realError.attrs,
+      error_message: 'real boom',
+      error_code: 'E_REAL',
+    };
+    const synthetic = phased(
+      toolResult('synthetic-row', { status: MessageStatus.FAILED })
+    );
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      phased(toolCallAssistant('tool-call')),
+      realError,
+      synthetic,
+    ]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.messages.map(message => message.id)).toEqual([
+      'tool-call',
+      'real-error',
+      'synthetic-row',
+    ]);
+    expect(process.finalMessage).toBe(realError);
+
+    const row = visible(items, 2);
+    expect(row.message.id).toBe('real-error');
+    expect(row.message.attrs?.error_message).toBe('real boom');
+    expect(row.message.attrs?.error_code).toBe('E_REAL');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.TOOL });
+  });
+
+  it('keeps a failed process row after a marked answer and its body in the process', () => {
+    const failed = phased(
+      buildMessage({
+        id: 'failed-continuation',
+        status: MessageStatus.FAILED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'continuation body',
+        },
+        attrs: { error_message: 'steer failed' },
+      })
+    );
+    const marked = buildMessage({
+      id: 'answer',
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      marked,
+      phased(toolCallAssistant('continuation-call')),
+      failed,
+    ]);
+
+    expect(items).toHaveLength(4);
+    expect(visible(items, 1).message.id).toBe('answer');
+    expect(visible(items, 1).suppressProcessUi).toBe(true);
+    const process = collapsed(items, 2);
+    expect(process.messages.map(message => message.id)).toEqual([
+      'continuation-call',
+      'failed-continuation',
+    ]);
+    expect(process.finalMessage).toBe(failed);
+    const row = visible(items, 3);
+    expect(row.message.id).toBe('failed-continuation');
+    expect(row.message.attrs?.error_message).toBe('steer failed');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+
+  it('keeps a non-terminal failed process row inside the disclosure', () => {
+    const transient = phased(
+      toolResult('transient-error', { status: MessageStatus.FAILED })
+    );
+    transient.attrs = { ...transient.attrs, error_message: 'transient' };
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      transient,
+      phased(toolCallAssistant('recovered')),
+      buildMessage({
+        id: 'answer',
+        message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+        attrs: { answer_phase: 'answer' },
+      }),
+    ]);
+
+    expect(
+      items.map(item =>
+        item.type === 'message' ? item.message.id : item.messages.map(m => m.id)
+      )
+    ).toEqual(['user', ['transient-error', 'recovered'], 'answer']);
+    expect(collapsed(items, 1).finalMessage.id).toBe('answer');
+  });
+
+  it('keeps a failed marked answer on its answer row without a status row', () => {
+    const failedAnswer = buildMessage({
+      id: 'answer',
+      status: MessageStatus.FAILED,
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Half' },
+      attrs: { answer_phase: 'answer', error_message: 'boom' },
+    });
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      phased(toolCallAssistant('tool-call')),
+      failedAnswer,
+    ]);
+
+    expect(items).toHaveLength(3);
+    expect(collapsed(items, 1).finalMessage).toBe(failedAnswer);
+    const row = visible(items, 2);
+    expect(row.message).toBe(failedAnswer);
+    expect(row.suppressProcessUi).toBe(true);
+    expect(row.stoppedAnswer).toBeUndefined();
+  });
+});
+
+describe('phased stopped outcome rows', () => {
+  it('keeps a stopped process in the disclosure and anchors the outcome at the newest assistant', () => {
+    const assistant = phased(toolCallAssistant('tool-call'));
+    const stoppedTool = phased(
+      toolResult('stopped-tool', {
+        status: MessageStatus.STOPPED,
+        attrs: { turn_status: 'stopped' },
+      })
+    );
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      assistant,
+      stoppedTool,
+    ]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.stopped).toBe(true);
+    expect(process.finalMessage).toBe(assistant);
+    expect(process.messages.map(message => message.id)).toEqual([
+      'tool-call',
+      'stopped-tool',
+    ]);
+    expect(process.messages[0].message.reasoning_content).toBe('thinking');
+
+    const row = visible(items, 2);
+    expect(row.stoppedAnswer).toBe(true);
+    expect(row.message.id).toBe('tool-call');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+    expect(row.message.attrs?.answer_phase).toBe('process');
+  });
+
+  it('anchors a stopped assistant with its body kept in the disclosure', () => {
+    const stopped = phased(
+      buildMessage({
+        id: 'stopped-assistant',
+        status: MessageStatus.STOPPED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'partial process body',
+        },
+      })
+    );
+    const items = buildMessageDisplayItems([phasedUser(), stopped]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.stopped).toBe(true);
+    expect(process.finalMessage).toBe(stopped);
+    expect(process.messages[0].message.content).toBe('partial process body');
+    const row = visible(items, 2);
+    expect(row.stoppedAnswer).toBe(true);
+    expect(row.message.id).toBe('stopped-assistant');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+
+  it('keeps a non-terminal stopped process row inside the disclosure', () => {
+    const stopped = phased(
+      buildMessage({
+        id: 'mid-stop',
+        status: MessageStatus.STOPPED,
+        message: { role: OpenAIMessageRole.ASSISTANT, content: 'Half' },
+      })
+    );
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      stopped,
+      phased(toolCallAssistant('next-call')),
+      buildMessage({
+        id: 'answer',
+        status: MessageStatus.SUCCESS,
+        message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+        attrs: { answer_phase: 'answer' },
+      }),
+    ]);
+
+    expect(
+      items.map(item =>
+        item.type === 'message' ? item.message.id : item.messages.map(m => m.id)
+      )
+    ).toEqual(['user', ['mid-stop', 'next-call'], 'answer']);
+    expect(collapsed(items, 1).stopped).toBeUndefined();
+  });
+
+  it('marks an empty stopped marked answer with the stopped action block', () => {
+    const empty = buildMessage({
+      id: 'answer',
+      status: MessageStatus.STOPPED,
+      message: { role: OpenAIMessageRole.ASSISTANT },
+      attrs: { answer_phase: 'answer' },
+    });
+    const withContent = buildMessage({
+      id: 'answer',
+      status: MessageStatus.STOPPED,
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Partial' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const emptyRow = visible(
+      buildMessageDisplayItems([
+        phasedUser(),
+        phased(toolCallAssistant('tool-call')),
+        empty,
+      ]),
+      2
+    );
+    expect(emptyRow.stoppedAnswer).toBe(true);
+    expect(emptyRow.suppressProcessUi).toBe(true);
+
+    const contentRow = visible(
+      buildMessageDisplayItems([phasedUser(), withContent]),
+      1
+    );
+    expect(contentRow.stoppedAnswer).toBeUndefined();
+    expect(contentRow.suppressProcessUi).toBe(true);
+  });
+});
+
+describe('compaction projections in phased turns', () => {
+  it('merges a compact marker and a stopped terminal into one outcome row', () => {
+    const stopped = phased(
+      buildMessage({
+        id: 'compact-stopped',
+        status: MessageStatus.STOPPED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'compacting body',
+        },
+        attrs: { compact: { status: 'compacted' } },
+      })
+    );
+    const items = buildMessageDisplayItems([phasedUser(), stopped]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.stopped).toBe(true);
+    expect(process.messages).toHaveLength(1);
+    expect(process.messages[0].id).toBe('compact-stopped');
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(process.messages[0].message.content).toBe('compacting body');
+
+    const row = visible(items, 2);
+    expect(row.stoppedAnswer).toBe(true);
+    expect(row.message.id).toBe('compact-stopped');
+    expect(row.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+
+  it('merges a compact marker and a failed terminal into one alert row', () => {
+    const failed = phased(
+      buildMessage({
+        id: 'compact-failed',
+        status: MessageStatus.FAILED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'compacting body',
+        },
+        attrs: {
+          compact: { status: 'compacting' },
+          error_message: 'boom',
+          error_code: 'E_BOOM',
+        },
+      })
+    );
+    const items = buildMessageDisplayItems([phasedUser(), failed]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.stopped).toBeUndefined();
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(process.messages[0].message.content).toBe('compacting body');
+
+    const row = visible(items, 2);
+    expect(row.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(row.message.attrs?.error_message).toBe('boom');
+    expect(row.message.attrs?.error_code).toBe('E_BOOM');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+
+  it('projects a non-anchor compact message into a divider row and a body copy', () => {
+    const compact = phased(
+      buildMessage({
+        id: 'compact',
+        status: MessageStatus.SUCCESS,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'middle body',
+        },
+        attrs: { compact: { status: 'compacted' } },
+      })
+    );
+    const marked = buildMessage({
+      id: 'answer',
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      phased(toolCallAssistant('tool-call')),
+      compact,
+      marked,
+    ]);
+
+    expect(items).toHaveLength(5);
+    const divider = visible(items, 2);
+    expect(divider.message.id).toBe('compact');
+    expect(divider.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(divider.message.message).toEqual({
+      role: OpenAIMessageRole.ASSISTANT,
+    });
+
+    const copyGroup = collapsed(items, 3);
+    expect(copyGroup.processCopyIds).toEqual(['compact']);
+    expect(copyGroup.messages[0].id).toBe('compact');
+    expect(copyGroup.messages[0].attrs?.compact).toBeUndefined();
+    expect(copyGroup.messages[0].message.content).toBe('middle body');
+    expect(visible(items, 4).message.id).toBe('answer');
+  });
+
+  it('clears a non-terminal compact error from the outside divider row', () => {
+    const compactError = phased(
+      buildMessage({
+        id: 'compact-error',
+        status: MessageStatus.FAILED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'oops',
+        },
+        attrs: {
+          compact: { status: 'compacted' },
+          error_message: 'mid-turn',
+          error_code: 'E_MID',
+          error_status: 500,
+        },
+      })
+    );
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      compactError,
+      phased(toolCallAssistant('recovered')),
+      buildMessage({
+        id: 'answer',
+        message: { role: OpenAIMessageRole.ASSISTANT, content: 'Done' },
+        attrs: { answer_phase: 'answer' },
+      }),
+    ]);
+
+    const divider = visible(items, 1);
+    expect(divider.message.id).toBe('compact-error');
+    expect(divider.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(divider.message.attrs?.error_message).toBeUndefined();
+    expect(divider.message.attrs?.error_code).toBeUndefined();
+    expect(divider.message.attrs?.error_status).toBeUndefined();
+    expect(divider.message.status).not.toBe(MessageStatus.FAILED);
+    expect(divider.message.message).toEqual({
+      role: OpenAIMessageRole.ASSISTANT,
+    });
+
+    const copyGroup = collapsed(items, 2);
+    expect(copyGroup.processCopyIds).toEqual(['compact-error']);
+    expect(copyGroup.messages[0].attrs?.error_message).toBe('mid-turn');
+    expect(copyGroup.messages[0].message.content).toBe('oops');
+  });
+
+  it('renders the answer divider only on the answer row', () => {
+    const marked = buildMessage({
+      id: 'answer',
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'Done',
+        reasoning_content: 'thinking',
+      },
+      attrs: {
+        answer_phase: 'answer',
+        compact: { status: 'compacted' },
+      },
+    });
+    const items = buildMessageDisplayItems([phasedUser(), marked]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.messages[0].message.reasoning_content).toBe('thinking');
+    expect(process.messages[0].message.content).toBeUndefined();
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(visible(items, 2).message.attrs?.compact).toEqual({
+      status: 'compacted',
+    });
+  });
+
+  it('keeps a compact stopped anchor as the group final message and process copy', () => {
+    const compactAssistant = phased(
+      buildMessage({
+        id: 'compact-assistant',
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'streaming tools',
+          tool_calls: [
+            {
+              id: 'call',
+              type: 'function',
+              function: { name: 'web_search', arguments: '{}' },
+            },
+          ],
+        },
+        attrs: { compact: { status: 'compacted' } },
+      })
+    );
+    const stoppedTool = phased(
+      toolResult('stopped-tool', {
+        status: MessageStatus.STOPPED,
+        attrs: { turn_status: 'stopped' },
+      })
+    );
+    const items = buildMessageDisplayItems([
+      phasedUser(),
+      compactAssistant,
+      stoppedTool,
+    ]);
+
+    expect(items).toHaveLength(3);
+    const process = collapsed(items, 1);
+    expect(process.stopped).toBe(true);
+    expect(process.messages.map(message => message.id)).toEqual([
+      'compact-assistant',
+      'stopped-tool',
+    ]);
+    expect(process.finalMessage).toBe(process.messages[0]);
+    expect(process.finalMessage.id).toBe('compact-assistant');
+    expect(process.processCopyIds).toEqual(['compact-assistant']);
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(process.messages[0].message.content).toBe('streaming tools');
+    expect(process.messages[0].message.tool_calls).toHaveLength(1);
+
+    const row = visible(items, 2);
+    expect(row.stoppedAnswer).toBe(true);
+    expect(row.message.id).toBe('compact-assistant');
+    expect(row.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+
+  it('anchors a compact failed continuation after a promoted answer', () => {
+    const promoted = buildMessage({
+      id: 'answer',
+      message: { role: OpenAIMessageRole.ASSISTANT, content: 'Promoted' },
+      attrs: { answer_phase: 'answer' },
+    });
+    const failed = phased(
+      buildMessage({
+        id: 'compact-failed-continuation',
+        status: MessageStatus.FAILED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'continuation body',
+        },
+        attrs: {
+          compact: { status: 'compacting' },
+          error_message: 'boom',
+        },
+      })
+    );
+    const items = buildMessageDisplayItems([phasedUser(), promoted, failed]);
+
+    expect(items).toHaveLength(4);
+    expect(visible(items, 1).message).toBe(promoted);
+    const process = collapsed(items, 2);
+    expect(process.finalMessage).toBe(process.messages[0]);
+    expect(process.finalMessage.id).toBe('compact-failed-continuation');
+    expect(process.processCopyIds).toEqual(['compact-failed-continuation']);
+    expect(process.messages[0].attrs?.compact).toBeUndefined();
+    expect(process.messages[0].message.content).toBe('continuation body');
+
+    const row = visible(items, 3);
+    expect(row.message.id).toBe('compact-failed-continuation');
+    expect(row.message.attrs?.compact).toEqual({ status: 'compacted' });
+    expect(row.message.attrs?.error_message).toBe('boom');
+    expect(row.message.message).toEqual({ role: OpenAIMessageRole.ASSISTANT });
+  });
+});
+
+describe('marker-less pro turns keep the pinned layout', () => {
+  it('keeps stopped process bodies visible without a stopped outcome row', () => {
+    const items = buildMessageDisplayItems([
+      proUser(),
+      toolCallAssistant('tool-call'),
+      buildMessage({
+        id: 'stopped',
+        status: MessageStatus.STOPPED,
+        message: { role: OpenAIMessageRole.ASSISTANT },
+      }),
+    ]);
+    expect(
+      items.map(item =>
+        item.type === 'message' ? item.message.id : item.messages.map(m => m.id)
+      )
+    ).toEqual(['user', ['tool-call', 'stopped']]);
+    expect(collapsed(items, 1).stopped).toBeUndefined();
+  });
+
+  it('keeps compact messages pinned with their body outside the disclosure', () => {
+    const compact = buildMessage({
+      id: 'compact',
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        content: 'middle body',
+      },
+      attrs: { compact: { status: 'compacted' } },
+    });
+    const items = buildMessageDisplayItems([
+      proUser(),
+      toolCallAssistant('tool-call'),
+      compact,
+      answer('final-answer', 'Done'),
+    ]);
+    expect(visible(items, 2).message).toBe(compact);
+    expect(visible(items, 2).message.message.content).toBe('middle body');
+  });
+});
+
+describe('phase-aware message index', () => {
+  function userWithContent(id = 'user', content = 'Question?') {
+    return buildMessage({
+      id,
+      message: { role: OpenAIMessageRole.USER, content },
+    });
+  }
+
+  it('indexes the newest marked answer of a phased turn', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        phased(answer('interim', 'Let me check that.')),
+        buildMessage({
+          id: 'answer',
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Answer.' },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([
+      {
+        answerMessageId: 'answer',
+        id: 'user',
+        targetMessageId: 'user',
+        query: 'Question?',
+        answer: 'Answer.',
+      },
+    ]);
+  });
+
+  it('does not index interim process text while the answer is missing or streaming', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        phased(answer('interim', 'Let me check that.')),
+      ])
+    ).toEqual([]);
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        phased(answer('interim', 'Let me check that.')),
+        buildMessage({
+          id: 'answer',
+          status: MessageStatus.STREAMING,
+          message: { role: OpenAIMessageRole.ASSISTANT },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([]);
+  });
+
+  it('never falls back to an older marked answer', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        buildMessage({
+          id: 'older-answer',
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Older' },
+          attrs: { answer_phase: 'answer' },
+        }),
+        buildMessage({
+          id: 'newest-answer',
+          status: MessageStatus.STREAMING,
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Partial' },
+          attrs: { answer_phase: 'answer' },
+        }),
+      ])
+    ).toEqual([]);
+  });
+
+  it('excludes a FAILED newest answer stamped as stopped', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        buildMessage({
+          id: 'answer',
+          status: MessageStatus.FAILED,
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Half' },
+          attrs: {
+            answer_phase: 'answer',
+            turn_status: 'stopped',
+            error_message: 'boom',
+          },
+        }),
+      ])
+    ).toEqual([]);
+  });
+
+  it('does not index stopped process assistants', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        phased(
+          buildMessage({
+            id: 'stopped-process',
+            status: MessageStatus.STOPPED,
+            message: { role: OpenAIMessageRole.ASSISTANT, content: 'Half' },
+          })
+        ),
+      ])
+    ).toEqual([]);
+  });
+
+  it('keeps legacy turns on the last final answer', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent(),
+        answer('interim', 'Legacy interim'),
+        answer('final', 'Legacy answer'),
+      ])
+    ).toEqual([
+      {
+        answerMessageId: 'final',
+        id: 'user',
+        targetMessageId: 'user',
+        query: 'Question?',
+        answer: 'Legacy answer',
+      },
+    ]);
+  });
+
+  it('does not pair answers across an image-only prompt', () => {
+    expect(
+      buildMessageIndexItems([
+        userWithContent('user-1', 'First?'),
+        answer('answer-1', 'First answer.'),
+        buildMessage({
+          id: 'user-2',
+          message: { role: OpenAIMessageRole.USER },
+        }),
+        answer('answer-2', 'Second answer.'),
+      ])
+    ).toEqual([
+      {
+        answerMessageId: 'answer-1',
+        id: 'user-1',
+        targetMessageId: 'user-1',
+        query: 'First?',
+        answer: 'First answer.',
+      },
+    ]);
+  });
 });
