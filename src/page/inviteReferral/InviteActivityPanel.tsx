@@ -7,6 +7,8 @@ import { Button } from '@/components/Button';
 import { cn } from '@/lib/utils';
 import type { InviteOverview, InviteTask } from '@/service/inviteReferral';
 
+import { referralInteraction } from './businessEvents';
+import { CreditsHelp } from './CreditsHelp';
 import { InviteNote } from './InviteNote';
 import { InviteRuleArrow } from './InviteRuleArrow';
 import {
@@ -85,9 +87,10 @@ function NewcomerTasks({
                 </div>
                 <div className="ml-3 min-w-0 flex-1">
                   <p className="text-sm font-medium leading-5">{task.title}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {task.reward_text}
-                  </p>
+                  <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    <span>{task.reward_text}</span>
+                    <CreditsHelp taskCode={task.task_code} />
+                  </div>
                 </div>
                 <Button
                   type="button"
@@ -100,8 +103,19 @@ function NewcomerTasks({
                     locked &&
                       'border-border bg-background text-muted-foreground hover:bg-background hover:text-muted-foreground'
                   )}
+                  data-product-button="task"
+                  data-product-value={task.task_code}
                   disabled={completed || wechatBusy}
                   onClick={() => {
+                    referralInteraction(
+                      'invite_referral_page_task_button',
+                      'task',
+                      {
+                        task_module:
+                          tasks.audience === 'activation' ? 'gift' : 'tasks',
+                        task_code: task.task_code,
+                      }
+                    );
                     trackInviteReferralTaskClick(
                       tasks.audience,
                       task.task_code
@@ -178,9 +192,11 @@ export function InviteActivityPanel({
             </div>
             {rewardRules.length > 0 ? (
               <div className="mt-4">
-                <h2 className="text-sm font-medium">
-                  {t('inviteReferral.rewards.title')}
-                </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-medium">
+                    {t('inviteReferral.rewards.title')}
+                  </h2>
+                </div>
                 <div className="mt-4 overflow-hidden rounded-lg border border-border">
                   <div className="grid grid-cols-2">
                     <div className="border-r border-border px-3 py-3 text-center text-sm font-medium dark:border-border">
@@ -198,8 +214,8 @@ export function InviteActivityPanel({
                       <div className="flex items-center justify-center border-r border-border px-3 py-3 text-center text-xs dark:border-border">
                         {rule.task_text}
                       </div>
-                      <div className="flex items-center justify-center px-3 py-3 text-center text-xs font-normal text-blue-500">
-                        {rule.reward_text}
+                      <div className="flex items-center justify-center gap-1 px-3 py-3 text-center text-xs font-normal text-blue-500">
+                        <span>{rule.reward_text}</span>
                       </div>
                     </div>
                   ))}
@@ -237,8 +253,13 @@ export function InviteActivityPanel({
         <div className="px-2">
           <Button
             type="button"
+            data-product-button="invite"
             className="mt-3 h-12 w-full text-base shadow-none"
             onClick={() => {
+              referralInteraction(
+                'invite_referral_page_invite_button',
+                'invite'
+              );
               trackInviteReferralInviteNowClick();
               onInvite();
             }}

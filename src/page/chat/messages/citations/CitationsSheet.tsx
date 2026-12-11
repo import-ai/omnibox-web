@@ -13,6 +13,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/Sheet';
+import { onOverlayClose } from '@/lib/trackButtonClick';
 import { type Citation } from '@/page/chat/core/types/chatResponse';
 import { CitationCard } from '@/page/chat/messages/citations/CitationCard';
 import { useShareChatOnly } from '@/page/share/ShareChatOnlyContext';
@@ -23,6 +24,7 @@ import {
 } from '../../conversation/MessageDetailsContext';
 
 interface IProps {
+  messageId?: string;
   index: number;
   citations: Citation[];
 }
@@ -75,12 +77,24 @@ export function CitationsSheet(props: IProps) {
       }}
     >
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button
+          data-product-button="citation_open"
+          trackName="chat_citation_open"
+          variant="outline"
+          size="sm"
+        >
           {citations.length} {t('chat.citations')}
           {plural} <ChevronRight />
         </Button>
       </SheetTrigger>
-      <SheetContent className="p-0">
+      <SheetContent
+        data-product-dialog="chat_citations_dialog"
+        data-dialog-params={JSON.stringify({
+          message_id: props.messageId,
+        })}
+        onPointerDownOutside={onOverlayClose('chat_overlay_close', 'citation')}
+        className="p-0"
+      >
         <SheetHeader className="px-4 py-3">
           <SheetTitle>{t('chat.citations_results')}</SheetTitle>
           <VisuallyHidden.Root>

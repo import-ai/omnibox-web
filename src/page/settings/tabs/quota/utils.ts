@@ -58,27 +58,20 @@ function creditHundredths(credits: number, divisor: number) {
 }
 
 /**
- * Integer hundredths as a signed, thousands-separated decimal string, with
- * trailing zeros dropped so a round number reads 1 rather than 1.00. Built from
- * the remainder rather than from `Intl` fraction-digit options, which Hermes
- * does not reliably honour; `toLocaleString` is used only for grouping, exactly
- * as the previous formatter did.
+ * Render signed integer hundredths with grouping and two fraction digits.
+ * Build the fraction explicitly for runtimes with limited Intl support.
  */
 function renderHundredths(hundredths: number) {
   const sign = hundredths < 0 ? '-' : '';
   const abs = Math.abs(hundredths);
   const whole = Math.floor(abs / 100).toLocaleString();
-  // Only trailing zeros go: 5 hundredths stays 0.05, 10 becomes 0.1.
-  const fraction = String(abs % 100)
-    .padStart(2, '0')
-    .replace(/0+$/, '');
-  return fraction ? `${sign}${whole}.${fraction}` : `${sign}${whole}`;
+  const fraction = String(abs % 100).padStart(2, '0');
+  return `${sign}${whole}.${fraction}`;
 }
 
 /**
- * Agent credits as the user sees them: a millionth of the stored amount, to at
- * most two decimals, with K from 10,000 and M from 1,000,000 displayed credits
- * so a very large balance stays readable.
+ * Agent credits as the user sees them: a millionth of the stored amount.
+ * Abbreviate at 10,000 (K) and 1,000,000 (M) displayed credits.
  */
 export function formatCredits(credits: number) {
   const unit = i18next.t('quota.credit_unit');
@@ -97,6 +90,16 @@ export function formatCredits(credits: number) {
       : `${renderHundredths(thousands)}K ${unit}`;
   }
   return `${renderHundredths(creditHundredths(credits, CREDIT_SCALE))} ${unit}`;
+}
+
+export function formatCreditAmount(microcredits: number) {
+  const value = microcredits / CREDIT_SCALE;
+  if (value !== 0 && Math.abs(value) < 0.01)
+    return value < 0 ? '−< 0.01' : '< 0.01';
+  return value.toLocaleString(i18next.language, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 export function getSubscriptionPlanLabelKey(premium?: UsageExpirationLike) {

@@ -18,8 +18,10 @@ import {
 } from '@/components/omnibox/Select';
 import { Calendar } from '@/components/ui/Calendar';
 import { Input } from '@/components/ui/input';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 
 export interface ExpireProps {
+  resourceId?: string;
   disabled?: boolean;
   expiresAt: Date | null;
   onNeverSelected: () => void;
@@ -78,6 +80,7 @@ export function Expire(props: ExpireProps) {
   const [countdown, setCountdown] = useState<number>(0);
 
   const handleSelectType = (type: string) => {
+    trackButtonClick('resource_expire_select', { kind: 'type' });
     const selectedType = type as ExpiresType;
     setSelectedType(selectedType);
   };
@@ -118,13 +121,38 @@ export function Expire(props: ExpireProps) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-6" disabled={disabled}>
+        <Button
+          trackName="resource_expire_open"
+          variant="outline"
+          className="h-6"
+          disabled={disabled}
+        >
           {expiresAt
             ? expiresAt.toLocaleString()
             : t('share.share.expire.never')}
         </Button>
       </DialogTrigger>
-      <DialogContent className="w-[360px] gap-4">
+      <DialogContent
+        data-product-dialog="share_expiry_dialog"
+        data-dialog-params={JSON.stringify({ resource_id: props.resourceId })}
+        data-dialog-values={JSON.stringify({
+          expiry_type: selectedType,
+          countdown_unit:
+            selectedType === 'countdown' ? selectedUnit : undefined,
+          countdown_value: selectedType === 'countdown' ? countdown : undefined,
+          expiry_date:
+            selectedType === 'date' && selectedDate
+              ? [
+                  selectedDate.getFullYear(),
+                  String(selectedDate.getMonth() + 1).padStart(2, '0'),
+                  String(selectedDate.getDate()).padStart(2, '0'),
+                ].join('-')
+              : undefined,
+        })}
+        outsideCloseTrackName="resource_overlay_close"
+        outsideCloseTarget="expire"
+        className="w-[360px] gap-4"
+      >
         <DialogTitle>{t('share.share.expire.title')}</DialogTitle>
 
         <div className="flex items-center gap-4">
@@ -133,7 +161,12 @@ export function Expire(props: ExpireProps) {
             <SelectTrigger className="w-36">
               <SelectValue placeholder={t('share.share.expire.title')} />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              onPointerDownOutside={onOverlayClose(
+                'resource_overlay_close',
+                'expire'
+              )}
+            >
               {ExpiresTypes.map(type => (
                 <SelectItem key={type} value={type}>
                   {expiresTypeToString(type)}
@@ -152,7 +185,11 @@ export function Expire(props: ExpireProps) {
               className="rounded-md border shadow-xs w-full"
               disabled={{ before: addDays(startOfDay(new Date()), 1) }}
             />
-            <Button className="w-full" onClick={handleSaveDate}>
+            <Button
+              trackName="resource_expire_save"
+              className="w-full"
+              onClick={handleSaveDate}
+            >
               {t('share.share.save')}
             </Button>
           </>
@@ -169,12 +206,20 @@ export function Expire(props: ExpireProps) {
               />
               <Select
                 value={selectedUnit}
-                onValueChange={value => setSelectedUnit(value as CountDownUnit)}
+                onValueChange={value => {
+                  trackButtonClick('resource_expire_select', { kind: 'unit' });
+                  setSelectedUnit(value as CountDownUnit);
+                }}
               >
                 <SelectTrigger className="w-36">
                   <SelectValue placeholder={t('share.share.countdown.unit')} />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  onPointerDownOutside={onOverlayClose(
+                    'resource_overlay_close',
+                    'expire'
+                  )}
+                >
                   {CountDownUnits.map(unit => (
                     <SelectItem key={unit} value={unit}>
                       {unitToString(unit)}
@@ -183,14 +228,22 @@ export function Expire(props: ExpireProps) {
                 </SelectContent>
               </Select>
             </div>
-            <Button className="w-full" onClick={handleSaveCountdown}>
+            <Button
+              trackName="resource_expire_save"
+              className="w-full"
+              onClick={handleSaveCountdown}
+            >
               {t('share.share.save')}
             </Button>
           </>
         )}
 
         {selectedType === 'never' && (
-          <Button className="w-full" onClick={handleSaveNever}>
+          <Button
+            trackName="resource_expire_save"
+            className="w-full"
+            onClick={handleSaveNever}
+          >
             {t('share.share.save')}
           </Button>
         )}

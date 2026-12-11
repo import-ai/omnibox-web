@@ -1,6 +1,9 @@
 import { toast } from 'sonner';
 
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
+jest.mock('@/lib/chatErrorTracking', () => ({
+  reportChatError: jest.fn(),
+}));
 jest.mock('i18next', () => ({
   __esModule: true,
   default: { t: (key: string) => key },
@@ -43,36 +46,43 @@ describe('uploadConversationImages', () => {
     });
   });
 
-  it('uploads a file only when asked and maps the attachment payload', async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({
+  it.each([
+    undefined,
+    '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01',
+  ])(
+    'uploads and maps the attachment with the supplied click trace (%s)',
+    async traceparent => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          attachment_id: 'att-1',
+          name: 'shot.png',
+          preview_url: '/preview/shot.png',
+        }),
+      });
+      const file = new File(['png'], 'shot.png', { type: 'image/png' });
+
+      await expect(
+        uploadConversationImage('ns-1', 'conv-1', file, true, { traceparent })
+      ).resolves.toEqual({
         attachment_id: 'att-1',
         name: 'shot.png',
-        preview_url: '/preview/shot.png',
-      }),
-    });
-    const file = new File(['png'], 'shot.png', { type: 'image/png' });
-
-    await expect(
-      uploadConversationImage('ns-1', 'conv-1', file)
-    ).resolves.toEqual({
-      attachment_id: 'att-1',
-      name: 'shot.png',
-      url: '/preview/shot.png',
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(
-      '/api/v1/namespaces/ns-1/conversations/conv-1/attachments'
-    );
-    expect(init.method).toBe('POST');
-    expect(init.headers).toEqual({
-      Authorization: 'Bearer test-token',
-      'X-Client-Platform': 'web',
-    });
-    expect(init.body.get('file[]')).toBe(file);
-  });
+        url: '/preview/shot.png',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        '/api/v1/namespaces/ns-1/conversations/conv-1/attachments'
+      );
+      expect(init.method).toBe('POST');
+      expect(init.headers).toEqual({
+        ...(traceparent && { traceparent }),
+        Authorization: 'Bearer test-token',
+        'X-Client-Platform': 'web',
+      });
+      expect(init.body.get('file[]')).toBe(file);
+    }
+  );
 
   it('uploads composer files and passes through already uploaded images', async () => {
     fetchMock.mockResolvedValue({

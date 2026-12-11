@@ -26,6 +26,7 @@ import { Button } from '@/components/Button';
 import { FolderNameDialog } from '@/components/FolderNameDialog';
 import { Input } from '@/components/input';
 import { sidebarToolbarIconButtonClassName } from '@/components/omnibox/IconButton';
+import { usePaywall } from '@/components/paywall/paywallContext';
 import PermissionWrapper from '@/components/permission-action/PermissionWrapper';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import {
@@ -47,9 +48,14 @@ import { useIsMobile } from '@/hooks/useMobile';
 import useProNamespaces from '@/hooks/useProNamespaces';
 import { IUseResource } from '@/hooks/userResource';
 import useSmartFolderEntitlements from '@/hooks/useSmartFolderEntitlements';
+import { beginBusinessAction, failAction } from '@/lib/businessEvents';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { downloadFile } from '@/lib/downloadFile';
 import { openFilePicker } from '@/lib/openFilePicker';
+import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { discardResourceDraft } from '@/lib/resourceBusinessEvents';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
 import { clearCache } from '@/page/resource/editor/cache';
@@ -150,6 +156,7 @@ export default function Actions(props: IActionProps) {
       !config.commercial,
   });
   const currentNamespace = proNamespaces.find(item => item.id === namespaceId);
+  const { showPaywall } = usePaywall();
   const [open, setOpen] = useState(false);
   const [loading, onLoading] = useState('');
   const [moveTo, setMoveTo] = useState(false);
@@ -300,6 +307,7 @@ export default function Actions(props: IActionProps) {
     if (!resource) {
       return;
     }
+    discardResourceDraft(resource.id, 'edit');
     clearCache(resource.id);
     navigate(`/${namespaceId}/${resource.id}`, {
       state: loc.state,
@@ -316,6 +324,23 @@ export default function Actions(props: IActionProps) {
     });
   };
   const handleAction = (id: string) => {
+    const menuTrackNames: Record<string, string> = {
+      wide: 'resource_layout_toggle',
+      copy_link: 'resource_link_copy',
+      copy_content: 'resource_content_copy',
+      duplicate: 'resource_document_create',
+      download: 'resource_file_download',
+      download_as_png: 'resource_image_download',
+      download_as_markdown: 'resource_markdown_download',
+      retry: 'resource_task_retry',
+      move_to: 'resource_move_open',
+      move_to_trash: 'resource_document_delete',
+      import: 'resource_file_upload',
+      add_link: 'resource_link_open',
+    };
+    const menuTrackName = menuTrackNames[id];
+    if (id === 'retry') trackProductAction('product:retry');
+    if (menuTrackName) trackButtonClick(menuTrackName);
     if (id === 'wide') {
       onWide(!wide);
       return;
@@ -349,8 +374,22 @@ export default function Actions(props: IActionProps) {
     }
     if (id === 'duplicate') {
       onLoading(id);
+      const finish = beginBusinessAction('resource_add', {
+        entry: 'duplicate',
+        resource_type: resource.resource_type,
+      });
       http
         .post(`/namespaces/${namespaceId}/resources/${resource.id}/duplicate`)
+        .then(
+          result => {
+            if (result?.id) finish('success', { resource_id: result.id });
+            return result;
+          },
+          error => {
+            failAction(finish, error);
+            throw error;
+          }
+        )
         .then(response => {
           setOpen(false);
           app.fire('generate_resource', resource.id, response);
@@ -585,6 +624,16 @@ export default function Actions(props: IActionProps) {
     if (!resource || !e.target.files) {
       return;
     }
+    if (currentNamespace?.expired) {
+      showPaywall('namespace_expired', {
+        namespaceId,
+        tier: currentNamespace.tier,
+        isOwner: currentNamespace.is_owner,
+        trigger: 'resource_upload',
+      });
+      e.target.value = '';
+      return;
+    }
     onLoading('upload_to_folder');
     uploadFiles(e.target.files, {
       namespaceId: namespaceId,
@@ -600,6 +649,18 @@ export default function Actions(props: IActionProps) {
         );
       })
       .catch(err => {
+        if (isStorageQuotaError(err)) {
+          showPaywall(
+            currentNamespace?.expired ? 'namespace_expired' : 'storage_limit',
+            {
+              namespaceId,
+              tier: currentNamespace?.tier,
+              isOwner: currentNamespace?.is_owner,
+              trigger: 'resource_upload',
+            }
+          );
+          return;
+        }
         toast.error(err && err.message ? err.message : err, {
           position: 'bottom-right',
         });
@@ -649,6 +710,7 @@ export default function Actions(props: IActionProps) {
           {editPage ? (
             <>
               <Button
+                trackName="resource_document_save"
                 variant="ghost"
                 size="sm"
                 onClick={handleSave}
@@ -658,6 +720,7 @@ export default function Actions(props: IActionProps) {
                 {t('header.actions.save')}
               </Button>
               <Button
+                trackName="resource_edit_cancel"
                 variant="ghost"
                 size="sm"
                 onClick={handleExitEdit}
@@ -669,6 +732,7 @@ export default function Actions(props: IActionProps) {
             </>
           ) : (
             <Button
+              trackName="resource_document_edit"
               variant="ghost"
               size="sm"
               onClick={handleEdit}
@@ -690,6 +754,7 @@ export default function Actions(props: IActionProps) {
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild {...menuTriggerPress.triggerProps}>
               <Button
+                trackName="resource_menu_open"
                 variant="ghost"
                 size="icon"
                 className={`${sidebarToolbarIconButtonClassName} size-7`}
@@ -701,6 +766,10 @@ export default function Actions(props: IActionProps) {
           <TooltipContent>{t('common.more_actions')}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent
+          onPointerDownOutside={onOverlayClose(
+            'resource_overlay_close',
+            'menu'
+          )}
           align="end"
           className="w-48 max-w-[calc(100vw-24px)] sm:w-56 animate-none! fade-in-0! fade-out-0! zoom-in-100! zoom-out-100! slide-in-from-top-0! slide-in-from-bottom-0! slide-in-from-left-0! slide-in-from-right-0!"
           {...menuTriggerPress.contentProps}
@@ -724,6 +793,10 @@ export default function Actions(props: IActionProps) {
           {canUseRegularResourceActions && (
             <DropdownMenuItem
               className="cursor-pointer gap-2"
+              data-business-entry="duplicate"
+              data-business-placement="resource_menu"
+              data-business-button="duplicate"
+              data-business-type={resource?.resource_type}
               onClick={() => handleAction('duplicate')}
             >
               {loading === 'duplicate' ? (
@@ -736,7 +809,10 @@ export default function Actions(props: IActionProps) {
           )}
           {!editPage && canUseFileLikeActions && (
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="cursor-pointer gap-2">
+              <DropdownMenuSubTrigger
+                className="cursor-pointer gap-2"
+                onClick={() => trackButtonClick('resource_download_open')}
+              >
                 <Download className="size-4 text-muted-foreground" />
                 <span>{t('actions.download_as')}</span>
               </DropdownMenuSubTrigger>
@@ -849,6 +925,10 @@ export default function Actions(props: IActionProps) {
           {resource && resource.resource_type === 'folder' && (
             <DropdownMenuItem
               className="cursor-pointer gap-2"
+              data-business-entry="upload_file"
+              data-business-placement="resource_menu"
+              data-business-button="folder_upload"
+              data-business-type={resource?.resource_type}
               onClick={() => handleAction('import')}
             >
               {loading === 'upload_to_folder' ? (
@@ -870,6 +950,10 @@ export default function Actions(props: IActionProps) {
           {resource && canUseRegularResourceActions && (
             <DropdownMenuItem
               className="cursor-pointer gap-2"
+              data-business-entry="add_link"
+              data-business-placement="resource_menu"
+              data-business-button="add_link"
+              data-business-type={resource?.resource_type}
               onClick={() => handleAction('add_link')}
             >
               <Link className="size-4 text-muted-foreground" />
@@ -899,7 +983,10 @@ export default function Actions(props: IActionProps) {
       )}
       {resource?.resource_type === 'folder' && (
         <FolderNameDialog
+          cancelTrackName="resource_folder_cancel"
+          confirmTrackName="resource_folder_save"
           open={folderEditOpen}
+          resourceId={resource.id}
           initialName={resource.name || ''}
           title={t('folder.edit_dialog.title')}
           confirmText={t('folder.edit_dialog.submit')}

@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/omnibox/Dialog';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
 import {
@@ -26,12 +27,14 @@ interface SystemNotificationDetailDialogProps {
   detail: NotificationDetail | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onGiftTarget?: () => void;
 }
 
 export function SystemNotificationDetailDialog({
   detail,
   open,
   onOpenChange,
+  onGiftTarget,
 }: SystemNotificationDetailDialogProps) {
   const { t } = useTranslation();
   const [isTagsExpanded, setIsTagsExpanded] = useState(false);
@@ -46,6 +49,10 @@ export function SystemNotificationDetailDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="system_notification_detail_dialog"
+        data-dialog-params={JSON.stringify({ notification_id: detail?.id })}
+        outsideCloseTrackName="notification_overlay_close"
+        outsideCloseTarget="system"
         className={cn(
           notificationDialogContentClassName,
           '[&>button]:right-6 [&>button]:top-5 [&>button]:inline-flex [&>button]:size-8 [&>button]:items-center [&>button]:justify-center'
@@ -55,6 +62,7 @@ export function SystemNotificationDetailDialog({
           <div className="flex min-w-0 items-center gap-3">
             <DialogClose asChild>
               <button
+                onClick={() => trackButtonClick('notification_detail_navigate')}
                 type="button"
                 aria-label={t('notification_modal.back')}
                 className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -98,7 +106,16 @@ export function SystemNotificationDetailDialog({
                             : 'notification_modal.expand_tags'
                         )}
                         className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-background text-xs text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => setIsTagsExpanded(value => !value)}
+                        onClick={event => {
+                          trackButtonClick('notification_tag_toggle');
+                          const handleClick = () =>
+                            setIsTagsExpanded(value => !value);
+                          if (typeof handleClick === 'function') {
+                            (handleClick as (value?: typeof event) => void)(
+                              event
+                            );
+                          }
+                        }}
                       >
                         {isTagsExpanded ? (
                           <ChevronUp className="size-4" />
@@ -117,10 +134,28 @@ export function SystemNotificationDetailDialog({
                   </time>
                 </div>
               </div>
-              <SystemNotificationContent
-                active={open}
-                content={detail.content}
-              />
+              {detail.notification_type === 'entitlement_gift' ? (
+                <div className="space-y-3 text-sm text-foreground">
+                  <p className="whitespace-pre-wrap break-words">
+                    {detail.content}
+                  </p>
+                  {detail.target?.type === 'entitlement_gift' &&
+                    detail.target.label && (
+                      <button
+                        type="button"
+                        className="text-blue-600 hover:underline dark:text-blue-400"
+                        onClick={onGiftTarget}
+                      >
+                        {detail.target.label}
+                      </button>
+                    )}
+                </div>
+              ) : (
+                <SystemNotificationContent
+                  active={open}
+                  content={detail.content}
+                />
+              )}
             </>
           ) : null}
         </div>

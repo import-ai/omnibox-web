@@ -40,6 +40,7 @@ export function DeleteAccountDialog({
 
   return (
     <ConfirmInputDialog
+      dialogAnalytics={{ 'data-product-dialog': 'account_delete_dialog' }}
       open={open}
       onOpenChange={onOpenChange}
       title={t('setting.delete_account.title')}
@@ -50,6 +51,8 @@ export function DeleteAccountDialog({
       confirmButtonText={t('setting.delete_account.confirm_button')}
       cancelButtonText={t('cancel')}
       loading={submitting}
+      cancelTrackName="user_account_cancel"
+      confirmTrackName="user_account_confirm"
       onConfirm={handleInitiateDeletion}
     />
   );

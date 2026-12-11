@@ -11,12 +11,17 @@ import { Toaster } from '@/components/ui/Toaster';
 import useConfig from '@/hooks/useConfig';
 import { useIsMobile } from '@/hooks/useMobile';
 import useTheme from '@/hooks/useTheme';
+import { useBehaviorSurface } from '@/lib/behaviorTracking';
 import { resolveColorTheme } from '@/lib/colorThemes';
 import {
   getPendingDocsAppearance,
   persistDocsAppearance,
 } from '@/lib/docsAppearance';
 import { resolveFont } from '@/lib/fonts';
+import {
+  reconcileProductAnalyticsUser,
+  restoreProductAnalyticsUser,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { track } from '@/lib/sendTrackEvent';
 import { useChatStore } from '@/page/chat/chatStore';
@@ -24,20 +29,26 @@ import { clearConversationCache } from '@/page/chat/conversation/conversationCac
 import { useCopilotStore } from '@/page/copilot/copilotStore';
 import {
   consumeInviteReferralLanding,
+  getStoredInviteRegistration,
+  isValidInviteCode,
   markInviteReferralLanding,
   retryPendingInviteRegistration,
 } from '@/page/inviteReferral/registration';
 import { useResourceStore } from '@/page/resource/resourceStore';
 import { useSidebarStore } from '@/page/sidebar/store';
-import { establishServerSession } from '@/page/user/session';
+import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
+import { establishServerSession, readSessionUser } from '@/page/user/session';
+import { useAuthPageExposure } from '@/page/user/useAuthPageExposure';
 import {
   CREDENTIAL_CHANGED_EVENT,
   removeGlobalCredential,
 } from '@/page/user/util';
+import ClipAccountSwitchToast from '@/page/user/wechat/ClipAccountSwitchToast';
 
 import {
   getAuthChangeRedirectPath,
   isAuthStorageKey,
+  isMiniProgramAuthPath,
   shouldSyncUserOptions,
 } from './authStorage';
 import { LAST_NAMESPACE_ID_KEY, resolveRootDestination } from './rootRedirect';
@@ -52,24 +63,62 @@ function clearUserWorkspaceState() {
 
 export default function Layout() {
   const loc = useLocation();
+  const isOAuthAuthorization = loc.pathname === '/oauth/authorize';
+  const isMiniProgramAuth = isMiniProgramAuthPath(loc.pathname);
+  useBehaviorSurface({ scope: 'global', target: 'app', exposure: false });
   const params = useParams();
   const navigate = useNavigate();
   const { i18n } = useTranslation();
   const { app, onToggleTheme } = useTheme();
   const namespaceId = params.namespace_id;
   const shareId = params.share_id;
-  const [uid, setUid] = useState(localStorage.getItem('uid'));
+  const path = loc.pathname.replace(/\/+$/, '').toLowerCase();
+  const searchParams = new URLSearchParams(loc.search);
+  const isInviteAuth =
+    isValidInviteCode(searchParams.get('invite_code') ?? '') &&
+    ['/user/sign-up', '/user/verify-otp', '/user/login'].includes(path);
+  const inviteLoginRedirect =
+    isInviteAuth && path === '/user/login'
+      ? searchParams.get('redirect')
+      : null;
+  const callbackInvite =
+    path === '/user/auth/confirm' || path === '/user/auth/confirm/google'
+      ? getStoredInviteRegistration()
+      : null;
+  const isInviteCallback =
+    callbackInvite?.source === 'link' && isValidInviteCode(callbackInvite.code);
+  const [storedUid, setUid] = useState(localStorage.getItem('uid'));
+  // An unverified local uid must not start authenticated requests while an
+  // invite visitor is registering or verifying their one-time code.
+  const uid = isInviteAuth || isInviteCallback ? null : storedUid;
+  const [inviteSessionChecked, setInviteSessionChecked] = useState(false);
   // The root path is served only to a browser the gateway considers signed
   // in, so the cookie is the source of truth once local storage is empty.
   const [sessionChecked, setSessionChecked] = useState(() =>
     Boolean(localStorage.getItem('uid'))
   );
   const sessionAbortRef = useRef<AbortController | null>(null);
+  const sessionBootstrappedRef = useRef(false);
   const authEpochRef = useRef(0);
   const isMobile = useIsMobile();
   const { config, loading: configLoading } = useConfig();
 
+  useAuthPageExposure(
+    loc.pathname,
+    isInviteAuth ? inviteSessionChecked : sessionChecked && !uid,
+    isInviteAuth
+  );
+
   useEffect(() => {
+    // Embedded OAuth may only have a cookie scoped to the authorize endpoint.
+    // Do not widen it or hydrate unrelated account data on this public route.
+    // The mini-program handoff owns its session exchange. A concurrent
+    // bootstrap from the old account must not reissue its cookie.
+    if (isOAuthAuthorization || isMiniProgramAuth) return;
+    if (!isInviteAuth) setInviteSessionChecked(false);
+    if (isInviteCallback || (!isInviteAuth && sessionBootstrappedRef.current)) {
+      return;
+    }
     let active = true;
     const controller = new AbortController();
     sessionAbortRef.current = controller;
@@ -80,23 +129,61 @@ export default function Layout() {
     // A response that arrives after the credentials changed belongs to the
     // previous account and must not overwrite the newer state.
     const isStillCurrent = () =>
+      active &&
+      !controller.signal.aborted &&
       authEpochRef.current === epochAtStart &&
       localStorage.getItem('uid') === uidAtStart &&
       localStorage.getItem('token') === tokenAtStart;
 
-    // Refreshes the cookie so one written with an older SameSite policy is
-    // replaced, and restores the signed-in user when local storage is empty.
-    void establishServerSession(controller.signal)
-      .then(sessionUid => {
-        if (!active || !isStillCurrent()) return;
+    let redirectingInvite = false;
+    const inviteTimeout = isInviteAuth
+      ? window.setTimeout(() => {
+          if (!isStillCurrent()) return;
+          controller.abort();
+          setInviteSessionChecked(true);
+          setSessionChecked(true);
+        }, 3_000)
+      : undefined;
+
+    // Ordinary routes refresh older cookies. The invite entry must first
+    // verify the account without reissuing a cookie from local credentials.
+    const sessionRequest = isInviteAuth
+      ? readSessionUser(controller.signal)
+      : establishServerSession(controller.signal);
+    void sessionRequest
+      .then(async sessionUid => {
+        if (!isStillCurrent() || !sessionUid) return;
+        const target = inviteLoginRedirect
+          ? await getAuthSuccessRedirect(inviteLoginRedirect)
+          : '/';
+        if (!isStillCurrent()) return;
+        sessionBootstrappedRef.current = true;
+        if (isInviteAuth && uidAtStart !== sessionUid) {
+          if (uidAtStart) clearUserWorkspaceState();
+          // The verified cookie belongs to a different account. Do not let
+          // the previous bearer replace it on a subsequent ordinary visit.
+          localStorage.removeItem('token');
+        }
         localStorage.setItem('uid', sessionUid);
+        restoreProductAnalyticsUser(sessionUid);
         setUid(sessionUid);
         setSessionChecked(true);
+        if (isInviteAuth) {
+          redirectingInvite = true;
+          navigate(target, { replace: true });
+        }
       })
-      .catch(() => {
-        if (active) setSessionChecked(true);
-      })
+      .catch(() => undefined)
       .finally(() => {
+        window.clearTimeout(inviteTimeout);
+        if (active && !controller.signal.aborted) {
+          if (isInviteAuth) {
+            if (!redirectingInvite) setInviteSessionChecked(true);
+          } else {
+            sessionBootstrappedRef.current = true;
+          }
+          setSessionChecked(true);
+        }
         if (sessionAbortRef.current === controller) {
           sessionAbortRef.current = null;
         }
@@ -104,9 +191,17 @@ export default function Layout() {
 
     return () => {
       active = false;
+      window.clearTimeout(inviteTimeout);
       controller.abort();
     };
-  }, []);
+  }, [
+    inviteLoginRedirect,
+    isInviteAuth,
+    isInviteCallback,
+    isMiniProgramAuth,
+    isOAuthAuthorization,
+    navigate,
+  ]);
 
   useEffect(() => {
     // Signing out in this tab only fires the credential event: the browser
@@ -117,16 +212,18 @@ export default function Layout() {
       authEpochRef.current += 1;
       sessionAbortRef.current?.abort();
       sessionAbortRef.current = null;
-      const storedUid = localStorage.getItem('uid');
-      if (storedUid !== uid) {
+      const currentUid = localStorage.getItem('uid');
+      if (currentUid !== storedUid) {
         clearUserWorkspaceState();
       }
-      setUid(storedUid);
+      setUid(currentUid);
+      setSessionChecked(true);
       const redirectPath = getAuthChangeRedirectPath(
         window.location.pathname,
-        uid,
-        storedUid
+        storedUid,
+        currentUid
       );
+      if (isInviteAuth) setInviteSessionChecked(!redirectPath);
       if (redirectPath) {
         navigate(redirectPath, { replace: true });
       }
@@ -152,7 +249,9 @@ export default function Layout() {
             resolveColorTheme(themeInStorage?.colorTheme),
             resolveFont(themeInStorage?.font)
           );
-          void persistDocsAppearance(uid).catch(() => undefined);
+          if (!isOAuthAuthorization && !isMiniProgramAuth) {
+            void persistDocsAppearance(uid).catch(() => undefined);
+          }
         } catch {
           // Ignore malformed preferences from other tabs.
         }
@@ -162,7 +261,9 @@ export default function Layout() {
     };
     window.addEventListener('storage', handleStorageChange);
     const retryDocsAppearance = () => {
-      void persistDocsAppearance(uid).catch(() => undefined);
+      if (!isOAuthAuthorization && !isMiniProgramAuth) {
+        void persistDocsAppearance(uid).catch(() => undefined);
+      }
     };
     window.addEventListener('focus', retryDocsAppearance);
     window.addEventListener(CREDENTIAL_CHANGED_EVENT, handleCredentialChange);
@@ -174,26 +275,43 @@ export default function Layout() {
         handleCredentialChange
       );
     };
-  }, [i18n, navigate, onToggleTheme, uid]);
+  }, [
+    i18n,
+    isInviteAuth,
+    isMiniProgramAuth,
+    isOAuthAuthorization,
+    navigate,
+    onToggleTheme,
+    storedUid,
+    uid,
+  ]);
 
   useEffect(() => {
-    const storedUid = localStorage.getItem('uid');
-    if (storedUid !== uid) {
+    const currentUid = localStorage.getItem('uid');
+    if (currentUid !== storedUid) {
       clearUserWorkspaceState();
-      setUid(storedUid);
+      setUid(currentUid);
     }
   }, [loc]);
 
   useEffect(() => {
-    if (!uid) {
+    if (sessionChecked && !isOAuthAuthorization && !isMiniProgramAuth) {
+      reconcileProductAnalyticsUser(storedUid);
+    }
+  }, [sessionChecked, storedUid, isOAuthAuthorization, isMiniProgramAuth]);
+
+  useEffect(() => {
+    if (!uid || isOAuthAuthorization || isMiniProgramAuth) {
       return;
     }
     track('related_relationships', {
       once: true,
       userId: uid,
     });
+    let active = true;
     void retryPendingInviteRegistration(uid).then(result => {
-      if (!result) return;
+      if (!active || !result || isMiniProgramAuthPath(location.pathname))
+        return;
       markInviteReferralLanding(result.requires_phone_binding);
       if (location.pathname !== '/oauth/authorize') location.href = '/';
     });
@@ -204,7 +322,10 @@ export default function Layout() {
       localStorage.removeItem('extension_login');
       document.body.classList.add('please_close_me');
     }
-  }, [uid]);
+    return () => {
+      active = false;
+    };
+  }, [uid, isOAuthAuthorization, isMiniProgramAuth]);
 
   useEffect(() => {
     // Be compatible with extension login - only on login page
@@ -288,13 +409,17 @@ export default function Layout() {
   useEffect(() => {
     const searchParams = new URLSearchParams(loc.search);
     const langParam = searchParams.get('lang');
-    const syncUserOptions = shouldSyncUserOptions(uid, shareId);
+    const onboardingRedirect = searchParams.get('redirect');
+    const syncUserOptions =
+      !isOAuthAuthorization &&
+      !isMiniProgramAuth &&
+      shouldSyncUserOptions(uid, shareId, loc.pathname, onboardingRedirect);
 
     if (langParam) {
       const lang = langParam.includes('en') ? 'en-US' : 'zh-CN';
       if (lang !== i18n.language) {
         i18n.changeLanguage(lang).then(() => {
-          if (syncUserOptions) {
+          if (syncUserOptions && !isMiniProgramAuthPath(location.pathname)) {
             http.post('/user/option', {
               name: 'language',
               value: lang,
@@ -314,7 +439,10 @@ export default function Layout() {
     http
       .get('/user/option/list', { cancelToken: source.token })
       .then((response: Array<{ name: string; value: any }>) => {
-        if (!Array.isArray(response)) {
+        if (
+          isMiniProgramAuthPath(location.pathname) ||
+          !Array.isArray(response)
+        ) {
           return;
         }
         if (!langParam) {
@@ -349,13 +477,22 @@ export default function Layout() {
       });
 
     return () => source.cancel();
-  }, [loc.search, uid, shareId, i18n]);
+  }, [
+    loc.search,
+    loc.pathname,
+    isOAuthAuthorization,
+    isMiniProgramAuth,
+    uid,
+    shareId,
+    i18n,
+  ]);
 
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>
       <Toaster />
+      <ClipAccountSwitchToast pathname={loc.pathname} userId={uid} />
       <Suspense fallback={<Loading />}>
-        <Outlet />
+        {isInviteAuth && !inviteSessionChecked ? <Loading /> : <Outlet />}
       </Suspense>
     </DndProvider>
   );

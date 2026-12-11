@@ -15,8 +15,13 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Spinner } from '@/components/ui/Spinner';
 import { http } from '@/lib/request';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 interface IProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   open: boolean;
   titleKey?: string;
   descriptionKey?: string;
@@ -30,6 +35,8 @@ interface IProps {
   onSuccess?: () => void;
   onRestoreSuccess?: (response?: any) => void;
   onError?: (error: any) => void;
+  cancelTrackName?: string;
+  confirmTrackName?: string;
 }
 
 export default function ConfirmDeleteDialog(props: IProps) {
@@ -46,6 +53,8 @@ export default function ConfirmDeleteDialog(props: IProps) {
     onSuccess,
     onRestoreSuccess,
     onError,
+    cancelTrackName,
+    confirmTrackName,
   } = props;
 
   const { t } = useTranslation();
@@ -57,6 +66,14 @@ export default function ConfirmDeleteDialog(props: IProps) {
       .delete(deleteUrl)
       .then(() => {
         onSuccess?.();
+
+        if (!restoreUrl) {
+          toast.success(successMessage, {
+            description: successDescription,
+            position: 'bottom-right',
+          });
+          return;
+        }
 
         // show success message
         const toastOptions: {
@@ -105,7 +122,10 @@ export default function ConfirmDeleteDialog(props: IProps) {
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+      <AlertDialogContent
+        {...props.dialogAnalytics}
+        className="w-[85%] max-w-sm sm:max-w-sm"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             <Trans i18nKey={titleKey || 'common.dialog.delete.title'} />
@@ -121,13 +141,21 @@ export default function ConfirmDeleteDialog(props: IProps) {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="cancel-btn-outline">
+          <AlertDialogCancel
+            className="cancel-btn-outline"
+            onClick={() => {
+              if (cancelTrackName) trackButtonClick(cancelTrackName);
+            }}
+          >
             {t('cancel')}
           </AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             disabled={loading}
-            onClick={handleConfirm}
+            onClick={() => {
+              if (confirmTrackName) trackButtonClick(confirmTrackName);
+              handleConfirm();
+            }}
           >
             {loading && <Spinner className="mr-2" />}
             {t('delete')}

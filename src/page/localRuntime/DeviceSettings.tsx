@@ -25,6 +25,7 @@ import { Separator } from '@/components/ui/Separator';
 import { Spinner } from '@/components/ui/Spinner';
 import { http } from '@/lib/request';
 import { getRelatedTime } from '@/lib/time';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import DeviceIdentity from './DeviceIdentity';
 import ExecutionList from './ExecutionList';
@@ -82,6 +83,7 @@ function DeviceCard({
         </div>
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <IconButton
+            trackName="local_runtime_device_remove"
             size="sm"
             tone="sidebar"
             label={t('local_runtime.remove.label')}
@@ -90,7 +92,10 @@ function DeviceCard({
           >
             <Trash />
           </IconButton>
-          <AlertDialogContent>
+          <AlertDialogContent
+            data-product-dialog="runtime_device_remove_dialog"
+            data-dialog-params={JSON.stringify({ device_id: device.id })}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {t('local_runtime.remove.confirm.title')}
@@ -101,12 +106,20 @@ function DeviceCard({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel asChild>
-                <Button variant="outline">{t('cancel')}</Button>
+                <Button
+                  trackName="local_runtime_device_cancel"
+                  variant="outline"
+                >
+                  {t('cancel')}
+                </Button>
               </AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 disabled={removing}
-                onClick={() => void remove()}
+                onClick={() => {
+                  trackButtonClick('local_runtime_device_confirm');
+                  void remove();
+                }}
               >
                 {removing && <Spinner className="mr-2" />}
                 {t('local_runtime.remove.confirm.button')}

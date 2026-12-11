@@ -1,12 +1,15 @@
 import axios from 'axios';
 import { ChevronRight, FileUp, Link, MessageCircle } from 'lucide-react';
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { ExtensionIcon } from '@/assets/icons/ExtensionIcon';
+import { BehaviorExposure } from '@/components/BehaviorExposure';
 import { Button } from '@/components/Button';
+import { usePaywall } from '@/components/paywall/paywallContext';
 import ResourceTypeIcon from '@/components/ResourceTypeIcon';
 import {
   Tooltip,
@@ -18,11 +21,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import useApp from '@/hooks/useApp';
+import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { IResourceData, Resource, ResourceMeta } from '@/interface';
 import { openFilePicker } from '@/lib/openFilePicker';
+import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
+import { buttonExposureId, useWebExposure } from '@/lib/webExposures';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { getTime } from '@/page/resource/utils';
 
@@ -34,12 +40,39 @@ const importActionWidthLabel = 'Extension';
 function ImportActionButton({
   tooltip,
   tooltipDelay,
+  entry,
   children,
   ...props
 }: React.ComponentProps<typeof Button> & {
   tooltip: React.ReactNode;
   tooltipDelay?: number;
+  entry?: string;
 }) {
+  const exposure = useWebExposure(buttonExposureId(entry, 'home'));
+  const action = (
+    <Tooltip delayDuration={tooltipDelay}>
+      <TooltipTrigger asChild>
+        <BehaviorExposure
+          target="resource_creation_entry"
+          active={!!entry}
+          props={{ entry: entry, location: 'home' }}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            {...props}
+            data-business-entry={entry}
+            data-business-placement="home"
+            className="absolute inset-0"
+          >
+            {children}
+          </Button>
+        </BehaviorExposure>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
   return (
     <div className="relative">
       <Button
@@ -53,20 +86,13 @@ function ImportActionButton({
         <ExtensionIcon />
         {importActionWidthLabel}
       </Button>
-      <Tooltip delayDuration={tooltipDelay}>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            {...props}
-            className="absolute inset-0"
-          >
-            {children}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>{tooltip}</TooltipContent>
-      </Tooltip>
+      {exposure ? (
+        <PostHogCaptureOnViewed {...exposure} className="absolute inset-0">
+          {action}
+        </PostHogCaptureOnViewed>
+      ) : (
+        action
+      )}
     </div>
   );
 }
@@ -77,6 +103,8 @@ export default function FeatureCards() {
   const navigate = useNavigate();
   const [progress, setProgress] = useState('');
   const { namespace_id: namespaceId } = useParams();
+  const { showPaywall } = usePaywall();
+  const { namespace } = useNamespaceInfo(namespaceId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [linkMode, setLinkMode] = useState(false);
@@ -108,6 +136,16 @@ export default function FeatureCards() {
 
     if (!namespaceId) {
       toast.error('Namespace not found');
+      return;
+    }
+
+    if (namespace?.expired) {
+      showPaywall('namespace_expired', {
+        namespaceId,
+        tier: namespace.tier,
+        isOwner: namespace.is_owner,
+        trigger: 'home_upload',
+      });
       return;
     }
 
@@ -146,6 +184,18 @@ export default function FeatureCards() {
         navigateToResource(navigate, `/${namespaceId}/${lastUploadedFile.id}`);
       }
     } catch (error: any) {
+      if (isStorageQuotaError(error)) {
+        showPaywall(
+          namespace?.expired ? 'namespace_expired' : 'storage_limit',
+          {
+            namespaceId,
+            tier: namespace?.tier,
+            isOwner: namespace?.is_owner,
+            trigger: 'home_upload',
+          }
+        );
+        return;
+      }
       const errorMessage = error?.message || 'Upload failed';
       toast.error(errorMessage);
       console.error('Upload error:', error);
@@ -225,6 +275,7 @@ export default function FeatureCards() {
               >
                 {uploading ? (
                   <ImportActionButton
+                    entry="upload_file"
                     tooltip={progress || t('chat.home.upload.local_tooltip')}
                     tooltipDelay={0}
                     disabled
@@ -234,7 +285,9 @@ export default function FeatureCards() {
                   </ImportActionButton>
                 ) : (
                   <ImportActionButton
+                    entry="upload_file"
                     tooltip={t('chat.home.upload.local_tooltip')}
+                    trackName="chat_file_upload"
                     onClick={() => openFilePicker(fileInputRef.current)}
                   >
                     <FileUp className="size-4 text-red-500" />
@@ -242,7 +295,9 @@ export default function FeatureCards() {
                   </ImportActionButton>
                 )}
                 <ImportActionButton
+                  entry="add_link"
                   tooltip={t('chat.home.upload.link_tooltip')}
+                  trackName="chat_link_open"
                   onClick={() => setLinkMode(true)}
                 >
                   <Link className="size-4 text-blue-500" />
@@ -250,6 +305,7 @@ export default function FeatureCards() {
                 </ImportActionButton>
                 <ImportActionButton
                   tooltip={t('chat.home.upload.wechat_tooltip')}
+                  trackName="chat_wechat_open"
                   onClick={handleWeChatClick}
                 >
                   <MessageCircle className="size-4 text-green-500" />
@@ -257,6 +313,7 @@ export default function FeatureCards() {
                 </ImportActionButton>
                 <ImportActionButton
                   tooltip={t('chat.home.upload.browser_tooltip')}
+                  trackName="chat_extension_open"
                   onClick={handleBrowserClick}
                 >
                   <ExtensionIcon />
@@ -301,6 +358,8 @@ export default function FeatureCards() {
                 return (
                   <div
                     key={item.id}
+                    data-product-button="recent_resource"
+                    data-product-value={item.id}
                     className="group flex cursor-pointer items-center justify-between rounded-lg p-2 transition-colors hover:bg-accent/50"
                     onClick={() =>
                       navigateToResource(navigate, `/${namespaceId}/${item.id}`)

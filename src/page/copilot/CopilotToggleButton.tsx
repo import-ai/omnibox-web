@@ -54,6 +54,12 @@ export default function CopilotToggleButton({
 
   return (
     <IconButton
+      data-product-button={
+        collapseOnly || copilotActive
+          ? 'copilot_panel_collapse_button'
+          : 'copilot'
+      }
+      trackName="copilot_panel_toggle"
       label={tooltipLabel}
       aria-label={label}
       size="sm"

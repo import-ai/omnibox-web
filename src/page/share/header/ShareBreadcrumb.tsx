@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import { PathItem } from '@/interface';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
 interface IProps {
@@ -79,6 +80,8 @@ export default function ShareBreadcrumb(props: IProps) {
                 <BreadcrumbItem className="min-w-0 shrink">
                   <BreadcrumbLink asChild>
                     <Button
+                      data-product-value={item.id}
+                      trackName="share_breadcrumb_navigate"
                       variant="ghost"
                       className="h-6 max-w-28 justify-start overflow-hidden px-2 py-0 font-normal text-foreground sm:max-w-[240px]"
                       onClick={() => {
@@ -110,6 +113,8 @@ export default function ShareBreadcrumb(props: IProps) {
         <BreadcrumbItem className="min-w-0 shrink">
           <BreadcrumbLink asChild>
             <Button
+              data-product-value={rootItem.id}
+              trackName="share_breadcrumb_navigate"
               variant="ghost"
               className="h-6 max-w-28 justify-start overflow-hidden px-2 py-0 font-normal text-foreground sm:max-w-[240px]"
               onClick={() => {
@@ -125,15 +130,26 @@ export default function ShareBreadcrumb(props: IProps) {
         <BreadcrumbSeparator className="shrink-0" />
         <BreadcrumbItem className="shrink-0">
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-1">
+            <DropdownMenuTrigger
+              className="flex items-center gap-1"
+              onClick={() => trackButtonClick('share_breadcrumb_open')}
+            >
               <BreadcrumbEllipsis className="size-4" />
               <span className="sr-only">Toggle menu</span>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
+            <DropdownMenuContent
+              onPointerDownOutside={onOverlayClose(
+                'share_overlay_close',
+                'breadcrumb'
+              )}
+              align="start"
+            >
               {middleItems.map(item => (
                 <DropdownMenuItem
                   key={item.id}
+                  data-product-value={item.id}
                   onClick={() => {
+                    trackButtonClick('share_breadcrumb_navigate');
                     navigate(`/s/${shareId}/${item.id}`);
                   }}
                   className="cursor-pointer"

@@ -40,10 +40,25 @@ export type Interrupt = {
   decisions: string[];
 };
 
+export interface AnswerTiming {
+  version: 1;
+  answer_id: string;
+  run_id: string;
+  status: 'running' | 'paused' | 'complete' | 'stopped' | 'failed';
+  started_at: string;
+  completed_at?: string;
+  duration_ms?: number;
+}
+
 export interface MessageAttrs {
+  answer_timing?: AnswerTiming;
   turn_status?: 'stopped';
+  turn_id?: string;
   turn_run_id?: string;
+  can_steer?: boolean;
   stopped_run_id?: string;
+  stopped_runs?: string[];
+  current_resource_id?: string;
   client_request_id?: string;
   pending_query?: boolean; // frontend only
   citations?: Citation[];

@@ -13,7 +13,9 @@ import {
   BreadcrumbItem,
   BreadcrumbList,
 } from '@/components/ui/Breadcrumb';
+import { markBehaviorLeave } from '@/lib/behaviorNavigation';
 import { resetChatForNamespaceSwitch } from '@/lib/chatBridge';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import ConversationSearchDialog from '@/page/chat/conversations/ConversationSearchDialog';
 import Actions from '@/page/chat/header/Actions';
@@ -73,7 +75,16 @@ function CopilotPanelContent({ namespaceId }: { namespaceId: string }) {
 
   return (
     <>
-      <div className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background">
+      <div
+        data-product-surface={
+          homePage
+            ? 'chat_home_page'
+            : conversationsPage
+              ? 'chat_history_page'
+              : 'chat_detail_page'
+        }
+        className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background"
+      >
         <header className="sticky top-0 z-30 flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 bg-background">
           <div className="flex min-w-0 flex-1 items-center gap-1 px-3 sm:gap-2">
             <CopilotToggleButton namespaceId={namespaceId} />
@@ -113,6 +124,7 @@ function CopilotPanelContent({ namespaceId }: { namespaceId: string }) {
         </div>
       </div>
       <ConversationSearchDialog
+        entry="copilot"
         namespaceId={namespaceId}
         open={searchOpen}
         onOpenChange={setSearchOpen}
@@ -212,12 +224,19 @@ export default function CopilotPanel({ namespaceId }: CopilotPanelProps) {
     useCopilotPanelLayout();
   const split = layout.mode === 'split';
   const modal = !split;
+  const commentsOpen = useResourceCommentsPanel()?.panelOpen;
+  const historyResource = useCopilotStore(state => {
+    const ws = getCopilotWorkspace(state, namespaceId);
+    return ws.view === 'resource_history'
+      ? ws.resourceHistoryResourceId
+      : undefined;
+  });
   const visible = ready && open;
   const panelWidth = useFrozenPanelWidth(visible, layout.panelWidth);
-  const handleClose = useCallback(
-    () => close(namespaceId),
-    [close, namespaceId]
-  );
+  const handleClose = useCallback(() => {
+    markBehaviorLeave('conversation', 'close_panel');
+    close(namespaceId);
+  }, [close, namespaceId]);
 
   useEffect(() => {
     // Split: measure workspace via the empty gap (Sidebar-style spacer).
@@ -262,7 +281,13 @@ export default function CopilotPanel({ namespaceId }: CopilotPanelProps) {
         <button
           aria-label={t('right_sidebar.collapse')}
           className="fixed inset-0 z-40 cursor-default bg-black/20 motion-safe:animate-in motion-safe:fade-in-0"
-          onClick={handleClose}
+          onClick={event => {
+            trackButtonClick('copilot_panel_collapse');
+            const handleClick = handleClose;
+            if (typeof handleClick === 'function') {
+              (handleClick as (value?: typeof event) => void)(event);
+            }
+          }}
           type="button"
         />
       )}
@@ -283,6 +308,22 @@ export default function CopilotPanel({ namespaceId }: CopilotPanelProps) {
         so text wrapping stays put while the pane slides away.
       */}
       <aside
+        data-product-panel=""
+        data-product-dialog={
+          visible && modal
+            ? commentsOpen
+              ? 'resource_comments_overlay_dialog'
+              : historyResource
+                ? 'resource_history_overlay_dialog'
+                : 'copilot_overlay_dialog'
+            : undefined
+        }
+        data-dialog-params={JSON.stringify({
+          resource_id:
+            historyResource ??
+            getCopilotWorkspace(useCopilotStore.getState(), namespaceId)
+              .previewResourceId,
+        })}
         aria-hidden={!open}
         aria-label={t('copilot.title')}
         aria-modal={modal ? true : undefined}

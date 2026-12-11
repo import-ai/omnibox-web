@@ -1,14 +1,18 @@
 /** @jest-environment jsdom */
 
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import { restoreProductAnalyticsUser } from '@/lib/productAnalytics';
 import { clearConversationCache } from '@/page/chat/conversation/conversationCache';
+import { retryPendingInviteRegistration } from '@/page/inviteReferral/registration';
+import OAuthAuthorizePage from '@/page/oauth/OAuthAuthorizePage';
 import { removeGlobalCredential } from '@/page/user/util';
 
 import Layout from './index';
 
+let mockOutlet: ReactNode = null;
 const mockNavigate = jest.fn();
 const mockHttpGet = jest.fn();
 const mockHttpPost = jest.fn().mockResolvedValue(undefined);
@@ -18,6 +22,7 @@ const mockClearCopilot = jest.fn();
 const mockClearSidebar = jest.fn();
 const mockResetResourcePreviews = jest.fn();
 const mockEstablishServerSession = jest.fn();
+const mockReadSessionUser = jest.fn();
 const defaultLocation = { pathname: '/namespace-a/chat', search: '' };
 let mockLocation = defaultLocation;
 let mockParams: { namespace_id?: string; share_id?: string } = {
@@ -39,14 +44,21 @@ jest.mock('react-dnd-touch-backend', () => ({ TouchBackend: {} }));
 
 const mockI18n = { changeLanguage: jest.fn(), language: 'zh-CN' };
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ i18n: mockI18n }),
+  useTranslation: () => ({ i18n: mockI18n, t: (key: string) => key }),
 }));
 
 jest.mock('react-router-dom', () => ({
-  Outlet: () => null,
+  Outlet: () => mockOutlet ?? <div data-testid="route-outlet" />,
+  useSearchParams: () => [new URLSearchParams(mockLocation.search)],
+  Navigate: () => null,
   useLocation: () => mockLocation,
   useNavigate: () => mockNavigate,
   useParams: () => mockParams,
+}));
+
+jest.mock('@/page/user/WrapperPage', () => ({
+  __esModule: true,
+  default: ({ children }: { children: ReactNode }) => children,
 }));
 
 jest.mock('@/components/ui/Toaster', () => ({ Toaster: () => null }));
@@ -65,6 +77,10 @@ jest.mock('@/lib/request', () => ({
   },
 }));
 jest.mock('@/lib/sendTrackEvent', () => ({ track: jest.fn() }));
+jest.mock('@/lib/productAnalytics', () => ({
+  reconcileProductAnalyticsUser: jest.fn(),
+  restoreProductAnalyticsUser: jest.fn(),
+}));
 jest.mock('@/page/chat/chatStore', () => ({
   useChatStore: {
     getState: () => ({ clearContext: mockClearChatContext }),
@@ -88,9 +104,15 @@ jest.mock('@/page/sidebar/store', () => ({
     getState: () => ({ clear: mockClearSidebar }),
   },
 }));
+jest.mock('@/page/inviteReferral/registration', () => ({
+  ...jest.requireActual('@/page/inviteReferral/registration'),
+  retryPendingInviteRegistration: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock('@/page/user/session', () => ({
   establishServerSession: (signal?: AbortSignal) =>
     mockEstablishServerSession(signal),
+  readSessionUser: (signal: AbortSignal) => mockReadSessionUser(signal),
 }));
 
 (
@@ -112,10 +134,13 @@ describe('Layout authentication storage changes', () => {
         document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
       });
     localStorage.setItem('uid', 'user-a');
+    mockOutlet = null;
     mockLocation = defaultLocation;
     mockParams = { namespace_id: 'namespace-a' };
     mockNavigate.mockClear();
     mockHttpGet.mockReset();
+    mockHttpPost.mockClear();
+    jest.mocked(retryPendingInviteRegistration).mockClear();
     mockHttpGet.mockResolvedValue([]);
     mockToggleTheme.mockClear();
     jest.mocked(clearConversationCache).mockClear();
@@ -124,7 +149,9 @@ describe('Layout authentication storage changes', () => {
     mockClearSidebar.mockClear();
     mockResetResourcePreviews.mockClear();
     mockEstablishServerSession.mockReset();
+    jest.mocked(restoreProductAnalyticsUser).mockClear();
     mockEstablishServerSession.mockResolvedValue('user-a');
+    mockReadSessionUser.mockReset();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -134,6 +161,155 @@ describe('Layout authentication storage changes', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it('does not identify a cached user when session verification fails', async () => {
+    mockEstablishServerSession.mockRejectedValue(new Error('unauthorized'));
+    await act(async () => root.render(<Layout />));
+
+    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(restoreProductAnalyticsUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps older account initialization out of the mini-program handoff', async () => {
+    mockLocation = { pathname: '/user/auth/miniprogram', search: '' };
+    mockParams = {};
+    localStorage.setItem('token', 'expired-token-a');
+    await act(async () => root.render(<Layout />));
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+    expect(localStorage.getItem('token')).toBe('expired-token-a');
+  });
+
+  it.each(['flarum-test', 'omnibox-desktop'])(
+    'keeps %s OAuth free of unrelated authenticated initialization',
+    async clientId => {
+      mockLocation = {
+        pathname: '/oauth/authorize',
+        search: `?client_id=${clientId}&lang=en`,
+      };
+      mockParams = {};
+      localStorage.setItem(
+        'omnibox-docs-appearance',
+        JSON.stringify({ user_id: 'user-a', mode: 'dark' })
+      );
+      mockI18n.changeLanguage.mockResolvedValue(undefined);
+      await act(async () => root.render(<Layout />));
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'theme',
+            newValue: JSON.stringify({ skin: 'dark' }),
+          })
+        );
+      });
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+      expect(retryPendingInviteRegistration).not.toHaveBeenCalled();
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+      expect(mockHttpPost).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(localStorage.getItem('uid')).toBe('user-a');
+    }
+  );
+
+  it('lets the embedded OAuth page authorize while its scoped session has no root credential', async () => {
+    mockLocation = {
+      pathname: '/oauth/authorize',
+      search: '?client_id=flarum-test&state=forum-state',
+    };
+    mockParams = {};
+    mockOutlet = <OAuthAuthorizePage />;
+    mockHttpGet.mockImplementation((url: string) => {
+      if (url === '/config') return Promise.resolve({ commercial: true });
+      if (url === '/oauth/authorize') return new Promise(() => undefined);
+      return Promise.reject(
+        new Error(`Unexpected unauthenticated call: ${url}`)
+      );
+    });
+    await act(async () => root.render(<Layout />));
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(mockHttpGet.mock.calls.map(([url]) => url).sort()).toEqual([
+      '/config',
+      '/oauth/authorize',
+    ]);
+    expect(mockHttpGet).toHaveBeenCalledWith('/oauth/authorize', {
+      params: { client_id: 'flarum-test', state: 'forum-state' },
+    });
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    expect(mockHttpPost).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem('uid')).toBe('user-a');
+  });
+
+  it('resumes account initialization after leaving OAuth', async () => {
+    mockLocation = { pathname: '/oauth/authorize', search: '' };
+    mockParams = {};
+    await act(async () => root.render(<Layout />));
+    expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    mockLocation = defaultLocation;
+    mockParams = { namespace_id: 'namespace-a' };
+    await act(async () => root.render(<Layout />));
+    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(mockHttpGet).toHaveBeenCalledWith(
+      '/user/option/list',
+      expect.any(Object)
+    );
+    expect(retryPendingInviteRegistration).toHaveBeenCalledWith('user-a');
+  });
+
+  it('cancels session hydration when entering OAuth on the same layout', async () => {
+    let sessionSignal: AbortSignal | undefined;
+    mockEstablishServerSession.mockImplementation((signal?: AbortSignal) => {
+      sessionSignal = signal;
+      return new Promise<string>(() => undefined);
+    });
+    await act(async () => root.render(<Layout />));
+    mockHttpGet.mockClear();
+    mockLocation = { pathname: '/oauth/authorize', search: '' };
+    mockParams = {};
+    await act(async () => root.render(<Layout />));
+    expect(sessionSignal?.aborted).toBe(true);
+    expect(mockEstablishServerSession).toHaveBeenCalledTimes(1);
+    expect(mockHttpGet).not.toHaveBeenCalled();
+  });
+
+  it('skips account option sync on the onboarding completion page', async () => {
+    mockLocation = {
+      pathname: '/user/auth/wechat-oa/complete',
+      search: '?token=token-1',
+    };
+    mockParams = {};
+
+    await act(async () => root.render(<Layout />));
+
+    expect(mockHttpGet.mock.calls.map(([url]) => url)).not.toContain(
+      '/user/option/list'
+    );
+  });
+
+  it.each(['/user/sign-up', '/user/verify-otp'])(
+    'does not bare-redirect a stale credential on %s with an onboarding redirect',
+    async pathname => {
+      // The option sync's 401 would replace this redirect with a bare login.
+      mockLocation = {
+        pathname,
+        search: `?redirect=${encodeURIComponent(
+          '/user/auth/wechat-oa/complete?token=token-1'
+        )}`,
+      };
+      mockParams = {};
+
+      await act(async () => root.render(<Layout />));
+
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).not.toContain(
+        '/user/option/list'
+      );
+      expect(mockNavigate).not.toHaveBeenCalledWith('/user/login', {
+        replace: true,
+      });
+    }
+  );
 
   it('restores the account color theme together with appearance', async () => {
     mockHttpGet.mockResolvedValue([
@@ -233,6 +409,195 @@ describe('Layout authentication storage changes', () => {
     expect(mockResetResourcePreviews).toHaveBeenCalledTimes(1);
   });
 
+  describe('invite signup', () => {
+    beforeEach(() => {
+      mockLocation = {
+        pathname: '/user/sign-up',
+        search: '?invite_code=012345',
+      };
+      mockParams = {};
+      mockReadSessionUser.mockResolvedValue(null);
+    });
+
+    it('keeps a visitor on signup and OTP without changing stale credentials', async () => {
+      localStorage.setItem('token', 'stale-token');
+      await act(async () => root.render(<Layout />));
+
+      expect(mockReadSessionUser).toHaveBeenCalledTimes(1);
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+      expect(
+        container.querySelector('[data-testid="route-outlet"]')
+      ).not.toBeNull();
+      expect(localStorage.getItem('uid')).toBe('user-a');
+      expect(localStorage.getItem('token')).toBe('stale-token');
+
+      mockLocation = { ...mockLocation, pathname: '/user/verify-otp' };
+      await act(async () => root.render(<Layout />));
+
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+
+      mockLocation = { ...mockLocation, pathname: '/user/login' };
+      await act(async () => root.render(<Layout />));
+
+      expect(mockReadSessionUser).toHaveBeenCalledTimes(1);
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+    });
+
+    it('opens the app with the verified account without refreshing the stale bearer', async () => {
+      localStorage.setItem('token', 'stale-token');
+      mockReadSessionUser.mockResolvedValue('user-b');
+      await act(async () => root.render(<Layout />));
+
+      expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
+      expect(localStorage.getItem('uid')).toBe('user-b');
+      expect(
+        container.querySelector('[data-testid="route-outlet"]')
+      ).toBeNull();
+      expect(localStorage.getItem('token')).toBeNull();
+      expect(clearConversationCache).toHaveBeenCalledTimes(1);
+
+      mockLocation = { pathname: '/', search: '' };
+      await act(async () => root.render(<Layout />));
+
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+    });
+
+    it('preserves the post-login destination and cached credentials that agree with the server', async () => {
+      mockLocation = {
+        pathname: '/user/login',
+        search: '?invite_code=012345&redirect=%2Fs%2Fshared-resource',
+      };
+      mockReadSessionUser.mockResolvedValue('user-a');
+      localStorage.setItem('token', 'stored-token');
+      await act(async () => root.render(<Layout />));
+
+      expect(mockNavigate).toHaveBeenCalledWith('/s/shared-resource', {
+        replace: true,
+      });
+      expect(localStorage.getItem('token')).toBe('stored-token');
+    });
+
+    it('keeps the form available on verification failure without changing credentials', async () => {
+      localStorage.setItem('token', 'stored-token');
+      mockReadSessionUser.mockRejectedValue(new Error('offline'));
+      await act(async () => root.render(<Layout />));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+      expect(
+        container.querySelector('[data-testid="route-outlet"]')
+      ).not.toBeNull();
+      expect(localStorage.getItem('uid')).toBe('user-a');
+      expect(localStorage.getItem('token')).toBe('stored-token');
+    });
+
+    it('ignores verification after the visitor leaves the invite flow', async () => {
+      let resolveSession: (uid: string) => void = () => undefined;
+      mockReadSessionUser.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            resolveSession = resolve;
+          })
+      );
+      await act(async () => root.render(<Layout />));
+      const signal = mockReadSessionUser.mock.calls[0][0] as AbortSignal;
+      expect(
+        container.querySelector('[data-testid="route-outlet"]')
+      ).toBeNull();
+
+      mockLocation = { pathname: '/user/login', search: '' };
+      await act(async () => root.render(<Layout />));
+      await act(async () => resolveSession('user-b'));
+
+      expect(signal.aborted).toBe(true);
+      expect(localStorage.getItem('uid')).toBe('user-a');
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('opens the invite form when another tab changes credentials during verification', async () => {
+      let resolveSession: (uid: string) => void = () => undefined;
+      mockReadSessionUser.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            resolveSession = resolve;
+          })
+      );
+      await act(async () => root.render(<Layout />));
+      const signal = mockReadSessionUser.mock.calls[0][0] as AbortSignal;
+      const outlet = () =>
+        container.querySelector('[data-testid="route-outlet"]');
+      expect(outlet()).toBeNull();
+
+      await act(async () => {
+        localStorage.setItem('uid', 'user-b');
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'uid',
+            oldValue: 'user-a',
+            newValue: 'user-b',
+          })
+        );
+      });
+      expect(signal.aborted).toBe(true);
+      expect(outlet()).not.toBeNull();
+
+      await act(async () => resolveSession('user-a'));
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(localStorage.getItem('uid')).toBe('user-b');
+    });
+
+    it('opens the invite form after three seconds and ignores a late session', async () => {
+      jest.useFakeTimers();
+      try {
+        let resolveSession: (uid: string) => void = () => undefined;
+        mockReadSessionUser.mockImplementation(
+          () =>
+            new Promise(resolve => {
+              resolveSession = resolve;
+            })
+        );
+        await act(async () => root.render(<Layout />));
+        const signal = mockReadSessionUser.mock.calls[0][0] as AbortSignal;
+        const outlet = () =>
+          container.querySelector('[data-testid="route-outlet"]');
+        await act(async () => jest.advanceTimersByTime(2_999));
+        expect(outlet()).toBeNull();
+        await act(async () => jest.advanceTimersByTime(1));
+        expect(signal.aborted).toBe(true);
+        expect(outlet()).not.toBeNull();
+
+        await act(async () => resolveSession('user-b'));
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(localStorage.getItem('uid')).toBe('user-a');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('leaves a link invite callback to complete its own authentication', async () => {
+      mockLocation = {
+        pathname: '/user/auth/confirm/google',
+        search: '?code=oauth-code',
+      };
+      sessionStorage.setItem('omnibox.inviteReferral.code', '012345');
+      sessionStorage.setItem('omnibox.inviteReferral.source', 'link');
+      await act(async () => root.render(<Layout />));
+
+      expect(
+        container.querySelector('[data-testid="route-outlet"]')
+      ).not.toBeNull();
+      expect(mockEstablishServerSession).not.toHaveBeenCalled();
+      expect(mockReadSessionUser).not.toHaveBeenCalled();
+      expect(mockHttpGet.mock.calls.map(([url]) => url)).toEqual(['/config']);
+    });
+  });
+
   describe('root redirect', () => {
     beforeEach(() => {
       mockLocation = { pathname: '/', search: '' };
@@ -259,7 +624,7 @@ describe('Layout authentication storage changes', () => {
     });
 
     it('keeps a pending invite referral entry', async () => {
-      sessionStorage.setItem('omnibox.inviteReferral.landing', 'activation');
+      sessionStorage.setItem('omnibox.inviteReferral.landing', 'invite');
       mockHttpGet.mockImplementation((url: string) => {
         if (url === '/config') return Promise.resolve({ commercial: false });
         if (url === 'namespaces') return Promise.resolve(namespaceResponse());
@@ -269,7 +634,7 @@ describe('Layout authentication storage changes', () => {
       await act(async () => root.render(<Layout />));
 
       expect(mockNavigate).toHaveBeenCalledWith(
-        '/namespace-a/invite-referral?entry=activation',
+        '/namespace-a/invite-referral',
         { replace: true }
       );
     });
@@ -316,6 +681,7 @@ describe('Layout authentication storage changes', () => {
       await act(async () => root.render(<Layout />));
 
       expect(localStorage.getItem('uid')).toBe('user-a');
+      expect(restoreProductAnalyticsUser).toHaveBeenCalledWith('user-a');
       expect(mockNavigate).toHaveBeenCalledWith('/namespace-a/chat', {
         replace: true,
       });
@@ -352,6 +718,7 @@ describe('Layout authentication storage changes', () => {
 
       expect(localStorage.getItem('uid')).toBe('user-b');
       expect(localStorage.getItem('token')).toBe('token-b');
+      expect(restoreProductAnalyticsUser).not.toHaveBeenCalled();
     });
 
     it('ignores a session response after an auth storage change', async () => {

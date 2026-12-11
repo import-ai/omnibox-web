@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { ChevronLeft, ChevronRight, Pencil } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
@@ -41,11 +41,18 @@ import {
   withoutUserMessageImages,
 } from './userMessageTokens';
 
+export type EditUserMessage = (
+  messageId: string,
+  newContent: string,
+  onAccepted?: () => void,
+  ownsDraft?: () => boolean
+) => void | Promise<void>;
+
 interface IProps {
   hideActions?: boolean;
   message: MessageDetail;
   messageOperator?: MessageOperator;
-  onEdit: (messageId: string, newContent: string) => void;
+  onEdit: EditUserMessage;
   onShare?: (messageId: string) => void;
 }
 
@@ -71,6 +78,15 @@ export function UserMessage(props: IProps) {
   >({});
 
   const [isEditing, setIsEditing] = useState(false);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const submittingEdit = useRef(false);
+  const draftOwner = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      draftOwner.current = null;
+    },
+    []
+  );
   const [editedContent, setEditedContent] = useState(
     openAIMessage.content || ''
   );
@@ -79,6 +95,7 @@ export function UserMessage(props: IProps) {
     useMessageSiblings(message.id, messageOperator);
 
   const handleEditClick = () => {
+    draftOwner.current = {};
     setEditedContent(
       (openAIMessage.content || '').replaceAll(
         WEB_SEARCH_QUERY_TOKEN,
@@ -88,20 +105,34 @@ export function UserMessage(props: IProps) {
     setIsEditing(true);
   };
 
-  const handleSave = () => {
-    if (editedContent.trim() && onEdit) {
-      onEdit(
+  const handleSave = async () => {
+    if (!editedContent.trim() || submittingEdit.current) return;
+    const owner = draftOwner.current;
+    const ownsDraft = () => owner !== null && draftOwner.current === owner;
+    submittingEdit.current = true;
+    setIsSubmittingEdit(true);
+    try {
+      await onEdit(
         message.id,
         editedContent.replaceAll(
           `[${t('chat.tools.web_search')}]`,
           WEB_SEARCH_QUERY_TOKEN
-        )
+        ),
+        () => {
+          if (!ownsDraft()) return;
+          setIsEditing(false);
+          setEditedContent('');
+        },
+        ownsDraft
       );
-      setIsEditing(false);
+    } finally {
+      submittingEdit.current = false;
+      setIsSubmittingEdit(false);
     }
   };
 
   const handleCancel = () => {
+    draftOwner.current = null;
     setEditedContent(openAIMessage.content || '');
     setIsEditing(false);
   };
@@ -114,7 +145,10 @@ export function UserMessage(props: IProps) {
     : null;
   const displayParts =
     message.attrs?.composer?.display_parts ??
-    getCachedMessageDisplayParts(message.id);
+    getCachedMessageDisplayParts(message.id) ??
+    (message.attrs?.client_request_id
+      ? getCachedMessageDisplayParts(message.attrs.client_request_id)
+      : undefined);
   const images = getUserMessageImages(displayParts);
   const contentDisplayParts = withoutUserMessageImages(displayParts);
   const resources = getUserMessageResources(message.attrs?.tools);
@@ -178,23 +212,13 @@ export function UserMessage(props: IProps) {
     };
   }, [params.namespace_id, params.share_id, resourceIdsKey]);
 
-  const resourceByName = new Map(
-    resources.map(resource => [
-      resource.name,
-      {
-        resource:
-          resourceMetaById[resource.id] ??
-          resourceMetaFromPrivateSearchResource(resource),
-        contextType: resource.type,
-      },
-    ])
-  );
   const copyHtml = createUserMessageCopyHtml(
     openAIMessage.content || '',
     message.attrs?.tools,
     message.attrs?.enable_thinking,
     tool => t(`chat.tools.${tool}`),
-    displayParts
+    displayParts,
+    t('untitled')
   );
   const displayLines = contentDisplayParts?.some(part => part.type !== 'text')
     ? splitDisplayPartsByLine(contentDisplayParts)
@@ -235,20 +259,38 @@ export function UserMessage(props: IProps) {
             <div className="flex flex-col gap-2">
               <Textarea
                 value={editedContent}
-                onChange={e => setEditedContent(e.target.value)}
+                readOnly={isSubmittingEdit}
+                onChange={e => {
+                  draftOwner.current = {};
+                  setEditedContent(e.target.value);
+                }}
                 className="min-h-[100px] resize-y"
                 autoFocus
               />
               <div className="flex gap-2 justify-end">
-                <Button size="sm" variant="outline" onClick={handleCancel}>
+                <Button
+                  trackName="chat_message_cancel"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleCancel}
+                  disabled={isSubmittingEdit}
+                >
                   {t('chat.messages.actions.cancel_edit')}
                 </Button>
                 <Button
+                  data-dialog-values={JSON.stringify({
+                    has_value: Boolean(editedContent.trim()),
+                  })}
+                  trackName="chat_message_save"
                   size="sm"
                   onClick={handleSave}
-                  disabled={!editedContent.trim()}
+                  disabled={!editedContent.trim() || isSubmittingEdit}
                 >
-                  {t('chat.messages.actions.save_edit')}
+                  {t(
+                    isSubmittingEdit
+                      ? 'chat.delivery.sending'
+                      : 'chat.messages.actions.save_edit'
+                  )}
                 </Button>
               </div>
             </div>
@@ -281,7 +323,7 @@ export function UserMessage(props: IProps) {
                           : undefined
                       }
                     >
-                      {part.resource.name}
+                      {part.resource.name || t('untitled')}
                     </InlineChatToken>
                   );
                 })}
@@ -304,21 +346,23 @@ export function UserMessage(props: IProps) {
                       return segment.text;
                     }
 
-                    const tokenResource = resourceByName.get(segment.text);
+                    const tokenResource =
+                      resourceMetaById[segment.resource.id] ??
+                      resourceMetaFromPrivateSearchResource(segment.resource);
                     return (
                       <InlineChatToken
                         key={segmentIndex}
                         icon="resource"
-                        resource={tokenResource?.resource}
-                        contextType={tokenResource?.contextType}
-                        resourceId={tokenResource?.resource.id}
+                        resource={tokenResource}
+                        contextType={segment.resource.type}
+                        resourceId={segment.resource.id}
                         href={
-                          resourceLinkPrefix && tokenResource
-                            ? `${resourceLinkPrefix}/${tokenResource.resource.id}`
+                          resourceLinkPrefix
+                            ? `${resourceLinkPrefix}/${segment.resource.id}`
                             : undefined
                         }
                       >
-                        {segment.text}
+                        {segment.text || t('untitled')}
                       </InlineChatToken>
                     );
                   }
@@ -364,6 +408,7 @@ export function UserMessage(props: IProps) {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
+                  trackName="chat_message_edit"
                   size="icon"
                   variant="ghost"
                   className={`${sidebarToolbarIconButtonClassName} size-7`}
@@ -381,11 +426,13 @@ export function UserMessage(props: IProps) {
             content={openAIMessage.content || ''}
             htmlContent={copyHtml}
             tooltip={t('chat.messages.actions.copy_simple')}
+            trackName="chat_message_copy"
           />
           {onShare && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
+                  trackName="chat_share_open"
                   aria-label={t('chat.share.action')}
                   className={`${sidebarToolbarIconButtonClassName} size-7`}
                   onClick={() => onShare(message.id)}
@@ -402,9 +449,11 @@ export function UserMessage(props: IProps) {
           {hasSiblings && (
             <>
               <Button
+                trackName="chat_message_navigate"
                 size="icon"
                 variant="ghost"
                 className="p-0 w-4 h-7"
+                data-product-button="message_previous"
                 onClick={handlePrevious}
                 disabled={currentIndex === 0}
               >
@@ -414,9 +463,11 @@ export function UserMessage(props: IProps) {
                 {currentIndex + 1}/{siblings.length}
               </span>
               <Button
+                trackName="chat_message_navigate"
                 size="icon"
                 variant="ghost"
                 className="p-0 w-4 h-7"
+                data-product-button="message_next"
                 onClick={handleNext}
                 disabled={currentIndex === siblings.length - 1}
               >

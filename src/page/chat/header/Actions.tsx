@@ -27,10 +27,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
 import useApp from '@/hooks/useApp';
+import { markBehaviorLeave } from '@/lib/behaviorNavigation';
 import { resetChatForNamespaceSwitch } from '@/lib/chatBridge';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { clearChatInputDraft } from '@/page/chat/chat-input/chatInputDraft';
+import {
+  clearDeletedConversationState,
+  getCachedConversationOrderIds,
+  resolveAdjacentConversationId,
+  selectAvailableAdjacentConversationId,
+} from '@/page/chat/conversations/conversationNavigation';
 import { CONVERSATION_SHARE_OPEN_EVENT } from '@/page/chat/share/conversationShareEvents';
+import { useCopilotStore } from '@/page/copilot/copilotStore';
 import ExpandCopilotButton from '@/page/copilot/ExpandCopilotButton';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { useMenuTriggerPress } from '@/page/sidebar/components/resource-tree/menuTriggerPress';
@@ -45,6 +54,12 @@ interface IProps {
   onChatCreate?: () => void;
   onChatHistory?: () => void;
   onChatSearch?: () => void;
+}
+
+interface DeleteTarget {
+  conversationId: string;
+  namespaceId: string;
+  title: string;
 }
 
 export default function Actions(props: IProps) {
@@ -62,18 +77,66 @@ export default function Actions(props: IProps) {
   const app = useApp();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [remove, onRemove] = useState(false);
+  const resetCopilot = useCopilotStore(state => state.reset);
+  const [removeTarget, setRemoveTarget] = useState<DeleteTarget | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
   const menuTriggerPress = useMenuTriggerPress();
   const renaming = useRef(false);
+  const nextConversationsRef = useRef(
+    new Map<string, Promise<string | null>>()
+  );
+  const namespaceIdRef = useRef(namespaceId);
+  const visibleConversationId = conversationId;
+  const visibleConversationIdRef = useRef(visibleConversationId);
+  namespaceIdRef.current = namespaceId;
+  visibleConversationIdRef.current = visibleConversationId;
 
   const handleDeleteSuccess = () => {
-    navigateToResource(navigate, `/${namespaceId}/chat/conversations`);
+    if (!removeTarget) return;
+    const target = removeTarget;
+    const nextConversation =
+      nextConversationsRef.current.get(target.conversationId) ??
+      Promise.resolve(null);
+    const navigationConversationIds = getCachedConversationOrderIds(
+      target.namespaceId
+    );
+    nextConversationsRef.current.delete(target.conversationId);
+    clearDeletedConversationState(target.namespaceId, target.conversationId);
+    app.fire('chat:conversation:deleted', {
+      namespaceId: target.namespaceId,
+      conversationId: target.conversationId,
+    });
+    if (
+      visibleConversationIdRef.current !== target.conversationId ||
+      namespaceIdRef.current !== target.namespaceId
+    ) {
+      return;
+    }
+    void nextConversation.then(nextConversationId => {
+      if (
+        visibleConversationIdRef.current !== target.conversationId ||
+        namespaceIdRef.current !== target.namespaceId
+      ) {
+        return;
+      }
+      const availableConversationId = selectAvailableAdjacentConversationId(
+        target.namespaceId,
+        target.conversationId,
+        navigationConversationIds,
+        nextConversationId
+      );
+      resetCopilot(target.namespaceId);
+      navigateToResource(
+        navigate,
+        availableConversationId
+          ? `/${target.namespaceId}/chat/${availableConversationId}`
+          : `/${target.namespaceId}/chat`
+      );
+    });
   };
 
-  const handleRestoreSuccess = (response: any) => {
-    navigateToResource(navigate, `/${namespaceId}/chat/${response.id}`);
-  };
   const onChatHistory = () => {
+    markBehaviorLeave('conversation', 'history');
     if (onChatHistoryOverride) {
       onChatHistoryOverride();
       return;
@@ -81,6 +144,7 @@ export default function Actions(props: IProps) {
     navigateToResource(navigate, `/${namespaceId}/chat/conversations`);
   };
   const onChatCreate = () => {
+    markBehaviorLeave('conversation', 'new_conversation');
     if (onChatCreateOverride) {
       onChatCreateOverride();
       return;
@@ -96,7 +160,19 @@ export default function Actions(props: IProps) {
       return;
     }
     if (id === 'delete') {
-      onRemove(true);
+      const target = {
+        conversationId,
+        namespaceId,
+        title: chatTitle,
+      };
+      setRemoveTarget(target);
+      nextConversationsRef.current.set(
+        conversationId,
+        resolveAdjacentConversationId(namespaceId, conversationId).catch(
+          () => null
+        )
+      );
+      setRemoveOpen(true);
       return;
     }
   };
@@ -106,6 +182,8 @@ export default function Actions(props: IProps) {
       {compact && <ExpandCopilotButton namespaceId={namespaceId} />}
       {conversationsPage && onChatSearch && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-search"
+          trackName="chat_search_open"
           label={t('chat.conversations.search')}
           size="sm"
           tone="sidebar"
@@ -116,6 +194,8 @@ export default function Actions(props: IProps) {
       )}
       {conversationId && !compact && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-share"
+          trackName="chat_share_open"
           label={t('chat.share.action')}
           size="sm"
           tone="sidebar"
@@ -131,6 +211,8 @@ export default function Actions(props: IProps) {
       )}
       {!homePage && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-new-chat"
+          trackName="chat_conversation_create"
           label={t('chat.conversations.new_chat')}
           size="sm"
           tone="sidebar"
@@ -141,6 +223,8 @@ export default function Actions(props: IProps) {
       )}
       {!conversationsPage && (compact || !conversationId) && (
         <IconButton
+          data-ph-capture-attribute-button-id="chat-header-history"
+          trackName="chat_history_open"
           label={t('chat.conversations.history')}
           size="sm"
           tone="sidebar"
@@ -155,6 +239,7 @@ export default function Actions(props: IProps) {
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild {...menuTriggerPress.triggerProps}>
                 <Button
+                  trackName="chat_conversation_open"
                   variant="ghost"
                   size="icon"
                   className={cn(
@@ -169,6 +254,10 @@ export default function Actions(props: IProps) {
             <TooltipContent>{t('common.more_actions')}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent
+            onPointerDownOutside={onOverlayClose(
+              'chat_overlay_close',
+              'conversation_menu'
+            )}
             align="end"
             className="w-56"
             {...menuTriggerPress.contentProps}
@@ -180,21 +269,30 @@ export default function Actions(props: IProps) {
           >
             <DropdownMenuItem
               className="cursor-pointer gap-2"
-              onClick={onChatCreate}
+              onClick={() => {
+                trackButtonClick('chat_conversation_create');
+                onChatCreate();
+              }}
             >
               <Plus className="size-4 text-muted-foreground" />
               <span>{t('chat.conversations.new_chat')}</span>
             </DropdownMenuItem>
             <DropdownMenuItem
               className="cursor-pointer gap-2"
-              onClick={onChatHistory}
+              onClick={() => {
+                trackButtonClick('chat_history_open');
+                onChatHistory();
+              }}
             >
               <History className="size-4 text-muted-foreground" />
               <span>{t('chat.conversations.history')}</span>
             </DropdownMenuItem>
             <DropdownMenuItem
               className="cursor-pointer gap-2"
-              onClick={() => handleAction('rename')}
+              onClick={() => {
+                trackButtonClick('chat_conversation_edit');
+                handleAction('rename');
+              }}
             >
               <SquarePen className="size-4 text-muted-foreground" />
               <span>{t('chat.conversations.rename.option')}</span>
@@ -203,7 +301,10 @@ export default function Actions(props: IProps) {
             <DropdownMenuItem
               variant="destructive"
               className="cursor-pointer gap-2"
-              onClick={() => handleAction('delete')}
+              onClick={() => {
+                trackButtonClick('chat_conversation_delete');
+                handleAction('delete');
+              }}
             >
               <Trash className="size-4" />
               <span>{t('chat.conversations.delete.option')}</span>
@@ -212,16 +313,23 @@ export default function Actions(props: IProps) {
         </DropdownMenu>
       )}
       <ConfirmDeleteDialog
-        open={remove}
+        dialogAnalytics={{
+          'data-product-dialog': 'chat_delete_dialog',
+          'data-dialog-params': JSON.stringify({
+            chat_id: conversationId,
+            entry: 'header',
+          }),
+        }}
+        open={removeOpen}
         targetName={t('chat.conversations.name')}
-        itemTitle={chatTitle}
-        deleteUrl={`/namespaces/${namespaceId}/conversations/${conversationId}`}
-        restoreUrl={`/namespaces/${namespaceId}/conversations/${conversationId}/restore`}
+        itemTitle={removeTarget?.title ?? ''}
+        deleteUrl={`/namespaces/${removeTarget?.namespaceId ?? namespaceId}/conversations/${removeTarget?.conversationId ?? ''}`}
         successMessage={t('chat.conversations.deleted')}
         successDescription={t('chat.conversations.deleted_description')}
-        onOpenChange={onRemove}
+        cancelTrackName="chat_conversation_cancel"
+        confirmTrackName="chat_conversation_confirm"
+        onOpenChange={setRemoveOpen}
         onSuccess={handleDeleteSuccess}
-        onRestoreSuccess={handleRestoreSuccess}
       />
     </div>
   );

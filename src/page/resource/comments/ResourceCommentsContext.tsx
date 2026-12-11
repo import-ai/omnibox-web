@@ -280,6 +280,11 @@ export function ResourceCommentsProvider({
         )}
         {isShared && (
           <div
+            data-product-dialog={
+              panelOpen && layout.mode !== 'split'
+                ? 'resource_comments_overlay_dialog'
+                : undefined
+            }
             ref={registerSharedPanelElement}
             aria-hidden={!panelOpen}
             className={cn(

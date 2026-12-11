@@ -15,6 +15,7 @@ import {
   FormMessage,
 } from '@/components/ui/Form';
 import { Input } from '@/components/ui/input';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import { isEmoji } from '@/lib/emoji';
 import { http } from '@/lib/request';
 
@@ -71,7 +72,7 @@ export default function GenerateForm() {
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(handleSubmit)}
+        onSubmit={dialogFormSubmit('submit', form.handleSubmit, handleSubmit)}
         className="space-y-4 px-px"
       >
         <FormField
@@ -87,7 +88,12 @@ export default function GenerateForm() {
             </FormItem>
           )}
         />
-        <Button type="submit" disabled={loading} loading={loading}>
+        <Button
+          trackName="settings_namespace_submit"
+          type="submit"
+          disabled={loading}
+          loading={loading}
+        >
           {t('namespace.submit')}
         </Button>
       </form>

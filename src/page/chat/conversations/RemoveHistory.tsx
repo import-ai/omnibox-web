@@ -19,13 +19,21 @@ export default function RemoveHistory(props: IProps) {
 
   return (
     <ConfirmDeleteDialog
+      dialogAnalytics={{
+        'data-product-dialog': 'chat_delete_dialog',
+        'data-dialog-params': JSON.stringify({
+          chat_id: data.id,
+          entry: 'history',
+        }),
+      }}
       open={data.open}
       targetName={t('chat.conversations.name')}
       itemTitle={data.title}
       deleteUrl={`namespaces/${namespaceId}/conversations/${data.id}`}
-      restoreUrl={`/namespaces/${namespaceId}/conversations/${data.id}/restore`}
       successMessage={t('chat.conversations.deleted')}
       successDescription={t('chat.conversations.deleted_description')}
+      cancelTrackName="chat_conversation_cancel"
+      confirmTrackName="chat_conversation_confirm"
       onOpenChange={onOpenChange}
       onSuccess={onFinish}
     />

@@ -24,6 +24,10 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { buildUrl } from '@/lib/utils';
 import { phoneSchema } from '@/lib/validationSchemas';
@@ -32,6 +36,7 @@ import { InviteCodeEntry } from '@/page/inviteReferral/InviteCodeEntry';
 import { isSupportedEmail } from '@/page/user/login/emailDomains';
 import { EmailSuggestionInput } from '@/page/user/login/EmailSuggestionInput';
 
+import { useAgreementConsent } from '../AgreementConsent';
 import type { ContactMethod } from './index';
 
 const emailSchema = z.object({
@@ -52,6 +57,7 @@ interface IProps {
 
 export function RegisterForm({ children, contactMethod }: IProps) {
   const { t } = useTranslation();
+  const { runWithConsent } = useAgreementConsent();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const emailParam = params.get('email');
@@ -87,7 +93,10 @@ export function RegisterForm({ children, contactMethod }: IProps) {
     }
   }, [phoneParam]);
 
-  const handleEmailSubmit = async (data: z.infer<typeof emailSchema>) => {
+  const handleEmailSubmit = async (
+    data: z.infer<typeof emailSchema>,
+    headers?: AuthTraceHeaders
+  ) => {
     await captcha.run(async captchaVerifyParam => {
       setIsLoading(true);
       try {
@@ -100,7 +109,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             },
             captchaVerifyParam
           ),
-          CAPTCHA_REQUEST_CONFIG
+          { ...CAPTCHA_REQUEST_CONFIG, headers }
         );
 
         if (response.exists) {
@@ -134,14 +143,17 @@ export function RegisterForm({ children, contactMethod }: IProps) {
     });
   };
 
-  const handlePhoneSubmit = async (data: z.infer<typeof phoneFormSchema>) => {
+  const handlePhoneSubmit = async (
+    data: z.infer<typeof phoneFormSchema>,
+    headers?: AuthTraceHeaders
+  ) => {
     await captcha.run(async captchaVerifyParam => {
       setIsLoading(true);
       try {
         const response = await http.post(
           'auth/send-signup-phone-otp',
           withCaptchaParam({ phone: data.phone }, captchaVerifyParam),
-          CAPTCHA_REQUEST_CONFIG
+          { ...CAPTCHA_REQUEST_CONFIG, headers }
         );
 
         if (response.exists) {
@@ -189,7 +201,16 @@ export function RegisterForm({ children, contactMethod }: IProps) {
       {contactMethod === 'email' && (
         <Form {...emailForm}>
           <form
-            onSubmit={emailForm.handleSubmit(handleEmailSubmit)}
+            data-auth-page="register"
+            onSubmit={event => {
+              event.preventDefault();
+              const headers = captureAuthButton('register', 'submit', 'email');
+              runWithConsent(() => {
+                void emailForm.handleSubmit(data =>
+                  handleEmailSubmit(data, headers)
+                )();
+              });
+            }}
             className="space-y-4"
           >
             <FormField
@@ -220,8 +241,11 @@ export function RegisterForm({ children, contactMethod }: IProps) {
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('register', 'invite_code')}
+            />
             <Button
+              trackName="user_register_submit"
               type="submit"
               className="w-full disabled:opacity-60"
               loading={isLoading}
@@ -232,6 +256,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             <div className="text-center text-sm">
               {t('form.exist_account')}
               <Link
+                onClick={() => captureAuthButton('register', 'login')}
                 to={buildUrl(
                   '/user/login',
                   withInviteCode({
@@ -252,7 +277,16 @@ export function RegisterForm({ children, contactMethod }: IProps) {
       {contactMethod === 'phone' && (
         <Form {...phoneForm}>
           <form
-            onSubmit={phoneForm.handleSubmit(handlePhoneSubmit)}
+            data-auth-page="register"
+            onSubmit={event => {
+              event.preventDefault();
+              const headers = captureAuthButton('register', 'submit', 'phone');
+              runWithConsent(() => {
+                void phoneForm.handleSubmit(data =>
+                  handlePhoneSubmit(data, headers)
+                )();
+              });
+            }}
             className="space-y-4"
           >
             <FormField
@@ -268,14 +302,18 @@ export function RegisterForm({ children, contactMethod }: IProps) {
                       disabled={isLoading}
                       placeholder={t('form.phone')}
                       allowedCountries={allowedCountries}
+                      trackName="user_country_open"
                     />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('register', 'invite_code')}
+            />
             <Button
+              trackName="user_register_submit"
               type="submit"
               className="w-full disabled:opacity-60"
               loading={isLoading}
@@ -286,6 +324,7 @@ export function RegisterForm({ children, contactMethod }: IProps) {
             <div className="text-center text-sm">
               {t('form.exist_account')}
               <Link
+                onClick={() => captureAuthButton('register', 'login')}
                 to={buildUrl(
                   '/user/login',
                   withInviteCode({

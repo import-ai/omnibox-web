@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { ShareResourcePicker } from '@/components/resourcePicker';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/Marker';
 import { Spinner } from '@/components/ui/Spinner';
+import { reportChatError } from '@/lib/chatErrorTracking';
 import { http } from '@/lib/request';
 import { setDocumentTitle } from '@/lib/utils';
 import { getWizardLang } from '@/lib/wizardLang';
@@ -119,6 +120,7 @@ export default function SharedChatConversationPage() {
         messageOperator,
         `/api/v1/shares/${shareId}/wizard/stream/resume`,
         lastEventId,
+        { channel: 'web_share', shareId },
         onOpen
       ),
   });
@@ -126,6 +128,8 @@ export default function SharedChatConversationPage() {
   const recover = recovery.recover;
 
   const sendMessage = async ({
+    businessRequestId,
+    traceparent,
     query,
     edition,
     level,
@@ -162,9 +166,10 @@ export default function SharedChatConversationPage() {
           undefined,
           undefined,
           undefined,
-          undefined,
+          businessRequestId,
           edition,
-          level
+          level,
+          ...(traceparent ? ([{ traceparent }] as const) : [])
         );
         recovery.reset();
         recovery.track(askFN);
@@ -342,6 +347,16 @@ export default function SharedChatConversationPage() {
               : response
           );
           return response;
+        })
+        .catch(error => {
+          reportChatError(error, {
+            conversationId,
+            channel: 'web_share',
+            stage: 'history',
+            shareId,
+            clientState: 'loading_history',
+          });
+          throw error;
         });
 
     if (!chatCreatePayload) {
@@ -371,7 +386,14 @@ export default function SharedChatConversationPage() {
         setLoading,
       });
       recovery.stop();
-    } catch {
+    } catch (error) {
+      reportChatError(error, {
+        conversationId,
+        channel: 'web_share',
+        stage: 'transport',
+        shareId,
+        clientState: 'stopping',
+      });
       toast.error(t('chat.stop_failed'));
       void recovery.recover({ force: true });
     }
@@ -396,7 +418,10 @@ export default function SharedChatConversationPage() {
   }, [messages, waitingForAssistantDelta]);
 
   return (
-    <div className="flex flex-1 flex-col min-h-0">
+    <div
+      data-business-conversation={conversationId}
+      className="flex flex-1 flex-col min-h-0"
+    >
       <Scrollbar
         resetKey={conversation.id}
         sideContent={<MessageIndex messages={messages} />}
@@ -434,6 +459,7 @@ export default function SharedChatConversationPage() {
             imageUploadDisabled
             imageUploadDisabledReason={t('chat.image.share_unsupported')}
             key={conversation.id}
+            composerSurface="conversation"
             messages={messages}
             navigatePrefix={`/s/${shareId}`}
             initialApprovalMode={initialApprovalMode}

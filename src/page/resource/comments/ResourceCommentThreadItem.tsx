@@ -1,10 +1,17 @@
 import { Check, ChevronDown, ChevronUp, Link2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type MouseEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import type { ResourceCommentThread } from '@/interface';
+import { trackProductAction } from '@/lib/buttonInteraction';
+import {
+  discardResourceDraft,
+  forgetResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import { imageCommentLabel } from './commentQuote';
 import {
@@ -95,7 +102,18 @@ export function ResourceCommentThreadItem({
     };
   }, [active, setActiveThreadId, thread.id]);
 
+  const changeReply = (value: string) => {
+    if (value)
+      startResourceDraft(controller.resourceId, 'annotation', thread.id);
+    setReply(value);
+  };
+  useEffect(
+    () => () =>
+      forgetResourceDraft(controller.resourceId, 'annotation', thread.id),
+    [controller.resourceId, thread.id, active]
+  );
   const closeReply = () => {
+    discardResourceDraft(controller.resourceId, 'annotation', thread.id);
     setReply('');
     setReplying(false);
     setActiveThreadId(null);
@@ -143,7 +161,17 @@ export function ResourceCommentThreadItem({
   const previousThreadId =
     threadIndex > 0 ? navigationIds[threadIndex - 1] : undefined;
 
-  const handleThreadClick = () => {
+  const handleThreadClick = (event: MouseEvent<HTMLElement>) => {
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (
+      event.detail > 0 &&
+      selection &&
+      !selection.isCollapsed &&
+      selection.rangeCount > 0 &&
+      selection.getRangeAt(0).intersectsNode(event.currentTarget)
+    ) {
+      return;
+    }
     if (!active) {
       controller.selectThread(thread.id);
     }
@@ -153,13 +181,16 @@ export function ResourceCommentThreadItem({
       controller.canComment &&
       !editingCommentId
     ) {
+      trackProductAction('product:comment_reply', { comment_id: thread.id });
       setReplying(true);
+    } else {
+      trackProductAction('product:comment_thread', { comment_id: thread.id });
     }
   };
 
   const handleQuoteClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
-    handleThreadClick();
+    handleThreadClick(event);
   };
 
   return (
@@ -178,7 +209,13 @@ export function ResourceCommentThreadItem({
           <button
             type="button"
             className="omnibox-comment-thread__quote"
-            onClick={handleQuoteClick}
+            onClick={event => {
+              trackButtonClick('resource_comment_navigate');
+              const handleClick = handleQuoteClick;
+              if (typeof handleClick === 'function') {
+                (handleClick as (value?: typeof event) => void)(event);
+              }
+            }}
           >
             <span>{t('resource_comments.quote_label')}</span>
             <q>
@@ -201,10 +238,20 @@ export function ResourceCommentThreadItem({
                 <button
                   type="button"
                   aria-label={t('resource_comments.next_thread')}
+                  data-product-button="thread_next"
+                  data-product-value={nextThreadId}
                   disabled={!nextThreadId}
-                  onClick={() => {
-                    if (nextThreadId) {
-                      controller.focusThread(nextThreadId, { align: 'start' });
+                  onClick={event => {
+                    trackButtonClick('resource_comment_navigate');
+                    const handleClick = () => {
+                      if (nextThreadId) {
+                        controller.focusThread(nextThreadId, {
+                          align: 'start',
+                        });
+                      }
+                    };
+                    if (typeof handleClick === 'function') {
+                      (handleClick as (value?: typeof event) => void)(event);
                     }
                   }}
                 >
@@ -220,12 +267,20 @@ export function ResourceCommentThreadItem({
                 <button
                   type="button"
                   aria-label={t('resource_comments.previous_thread')}
+                  data-product-button="thread_previous"
+                  data-product-value={previousThreadId}
                   disabled={!previousThreadId}
-                  onClick={() => {
-                    if (previousThreadId) {
-                      controller.focusThread(previousThreadId, {
-                        align: 'start',
-                      });
+                  onClick={event => {
+                    trackButtonClick('resource_comment_navigate');
+                    const handleClick = () => {
+                      if (previousThreadId) {
+                        controller.focusThread(previousThreadId, {
+                          align: 'start',
+                        });
+                      }
+                    };
+                    if (typeof handleClick === 'function') {
+                      (handleClick as (value?: typeof event) => void)(event);
                     }
                   }}
                 >
@@ -241,7 +296,13 @@ export function ResourceCommentThreadItem({
                 <button
                   type="button"
                   aria-label={t('resource_comments.copy_thread_link')}
-                  onClick={handleCopyLink}
+                  onClick={event => {
+                    trackButtonClick('resource_comment_copy');
+                    const handleClick = handleCopyLink;
+                    if (typeof handleClick === 'function') {
+                      (handleClick as (value?: typeof event) => void)(event);
+                    }
+                  }}
                 >
                   <Link2 aria-hidden="true" strokeWidth={1.75} />
                 </button>
@@ -255,6 +316,10 @@ export function ResourceCommentThreadItem({
                 <TooltipTrigger asChild>
                   <button
                     type="button"
+                    data-product-button={
+                      thread.resolved ? 'thread_reopen' : 'thread_resolve'
+                    }
+                    data-product-value={thread.id}
                     className="omnibox-comment-thread__resolve"
                     aria-label={
                       thread.resolved
@@ -262,10 +327,16 @@ export function ResourceCommentThreadItem({
                         : t('resource_comments.resolve')
                     }
                     disabled={controller.submitting}
-                    onClick={() => {
-                      controller
-                        .setThreadResolved(thread.id, !thread.resolved)
-                        .catch(() => undefined);
+                    onClick={event => {
+                      trackButtonClick('resource_comment_toggle');
+                      const handleClick = () => {
+                        controller
+                          .setThreadResolved(thread.id, !thread.resolved)
+                          .catch(() => undefined);
+                      };
+                      if (typeof handleClick === 'function') {
+                        (handleClick as (value?: typeof event) => void)(event);
+                      }
                     }}
                   >
                     <Check aria-hidden="true" strokeWidth={1.75} />
@@ -317,7 +388,7 @@ export function ResourceCommentThreadItem({
           reply={reply}
           submitting={controller.submitting}
           onCancel={closeReply}
-          onChange={setReply}
+          onChange={changeReply}
           onSubmit={submitReply}
           onUploadImage={controller.uploadCommentImage}
         />
@@ -336,7 +407,7 @@ export function ResourceCommentThreadItem({
               reply={reply}
               submitting={controller.submitting}
               onCancel={closeReply}
-              onChange={setReply}
+              onChange={changeReply}
               onSubmit={submitReply}
               onUploadImage={controller.uploadCommentImage}
             />

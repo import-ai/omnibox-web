@@ -10,10 +10,21 @@ import { isUndefined } from 'lodash-es';
 import { toast } from 'sonner';
 
 import { API_BASE_URL } from '@/const';
+import { isMiniProgramAuthPath } from '@/layout/authStorage';
+import {
+  behaviorRequestHeaders,
+  rememberBehaviorUpload,
+} from '@/lib/behaviorRequest';
 import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
+import { failAction } from './businessEvents';
+import { buttonTraceHeaders } from './buttonInteraction';
+import { reconcileChatHistory } from './chatBusinessEvents';
+import { resourceWrite } from './resourceBusinessEvents';
+
 export interface RequestConfig extends AxiosRequestConfig {
+  traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
   mute?: boolean;
   // Leave the response handling to the caller. Used by background session
@@ -26,6 +37,11 @@ export interface RequestConfig extends AxiosRequestConfig {
   // caller reports itself and that carry no distinguishing code.
   muteWhen?: (error: AxiosError) => boolean;
 }
+
+const pendingWrites = new WeakMap<
+  object,
+  NonNullable<ReturnType<typeof resourceWrite>>
+>();
 
 const request: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -56,9 +72,39 @@ request.interceptors.request.use(
       config.headers['X-Timezone'] = timeZone;
     }
     config.headers['From'] = 'web';
+    if (!config.headers['x-omnibox-action-id']) {
+      const payload =
+        typeof config.data === 'string'
+          ? (() => {
+              try {
+                return JSON.parse(config.data);
+              } catch {
+                return undefined;
+              }
+            })()
+          : config.data;
+      Object.assign(
+        config.headers,
+        behaviorRequestHeaders(
+          config.method || 'GET',
+          config.url || '',
+          payload
+        )
+      );
+    }
+
     if (!config.headers['Content-Type']) {
       config.headers['Content-Type'] = 'application/json';
     }
+    if ((config as RequestConfig).traceScopeValid?.() === false) {
+      throw new axios.CanceledError('Trace scope changed');
+    }
+    const write = resourceWrite(
+      (config.method ?? 'get').toUpperCase(),
+      config.url ?? '',
+      config.data
+    );
+    if (write) pendingWrites.set(config, write);
     return config;
   },
   error => {
@@ -75,19 +121,41 @@ function handleTokenError(redirect: boolean) {
     : '/user/login';
   removeGlobalCredential();
   setTimeout(() => {
-    window.location.href = target;
+    if (!isMiniProgramAuthPath(window.location.pathname)) {
+      window.location.href = target;
+    }
   }, 1000);
 }
 
 request.interceptors.response.use(
   (response: AxiosResponse) => {
+    const history =
+      response.config.method === 'get' &&
+      /^\/(?:namespaces|shares)\/[^/]+\/conversations\/([^/]+)\/messages$/.exec(
+        response.config.url ?? ''
+      );
+    if (history) reconcileChatHistory(history[1], response.data);
+    pendingWrites.get(response.config)?.success(response.data);
+    rememberBehaviorUpload(
+      response.config.url || '',
+      response.config.headers as Record<string, string>,
+      response.data
+    );
     return response.data;
   },
   (error: AxiosError) => {
+    const write = error.config && pendingWrites.get(error.config);
+    if (write) failAction(write.finish, error);
     if (axios.isCancel(error)) {
       return Promise.reject(error);
     }
     const err = error as AxiosError;
+    if (
+      (err.response?.status ?? err.status) === 401 &&
+      isMiniProgramAuthPath(window.location.pathname)
+    ) {
+      return Promise.reject(error);
+    }
     const config = (err.config as RequestConfig) || {};
     const skipAuthRedirect = config.skipAuthRedirect === true;
     // @ts-ignore
@@ -153,34 +221,47 @@ request.interceptors.response.use(
   }
 );
 
+function tracedConfig(url: string, config?: RequestConfig) {
+  if (
+    /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
+    /^\/?trace(?:[/?#]|$)/.test(url) ||
+    config?.headers?.traceparent
+  )
+    return config;
+  const headers = buttonTraceHeaders();
+  return headers
+    ? { ...config, headers: { ...config?.headers, ...headers } }
+    : config;
+}
+
 // Encapsulated request methods
 export const http = {
   get: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.get<T>(url, config);
+    return request.get<T>(url, tracedConfig(url, config));
   },
   post: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.post<T>(url, data, config);
+    return request.post<T>(url, data, tracedConfig(url, config));
   },
   put: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.put<T>(url, data, config);
+    return request.put<T>(url, data, tracedConfig(url, config));
   },
   patch: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.patch<T>(url, data, config);
+    return request.patch<T>(url, data, tracedConfig(url, config));
   },
   delete: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.delete<T>(url, config);
+    return request.delete<T>(url, tracedConfig(url, config));
   },
 };
 

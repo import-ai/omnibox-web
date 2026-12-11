@@ -13,6 +13,7 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import useUser from '@/hooks/useUser';
 import { http } from '@/lib/request';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import type { ConversationSummary } from '@/page/chat/core/types/conversation';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import {
@@ -29,6 +30,7 @@ import {
 import { SearchNoResults } from '@/page/search/SearchResultList';
 
 interface ConversationSearchDialogProps {
+  entry?: string;
   namespaceId: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -51,6 +53,7 @@ function stripCitations(content?: string) {
 }
 
 export default function ConversationSearchDialog({
+  entry,
   namespaceId,
   onConversationSelect,
   onOpenChange,
@@ -190,6 +193,10 @@ export default function ConversationSearchDialog({
 
   return (
     <SearchDialog
+      dialogAnalytics={{
+        'data-product-dialog': 'conversation_search_dialog',
+        'data-dialog-params': JSON.stringify({ entry }),
+      }}
       open={open}
       onOpenChange={onOpenChange}
       value={keywords}
@@ -199,6 +206,8 @@ export default function ConversationSearchDialog({
       clearLabel={t('search.clear')}
       closeLabel={t('close')}
       contentClassName="sm:max-w-[920px]"
+      outsideCloseTrackName="chat_overlay_close"
+      outsideCloseTarget="conversation_search"
     >
       <div className="min-h-0 flex-1">
         <CommandList className={searchResultListClassName}>
@@ -239,6 +248,9 @@ export default function ConversationSearchDialog({
                     value={item.id}
                     className={searchResultItemClassName}
                     onSelect={() => {
+                      trackButtonClick('chat_conversation_select', {
+                        id: item.id,
+                      });
                       if (!shouldSkipNavigate()) openConversation(item.id);
                     }}
                   >
@@ -272,6 +284,9 @@ export default function ConversationSearchDialog({
                     value={`${item.conversation_id}-${item.message_id}`}
                     className={searchResultItemClassName}
                     onSelect={() => {
+                      trackButtonClick('chat_conversation_select', {
+                        id: item.conversation_id,
+                      });
                       if (!shouldSkipNavigate()) {
                         openConversation(item.conversation_id, item.message_id);
                       }

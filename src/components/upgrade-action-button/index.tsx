@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/Button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
 
@@ -15,14 +16,19 @@ interface UpgradeUsageTooltipProps {
   tooltipItems: string[];
   tooltipSide?: TooltipSide;
   triggerClassName?: string;
+  trackName?: string;
 }
 
 interface UpgradeActionButtonProps {
   namespaceId?: string;
   hasPermission?: boolean;
   disabledReason?: string;
+  /** Keep the button clickable for members and route the press to a paywall. */
+  onDeniedPress?: () => void;
   className?: string;
   labelKey?: string;
+  trackName?: string;
+  entry?: string;
 }
 
 export function UpgradeUsageTooltip({
@@ -31,13 +37,20 @@ export function UpgradeUsageTooltip({
   tooltipItems,
   tooltipSide = 'left',
   triggerClassName = 'text-muted-foreground cursor-default',
+  trackName,
 }: UpgradeUsageTooltipProps) {
   const { t } = useTranslation();
 
   return (
     <Tooltip delayDuration={0}>
       <TooltipTrigger asChild>
-        <button type="button" className={cn(triggerClassName, 'text-sm')}>
+        <button
+          type="button"
+          className={cn(triggerClassName, 'text-sm')}
+          onClick={() => {
+            if (trackName) trackButtonClick(trackName);
+          }}
+        >
           {t(textKey, textValues)}
         </button>
       </TooltipTrigger>
@@ -54,17 +67,24 @@ export function UpgradeActionButton({
   namespaceId,
   hasPermission = true,
   disabledReason,
+  onDeniedPress,
   className = 'text-sm h-5',
   labelKey = 'namespace.upgrade',
+  trackName,
+  entry,
 }: UpgradeActionButtonProps) {
   const { t, i18n } = useTranslation();
 
   const handleClick = () => {
-    if (!namespaceId || !hasPermission) {
+    if (!hasPermission) {
+      onDeniedPress?.();
+      return;
+    }
+    if (!namespaceId) {
       return;
     }
 
-    window.open(getUpgradeLink(i18n, namespaceId), '_blank');
+    window.open(getUpgradeLink(i18n, namespaceId, entry), '_blank');
   };
 
   const button = (
@@ -73,14 +93,15 @@ export function UpgradeActionButton({
       variant="default"
       size="sm"
       className={className}
+      trackName={trackName}
       onClick={handleClick}
-      disabled={!hasPermission}
+      disabled={!hasPermission && !onDeniedPress}
     >
       {t(labelKey)}
     </Button>
   );
 
-  if (hasPermission || !disabledReason) {
+  if (hasPermission || !disabledReason || onDeniedPress) {
     return button;
   }
 

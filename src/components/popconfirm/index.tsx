@@ -11,8 +11,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 interface IProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   title: string;
   message?: string;
   okText?: string;
@@ -20,6 +25,8 @@ interface IProps {
   children: React.ReactNode;
   onCancel?: () => void;
   onOk?: () => void;
+  cancelTrackName?: string;
+  confirmTrackName?: string;
 }
 
 export default function MainAlertDialog(props: IProps) {
@@ -31,12 +38,17 @@ export default function MainAlertDialog(props: IProps) {
     onOk,
     okText = 'Confirm',
     cancelText = 'Cancel',
+    cancelTrackName,
+    confirmTrackName,
   } = props;
 
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
-      <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+      <AlertDialogContent
+        {...props.dialogAnalytics}
+        className="w-[85%] max-w-sm sm:max-w-sm"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {message && (
@@ -44,8 +56,21 @@ export default function MainAlertDialog(props: IProps) {
           )}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>{cancelText}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onOk}>
+          <AlertDialogCancel
+            onClick={() => {
+              if (cancelTrackName) trackButtonClick(cancelTrackName);
+              onCancel?.();
+            }}
+          >
+            {cancelText}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={() => {
+              if (confirmTrackName) trackButtonClick(confirmTrackName);
+              onOk?.();
+            }}
+          >
             {okText}
           </AlertDialogAction>
         </AlertDialogFooter>

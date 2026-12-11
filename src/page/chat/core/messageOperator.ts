@@ -1,6 +1,7 @@
 import { Dispatch, SetStateAction } from 'react';
 
 import { hasToolCalls } from '../conversation/conversationHistory';
+import { mergeAnswerTimingAttrs, readAnswerTiming } from './answerTiming';
 import { createClientKey } from './clientKey';
 import {
   ChatBOSResponse,
@@ -18,7 +19,7 @@ function add(source?: string, delta?: string): string | undefined {
 export interface MessageOperator {
   isUserMessage?: (id?: string) => boolean;
   update: (delta: ChatDeltaResponse, id?: string) => void;
-  add: (chatResponse: ChatBOSResponse) => string;
+  add: (chatResponse: ChatBOSResponse, activate?: boolean) => string;
   done: (id?: string) => void;
   stop: (id?: string) => void;
   error: (errorResponse: ChatErrorResponse, id?: string) => void;
@@ -83,18 +84,37 @@ export function createMessageOperator(
       !!id && conversation.mapping[id]?.message.role === OpenAIMessageRole.USER,
     update: (delta: ChatDeltaResponse, id?: string) => {
       setConversation(prev => {
-        const message = getMessage(prev, id);
-        if (!message || message.status === MessageStatus.STOPPED) {
-          return prev;
+        const previous = getMessage(prev, id);
+        if (!previous) return prev;
+        const message = { ...previous, message: { ...previous.message } };
+        if (message.status === MessageStatus.STOPPED) {
+          if (!delta.attrs?.answer_timing) return prev;
+          return {
+            ...prev,
+            mapping: {
+              ...prev.mapping,
+              [message.id]: {
+                ...message,
+                localRevision: (message.localRevision ?? 0) + 1,
+                attrs: mergeAnswerTimingAttrs(message.attrs, {
+                  answer_timing: delta.attrs.answer_timing,
+                }),
+              },
+            },
+          };
         }
 
         if (
           message.message.role === OpenAIMessageRole.USER &&
-          message.attrs?.pending_query &&
+          (message.attrs?.pending_query ||
+            delta.message.role === OpenAIMessageRole.USER) &&
           delta.message.content
         ) {
           message.message.content = delta.message.content;
-          if (message.attrs.client_request_id !== message.id) {
+          if (
+            message.attrs?.pending_query &&
+            message.attrs.client_request_id !== message.id
+          ) {
             message.attrs = { ...message.attrs, pending_query: false };
           }
         } else {
@@ -128,8 +148,7 @@ export function createMessageOperator(
           message.status = MessageStatus.STREAMING;
         }
         if (delta.attrs) {
-          message.attrs = message.attrs || {};
-          Object.assign(message.attrs, delta.attrs);
+          message.attrs = mergeAnswerTimingAttrs(message.attrs, delta.attrs);
         }
 
         const newMapping = { ...prev.mapping, [message.id]: message };
@@ -140,11 +159,14 @@ export function createMessageOperator(
       });
     },
 
-    add: (chatResponse: ChatBOSResponse): string => {
+    add: (chatResponse: ChatBOSResponse, activate = true): string => {
       setConversation(prev => {
         const pendingId = chatResponse.attrs?.client_request_id;
         const pending = pendingId ? prev.mapping[pendingId] : undefined;
         const existing = pending || prev.mapping[chatResponse.id];
+        const existingTiming = readAnswerTiming(existing?.attrs?.answer_timing);
+        const preserveStatus =
+          existingTiming && existingTiming.status !== 'running';
         const message: MessageDetail = {
           id: chatResponse.id,
           localRevision: (existing?.localRevision ?? 0) + 1,
@@ -158,14 +180,19 @@ export function createMessageOperator(
             ...(existing?.message || {}),
             role: chatResponse.role,
           },
-          status: MessageStatus.PENDING,
+          status:
+            preserveStatus && existing
+              ? existing.status
+              : MessageStatus.PENDING,
           parent_id: chatResponse.parentId,
           children: existing?.children || [],
-          attrs: { ...(existing?.attrs || {}), ...(chatResponse.attrs || {}) },
+          attrs: mergeAnswerTimingAttrs(existing?.attrs, chatResponse.attrs),
         };
-        delete message.attrs?.error_message;
-        delete message.attrs?.error_code;
-        delete message.attrs?.error_status;
+        if (!preserveStatus) {
+          delete message.attrs?.error_message;
+          delete message.attrs?.error_code;
+          delete message.attrs?.error_status;
+        }
         const newMapping = { ...prev.mapping, [message.id]: message };
         if (pendingId && pendingId !== message.id) {
           delete newMapping[pendingId];
@@ -189,14 +216,23 @@ export function createMessageOperator(
             };
           }
         }
-        return { ...prev, mapping: newMapping, current_node: message.id };
+        return {
+          ...prev,
+          mapping: newMapping,
+          current_node: activate ? message.id : prev.current_node,
+        };
       });
       return chatResponse.id;
     },
     done: (id?: string) => {
       setConversation(prev => {
         const message = getMessage(prev, id);
-        if (!message || message.status === MessageStatus.STOPPED) {
+        if (
+          !message ||
+          message.status === MessageStatus.STOPPED ||
+          (message.status === MessageStatus.FAILED &&
+            readAnswerTiming(message.attrs?.answer_timing)?.status === 'failed')
+        ) {
           return prev;
         }
         message.localRevision = (message.localRevision ?? 0) + 1;
@@ -236,7 +272,8 @@ export function createMessageOperator(
           }
           if (
             current.message.role === OpenAIMessageRole.USER &&
-            !current.attrs?.tool_call?.decisions?.length
+            !current.attrs?.tool_call?.decisions?.length &&
+            (!current.attrs?.turn_id || current.attrs.turn_id === current.id)
           )
             break;
           current = prev.mapping[current.parent_id];
@@ -275,7 +312,11 @@ export function createMessageOperator(
             delete mapping[message.id].attrs?.error_code;
             delete mapping[message.id].attrs?.error_status;
           }
-          if (isQuery) break;
+          if (
+            isQuery &&
+            (!message.attrs?.turn_id || message.attrs.turn_id === message.id)
+          )
+            break;
           message = mapping[message.parent_id];
         }
         return { ...prev, mapping };

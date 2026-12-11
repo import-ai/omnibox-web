@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import useConfig from '@/hooks/useConfig';
 import useUser from '@/hooks/useUser';
 import { getChatHomeDraftScope, setPendingChatPayload } from '@/lib/chatBridge';
+import { beginHomeChat, finishChat } from '@/lib/chatBusinessEvents';
+import { reportChatError } from '@/lib/chatErrorTracking';
 import { http } from '@/lib/request';
 import { AgentCredits } from '@/page/chat/agent-credits/AgentCredits';
 import { useAgentCredits } from '@/page/chat/agent-credits/useAgentCredits';
@@ -60,14 +62,15 @@ export default function ChatHomePage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const namespaceId = params.namespace_id || '';
-  const [hasConversationHistory, setHasConversationHistory] = useState<
-    boolean | null
-  >(null);
+  const [hasConversationHistory, setHasConversationHistory] = useState<{
+    scope: string;
+    exists: boolean;
+  } | null>(null);
   const { config } = useConfig();
   const { agentCredits } = useAgentCredits(namespaceId, [], config.commercial);
   const imageUploadDisabled =
     agentCredits !== undefined && agentCredits.agent_credits_remain <= 0;
-  const { user, loading: userLoading } = useUser();
+  const { uid, user, loading: userLoading } = useUser();
   const { selectedResources, setSelectedResources } = useSelectedResources();
   const thinkingSelectionRef = useRef<ThinkingSelection | undefined>(undefined);
   const [filledRecommendedQuestion, setFilledRecommendedQuestion] = useState<
@@ -79,11 +82,13 @@ export default function ChatHomePage() {
     setFilledRecommendedQuestion(undefined);
   }, [namespaceId]);
 
+  const historyScope = JSON.stringify([uid, namespaceId]);
+
   useEffect(() => {
     let active = true;
 
     if (!namespaceId) {
-      setHasConversationHistory(true);
+      setHasConversationHistory({ scope: historyScope, exists: true });
       return;
     }
 
@@ -100,54 +105,86 @@ export default function ChatHomePage() {
         if (!active) {
           return;
         }
-        setHasConversationHistory((conversations.data?.length ?? 0) > 0);
+        setHasConversationHistory({
+          scope: historyScope,
+          exists: (conversations.data?.length ?? 0) > 0,
+        });
       })
       .catch(() => {
         if (!active) {
           return;
         }
-        setHasConversationHistory(true);
+        setHasConversationHistory({ scope: historyScope, exists: true });
       });
 
     return () => {
       active = false;
     };
-  }, [namespaceId]);
+  }, [historyScope, namespaceId]);
 
-  const defaultInputTemplate = (
-    i18n.language.startsWith('zh')
-      ? import.meta.env.VITE_CHAT_HOME_DEFAULT_INPUT_ZH
-      : import.meta.env.VITE_CHAT_HOME_DEFAULT_INPUT_EN
-  )?.trim();
-  const username = user.username.trim();
-  const defaultHomeInput =
+  const canFetchOnboardingQuery =
+    Boolean(uid && user.id === uid && !userLoading && !pendingMessage) &&
     shouldShowChatHomeOnboarding({
-      hasConversationHistory,
+      hasConversationHistory:
+        hasConversationHistory?.scope === historyScope
+          ? hasConversationHistory.exists
+          : null,
       remainingCredits: agentCredits?.agent_credits_remain,
-    }) &&
-    !userLoading &&
-    username &&
-    defaultInputTemplate
-      ? defaultInputTemplate.replaceAll('{username}', username)
+    });
+  const onboardingRequest = useMemo(
+    () =>
+      canFetchOnboardingQuery ? { historyScope, locale: i18n.language } : null,
+    [canFetchOnboardingQuery, historyScope, i18n.language]
+  );
+  const [onboardingResult, setOnboardingResult] = useState<{
+    request: NonNullable<typeof onboardingRequest>;
+    query: string | null;
+  }>();
+
+  useEffect(() => {
+    if (!onboardingRequest) return;
+
+    const controller = new AbortController();
+    http
+      .get<{ query: string | null }>('/chat/onboarding-query', {
+        params: { locale: onboardingRequest.locale },
+        signal: controller.signal,
+        mute: true,
+      })
+      .then(({ query }) => {
+        if (!controller.signal.aborted) {
+          setOnboardingResult({ request: onboardingRequest, query });
+        }
+      })
+      .catch(() => undefined);
+
+    return () => controller.abort();
+  }, [onboardingRequest]);
+
+  const defaultHomeInput =
+    onboardingResult?.request === onboardingRequest
+      ? (onboardingResult.query ?? undefined)
       : undefined;
-  const isOnboardingInput = (query: string) =>
-    Boolean(defaultHomeInput && query === defaultHomeInput);
 
   const sendMessage = async ({
+    traceparent,
     query,
+    isOnboardingQuery,
     edition,
     level,
     tools,
     selectedResources,
     mode,
     displayParts,
+    composerState,
     approvalMode,
     recommendedQuestionId,
     images,
   }: SendMessageParams) => {
     setSendFailed(false);
+    const businessRequestId = beginHomeChat('conversation', traceparent);
     try {
-      if (isOnboardingInput(query)) {
+      if (isOnboardingQuery) {
         edition = 'pro';
         level = 'low';
         approvalMode = 'auto_approve';
@@ -155,9 +192,14 @@ export default function ChatHomePage() {
       // Uploading images delays navigation; dismiss the keyboard before awaiting it.
       (document.activeElement as HTMLElement | null)?.blur();
       const conversation = await http.post<ConversationEntity>(
-        `/namespaces/${namespaceId}/conversations`
+        `/namespaces/${namespaceId}/conversations`,
+        ...(traceparent
+          ? ([undefined, { headers: { traceparent } }] as const)
+          : ([] as const))
       );
-      setPendingMessage({
+      const payload = {
+        ...(businessRequestId && { businessRequestId }),
+        ...(traceparent && { traceparent }),
         query,
         edition,
         level,
@@ -165,25 +207,18 @@ export default function ChatHomePage() {
         selectedResources,
         mode,
         displayParts,
+        composerState,
         approvalMode,
         recommendedQuestionId,
         images,
-      });
-      setPendingChatPayload(conversation.id, {
-        query,
-        edition,
-        level,
-        tools,
-        selectedResources,
-        mode,
-        displayParts,
-        approvalMode,
-        recommendedQuestionId,
-        images,
-      });
+      };
+      setPendingMessage(payload);
+      setPendingChatPayload(conversation.id, payload);
       sessionStorage.setItem(
         'chat-create-payload',
         JSON.stringify({
+          ...(businessRequestId && { businessRequestId }),
+          ...(traceparent && { traceparent }),
           mode,
           query,
           edition,
@@ -191,13 +226,20 @@ export default function ChatHomePage() {
           tools,
           selectedResources,
           displayParts,
+          composerState,
           approvalMode,
           recommendedQuestionId,
           conversation: { id: conversation.id },
         })
       );
       navigateToResource(navigate, `/${namespaceId}/chat/${conversation.id}`);
-    } catch {
+    } catch (error) {
+      finishChat(businessRequestId, 'failed');
+      reportChatError(error, {
+        channel: 'web',
+        stage: 'prepare',
+        clientState: 'creating_conversation',
+      });
       setSendFailed(true);
     }
   };
@@ -284,6 +326,7 @@ export default function ChatHomePage() {
               thinkingSelectionRef.current = selection;
             }}
             key={chatHomeDraftScope}
+            composerSurface="home"
             messages={[]}
             namespaceId={namespaceId}
             navigatePrefix={`/${namespaceId}`}
@@ -293,7 +336,7 @@ export default function ChatHomePage() {
             loading={!!pendingMessage && !sendFailed}
             imageUploadDisabled={imageUploadDisabled}
             proUnsupported={imageUploadDisabled}
-            initialQuery={pendingMessage ? undefined : defaultHomeInput}
+            onboardingQuery={defaultHomeInput}
             fillQuery={filledRecommendedQuestion}
             sendMessage={sendMessage}
           />

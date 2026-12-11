@@ -3,6 +3,8 @@ import { t } from 'i18next';
 import { IResourceData, UploadFileInfo } from '@/interface';
 import { http } from '@/lib/request';
 
+import { trackFileAddition } from './resourceBusinessEvents';
+
 export interface UploadProgress {
   done: number;
   total: number;
@@ -12,7 +14,15 @@ export type UploadProgressCallback = (progress: UploadProgress) => void;
 
 function throwUploadRequestError(error: any): never {
   if (error.response?.data?.message) {
-    throw new Error(error.response.data.message);
+    // Preserve the backend code so callers can route quota failures to the
+    // paywall instead of a generic toast.
+    const wrapped = new Error(error.response.data.message) as Error & {
+      code?: string;
+    };
+    if (typeof error.response.data.code === 'string') {
+      wrapped.code = error.response.data.code;
+    }
+    throw wrapped;
   }
   throw error;
 }
@@ -85,7 +95,9 @@ export async function uploadFiles(
 
   for (let i = 0; i < total; i++) {
     const file = fileArray[i];
-    const res = await uploadFile(args.namespaceId, args.parentId, file);
+    const res = await trackFileAddition(() =>
+      uploadFile(args.namespaceId, args.parentId, file)
+    );
     results.push(res);
     args.onProgress?.({
       done: i + 1,

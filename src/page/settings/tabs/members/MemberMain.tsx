@@ -62,8 +62,10 @@ export default function MemberMain(props: MemberProps) {
           containerClassName="w-full max-w-sm min-w-0 flex-1"
         />
         {canManageMembers && (
-          <Invite onFinish={refetch}>
-            <SettingPageButton>{t('manage.add')}</SettingPageButton>
+          <Invite entry="settings" onFinish={refetch}>
+            <SettingPageButton trackName="settings_member_create">
+              {t('manage.add')}
+            </SettingPageButton>
           </Invite>
         )}
       </div>

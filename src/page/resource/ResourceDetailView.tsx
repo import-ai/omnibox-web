@@ -14,6 +14,7 @@ import { Separator } from '@/components/ui/Separator';
 import { SidebarInset, useSidebar } from '@/components/ui/Sidebar';
 import type { IUseResource } from '@/hooks/userResource';
 import useWide from '@/hooks/useWide';
+import { useBehaviorSurface } from '@/lib/behaviorTracking';
 import { cn } from '@/lib/utils';
 import {
   getCopilotWorkspace,
@@ -39,11 +40,13 @@ import {
   supportsResourceHistory,
   useResourceHistoryStore,
 } from './history/resourceHistoryStore';
+import { useQualifiedResourceRead } from './useQualifiedResourceRead';
 import Wrapper from './Wrapper';
 
 interface ResourceDetailViewProps extends IUseResource {
   error?: boolean;
   flush?: boolean;
+  citationPreview?: boolean;
   scrollToLine?: number;
 }
 
@@ -51,6 +54,7 @@ interface ResourceDetailViewProps extends IUseResource {
 function ResourceDetailContent({
   error = false,
   flush = false,
+  citationPreview = false,
   ...resourceProps
 }: ResourceDetailViewProps) {
   const { t } = useTranslation();
@@ -68,6 +72,7 @@ function ResourceDetailContent({
   } = resourceProps;
   const resourceMatchesTarget = resource?.id === resourceId;
   const currentResource = resourceMatchesTarget ? resource : null;
+
   const revisionId = new URLSearchParams(window.location.search).get(
     'revision'
   );
@@ -144,11 +149,54 @@ function ResourceDetailContent({
   const copilotOpen = copilotWorkspace.open;
   const [copilotLayoutOpen, setCopilotLayoutOpen] = useState(copilotOpen);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  useBehaviorSurface({
+    scope: editPage ? 'editor' : 'resource',
+    target: 'resource_detail',
+    elementRef: scrollContainerRef,
+    active: !!currentResource && !loading && !forbidden && !notFound,
+    reading:
+      !editPage &&
+      !!currentResource &&
+      !['folder', 'rss_folder', 'smart_folder'].includes(
+        currentResource.resource_type
+      ),
+    props: {
+      resource_id: resourceId,
+      resource_type: currentResource?.resource_type,
+    },
+  });
   const commentsPanel = useResourceCommentsPanel();
   const commentsPanelOpen = commentsPanel?.panelOpen ?? false;
+  useBehaviorSurface({
+    scope: 'surface',
+    target: 'annotation_comments',
+    active:
+      commentsPanelOpen &&
+      !!currentResource &&
+      !loading &&
+      !forbidden &&
+      !notFound,
+    commentAction: 'annotation_comment',
+    props: { resource_id: resourceId },
+  });
   const closeCommentsPanel = commentsPanel?.setPanelOpen;
   const isFolderResource = isFolderLikeResourceType(
     currentResource?.resource_type
+  );
+  useQualifiedResourceRead(
+    scrollContainerRef,
+    resourceId,
+    currentResource &&
+      !citationPreview &&
+      !editPage &&
+      !loading &&
+      !error &&
+      !forbidden &&
+      !notFound &&
+      !isFolderResource &&
+      currentResource.current_permission !== 'no_access'
+      ? currentResource.resource_type
+      : undefined
   );
   const useFullWidth = shouldUseFullWidthResourcePane(
     currentResource?.resource_type
@@ -224,6 +272,16 @@ function ResourceDetailContent({
       onResource={currentResourceProps.onResource}
     >
       <SidebarInset
+        data-resource-id={resourceId}
+        data-product-surface={
+          citationPreview
+            ? forbidden
+              ? 'resource_access_denied_page'
+              : notFound
+                ? 'resource_not_found_page'
+                : 'resource_detail_page'
+            : undefined
+        }
         className={cn(
           'h-full min-h-0 min-w-0 overflow-hidden rounded-[16px] bg-background md:h-[calc(100svh-16px)]',
           compactResourcePane && 'resource-detail-view--compact',
@@ -285,12 +343,21 @@ function ResourceDetailContent({
         </div>
       </SidebarInset>
       <ConfirmDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'resource_version_restore_dialog',
+          'data-dialog-params': JSON.stringify({
+            resource_id: resourceId,
+            revision_id: selectedRevision?.id,
+          }),
+        }}
         open={restoreOpen}
         title={t('resource.history.restore_title')}
         description={t('resource.history.restore_description')}
         confirmText={t('resource.history.restore_confirm')}
         cancelText={t('resource.history.restore_cancel')}
         loading={restoring}
+        cancelTrackName="resource_history_cancel"
+        confirmTrackName="resource_history_confirm"
         onOpenChange={setRestoreOpen}
         onConfirm={async () => {
           if (!selectedRevision) return;

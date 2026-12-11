@@ -7,6 +7,12 @@ import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
 
 import LoginPage from './index';
 
+jest.mock('@/lib/productAnalytics', () => ({ captureAuthButton: jest.fn() }));
+jest.mock('@/lib/trackButtonClick', () => ({
+  trackButtonClick: jest.fn(),
+  onOverlayClose: () => jest.fn(),
+}));
+
 const navigate = jest.fn();
 let searchParams = new URLSearchParams();
 
@@ -108,6 +114,18 @@ describe('LoginPage authenticated redirect', () => {
       container.querySelector('[data-testid="login-form"]')
     ).not.toBeNull();
     expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(mockGetAuthSuccessRedirect).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('lets invite registration fall back to login with a residual local uid', async () => {
+    searchParams = new URLSearchParams('invite_code=012345');
+
+    await act(async () => root.render(<LoginPage />));
+
+    expect(
+      container.querySelector('[data-testid="login-form"]')
+    ).not.toBeNull();
     expect(mockGetAuthSuccessRedirect).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
   });

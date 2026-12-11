@@ -50,6 +50,7 @@ export function restoreResourceCommentAnchors(
   editor: ResourceCommentEditor,
   threads: ResourceCommentThread[]
 ) {
+  const unlocatedIds = new Set<string>();
   for (const thread of threads) {
     if (!isInlineCommentThread(thread)) continue;
     // Image comments can be marked orphaned after their in-memory anchor is
@@ -85,27 +86,30 @@ export function restoreResourceCommentAnchors(
             suffix: thread.anchor.suffix,
           });
 
-    if (range) {
-      if (imageAtRange(editor, range.from, range.to)) {
-        // omnibox-editor 0.0.60 only marks text. Paint the image node directly.
-        addImageCommentMark(editor, {
-          threadId: thread.id,
-          from: range.from,
-          to: range.to,
-          resolved: thread.resolved,
-        });
-      }
-      editor.commands.addResourceComment({
+    if (!range) {
+      if (thread.anchor.status === 'active') unlocatedIds.add(thread.id);
+      continue;
+    }
+    if (imageAtRange(editor, range.from, range.to)) {
+      // omnibox-editor 0.0.60 only marks text. Paint the image node directly.
+      addImageCommentMark(editor, {
         threadId: thread.id,
-        label: getCommentAuthorLabel(thread),
-        commentCount: Math.max(1, thread.comments.length),
-        secondaryLabel: getCommentSecondaryLabel(thread),
-        labels: getCommentLabels(thread),
+        from: range.from,
+        to: range.to,
         resolved: thread.resolved,
-        ...range,
       });
     }
+    editor.commands.addResourceComment({
+      threadId: thread.id,
+      label: getCommentAuthorLabel(thread),
+      commentCount: Math.max(1, thread.comments.length),
+      secondaryLabel: getCommentSecondaryLabel(thread),
+      labels: getCommentLabels(thread),
+      resolved: thread.resolved,
+      ...range,
+    });
   }
+  return unlocatedIds;
 }
 
 function refreshCommentAnchorLabels(
@@ -278,11 +282,32 @@ export function resolveCommentRange(
   if (exactRange) {
     return exactRange;
   }
-  return findNearbyQuoteRange(editor, selection);
+  return isValidAnchorRange(
+    selection.from,
+    selection.to,
+    editor.state.doc.content.size
+  )
+    ? findNearbyQuoteRange(editor, selection)
+    : null;
+}
+
+function isValidAnchorStart(from: number, size: number) {
+  return Number.isInteger(from) && from >= 0 && from < size;
+}
+
+function isValidAnchorRange(from: number, to: number, size: number) {
+  return (
+    isValidAnchorStart(from, size) &&
+    Number.isInteger(to) &&
+    from < to &&
+    to <= size
+  );
 }
 
 function imageAtRange(editor: ResourceCommentEditor, from: number, to: number) {
-  const node = editor.state.doc.nodeAt?.(from);
+  const { doc } = editor.state;
+  if (!isValidAnchorRange(from, to, doc.content.size)) return null;
+  const node = doc.nodeAt?.(from);
   if (!node || node.type?.name !== 'image' || to !== from + node.nodeSize) {
     return null;
   }
@@ -335,7 +360,7 @@ function rangeMatchesQuote(
   quotedText: string
 ) {
   const maxPosition = editor.state.doc.content.size;
-  if (range.from < 0 || range.from >= range.to || range.to > maxPosition) {
+  if (!isValidAnchorRange(range.from, range.to, maxPosition)) {
     return false;
   }
   return (

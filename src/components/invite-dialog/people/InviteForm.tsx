@@ -26,8 +26,10 @@ import {
 } from '@/components/ui/Form';
 import { Input } from '@/components/ui/input';
 import { Role } from '@/interface';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import isEmail from '@/lib/isEmail';
 import { http } from '@/lib/request';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 
 const formSchema = z.object({
   email: z
@@ -35,7 +37,7 @@ const formSchema = z.object({
     .min(1, 'form.email_required')
     .refine(val => isEmail(val), { message: 'form.email_invalid' }),
   role: z.string().min(2, 'invite.min').max(22, 'invite.max'),
-  permission: z.string(),
+  permission: z.string().min(1, 'invite.permission_required'),
 });
 
 interface IProps {
@@ -134,7 +136,7 @@ export default function InviteForm(props: IProps) {
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(handleSubmit)}
+        onSubmit={dialogFormSubmit('submit', form.handleSubmit, handleSubmit)}
         className="space-y-4 px-px"
       >
         <FormField
@@ -168,7 +170,10 @@ export default function InviteForm(props: IProps) {
               <FormControl>
                 <Select
                   value={invitationRole}
-                  onValueChange={field.onChange}
+                  onValueChange={value => {
+                    trackButtonClick('settings_role_select', { role: value });
+                    field.onChange(value);
+                  }}
                   disabled={loading || !canInvite}
                 >
                   <FormControl>
@@ -176,7 +181,12 @@ export default function InviteForm(props: IProps) {
                       <SelectValue />
                     </SelectTrigger>
                   </FormControl>
-                  <SelectContent>
+                  <SelectContent
+                    onPointerDownOutside={onOverlayClose(
+                      'settings_overlay_close',
+                      'invite'
+                    )}
+                  >
                     {currentUserRole === 'owner' && (
                       <SelectItem value="admin">{t('invite.admin')}</SelectItem>
                     )}
@@ -198,7 +208,12 @@ export default function InviteForm(props: IProps) {
                 <Select
                   defaultValue={field.value}
                   value={field.value}
-                  onValueChange={field.onChange}
+                  onValueChange={value => {
+                    trackButtonClick('settings_permission_select', {
+                      permission: value,
+                    });
+                    field.onChange(value);
+                  }}
                   disabled={isAdmin}
                 >
                   <FormControl>
@@ -206,7 +221,12 @@ export default function InviteForm(props: IProps) {
                       <SelectValue />
                     </SelectTrigger>
                   </FormControl>
-                  <SelectContent>
+                  <SelectContent
+                    onPointerDownOutside={onOverlayClose(
+                      'settings_overlay_close',
+                      'invite'
+                    )}
+                  >
                     <SelectItem value="full_access">
                       {t('permission.full_access')}
                     </SelectItem>
@@ -231,6 +251,11 @@ export default function InviteForm(props: IProps) {
         />
         <div className="flex justify-center">
           <Button
+            data-dialog-values={JSON.stringify({
+              role: form.watch('role'),
+              permission: form.watch('permission'),
+            })}
+            trackName="settings_invitation_submit"
             type="submit"
             disabled={loading || !canInvite}
             loading={loading}

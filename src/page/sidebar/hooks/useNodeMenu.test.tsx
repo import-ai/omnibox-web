@@ -4,6 +4,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
 import type { TreeNode } from '@/page/sidebar/store/types';
 
@@ -11,6 +12,10 @@ import type { UseNodeActionsReturn } from './useNodeActions';
 import { type MenuItem, useNodeMenu } from './useNodeMenu';
 
 let node: TreeNode | undefined;
+
+jest.mock('@/lib/trackButtonClick', () => ({
+  trackButtonClick: jest.fn(),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -24,12 +29,9 @@ jest.mock('@/page/sidebar/components/smart-folder', () => ({
   isSmartFolderChildResource: jest.fn(),
 }));
 
-jest.mock('@/page/sidebar/rssFolderQuota', () => ({
-  getRssFolderQuotaTooltipKey: () => undefined,
-}));
-
+let mockRssQuotaExhausted = false;
 jest.mock('./useRssFolderQuotaExhausted', () => ({
-  useRssFolderQuotaExhausted: () => ({}),
+  useRssFolderQuotaExhausted: () => ({ private: mockRssQuotaExhausted }),
 }));
 
 let storeNodes: Record<string, TreeNode> = {};
@@ -69,6 +71,7 @@ const handleAddAllToChat = jest.fn();
 const handleAddToChat = jest.fn();
 const handleCreateFolderWithDialog = jest.fn();
 const handleCreateLinkWithDialog = jest.fn();
+const handleCreateRssFolder = jest.fn();
 
 const actions = {
   get node() {
@@ -78,6 +81,7 @@ const actions = {
   handleAddToChat,
   handleCreateFolderWithDialog,
   handleCreateLinkWithDialog,
+  handleCreateRssFolder,
 } as unknown as UseNodeActionsReturn;
 
 const folder: TreeNode = {
@@ -108,6 +112,7 @@ describe('useNodeMenu', () => {
     storeNodes = { [rssFolder.id]: rssFolder };
     selectedIds = [];
     selectionMode = false;
+    mockRssQuotaExhausted = false;
     jest.mocked(isSmartFolderChildResource).mockReturnValue(false);
     container = document.createElement('div');
     root = createRoot(container);
@@ -127,6 +132,38 @@ describe('useNodeMenu', () => {
     (createFolder as { onClick?: () => void }).onClick?.();
     expect(handleCreateFolderWithDialog).toHaveBeenCalled();
   });
+
+  it('keeps nested RSS creation clickable when the quota is exhausted', async () => {
+    node = { ...folder };
+    storeNodes = { [folder.id]: folder };
+    mockRssQuotaExhausted = true;
+    await act(async () => root.render(<Probe />));
+
+    const item = items.find(item => item.key === 'create_rss_folder');
+    expect(item).toBeDefined();
+    if (!item || item.separator) throw new Error('Missing RSS creation action');
+    expect(item.disabled).not.toBe(true);
+    expect(item.disabledTip).toBeUndefined();
+    item.onClick?.();
+    expect(handleCreateRssFolder).toHaveBeenCalledWith(true);
+  });
+
+  it.each(['private', 'teamspace'] as const)(
+    'identifies the %s resource menu entry',
+    async spaceType => {
+      node = { ...folder, spaceType };
+      storeNodes = { [folder.id]: node };
+      await act(async () => root.render(<Probe />));
+      const addLink = items.find(item => item.key === 'add_link');
+      (addLink as { onClick?: () => void }).onClick?.();
+      expect(trackButtonClick).toHaveBeenCalledWith('sidebar_link_open', {
+        item: 'add_link',
+        space_type: spaceType,
+        resource_type: 'folder',
+        entry: 'resource_menu',
+      });
+    }
+  );
 
   it('places add link after upload file on ordinary resources', async () => {
     node = { ...folder };

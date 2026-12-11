@@ -27,13 +27,19 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { buildUrl, cn } from '@/lib/utils';
 import { passwordSchema, phoneSchema } from '@/lib/validationSchemas';
 import { withInviteCode } from '@/page/inviteReferral/authInviteParams';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
 import { InviteCodeEntry } from '@/page/inviteReferral/InviteCodeEntry';
 
+import { useAgreementConsent } from '../AgreementConsent';
 import { isSupportedEmail } from './emailDomains';
 import { EmailSuggestionInput } from './EmailSuggestionInput';
 import type { AuthMethod, ContactMethod } from './index';
@@ -82,6 +88,7 @@ export function LoginForm({
   ...props
 }: IProps) {
   const { t } = useTranslation();
+  const { runWithConsent } = useAgreementConsent();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const redirect = params.get('redirect');
@@ -130,10 +137,13 @@ export function LoginForm({
     access_token: string;
     is_new_user?: boolean;
   }) => {
-    await completeAuthRedirect(response, redirect);
+    await completeAuthRedirect(response, redirect, contactMethod);
   };
 
-  const onEmailSubmit = async (data: z.infer<typeof emailFormSchema>) => {
+  const onEmailSubmit = async (
+    data: z.infer<typeof emailFormSchema>,
+    headers?: AuthTraceHeaders
+  ) => {
     await captcha.run(async captchaVerifyParam => {
       setIsLoading(true);
       try {
@@ -146,7 +156,7 @@ export function LoginForm({
             },
             captchaVerifyParam
           ),
-          CAPTCHA_REQUEST_CONFIG
+          { ...CAPTCHA_REQUEST_CONFIG, headers }
         );
 
         if (!response.exists) {
@@ -181,15 +191,20 @@ export function LoginForm({
   };
 
   const onEmailPasswordSubmit = (
-    data: z.infer<typeof emailPasswordFormSchema>
+    data: z.infer<typeof emailPasswordFormSchema>,
+    headers?: AuthTraceHeaders
   ) => {
     setIsLoading(true);
     http
-      .post('login', {
-        username: data.email,
-        password: data.password,
-        type: 'email',
-      })
+      .post(
+        'login',
+        {
+          username: data.email,
+          password: data.password,
+          type: 'email',
+        },
+        { headers }
+      )
       .then(async response => {
         await finishLogin(response);
       })
@@ -213,14 +228,17 @@ export function LoginForm({
       });
   };
 
-  const onPhoneSubmit = async (data: z.infer<typeof phoneFormSchema>) => {
+  const onPhoneSubmit = async (
+    data: z.infer<typeof phoneFormSchema>,
+    headers?: AuthTraceHeaders
+  ) => {
     await captcha.run(async captchaVerifyParam => {
       setIsLoading(true);
       try {
         const response = await http.post(
           'auth/send-phone-otp',
           withCaptchaParam({ phone: data.phone }, captchaVerifyParam),
-          CAPTCHA_REQUEST_CONFIG
+          { ...CAPTCHA_REQUEST_CONFIG, headers }
         );
 
         if (!response.exists) {
@@ -255,15 +273,20 @@ export function LoginForm({
   };
 
   const onPhonePasswordSubmit = (
-    data: z.infer<typeof phonePasswordFormSchema>
+    data: z.infer<typeof phonePasswordFormSchema>,
+    headers?: AuthTraceHeaders
   ) => {
     setIsLoading(true);
     http
-      .post('login', {
-        username: data.phone,
-        password: data.password,
-        type: 'phone',
-      })
+      .post(
+        'login',
+        {
+          username: data.phone,
+          password: data.password,
+          type: 'phone',
+        },
+        { headers }
+      )
       .then(async response => {
         await finishLogin(response);
       })
@@ -300,9 +323,19 @@ export function LoginForm({
         <Space className="text-sm justify-center">
           <button
             type="button"
-            onClick={() => {
-              emailPasswordForm.setValue('email', emailForm.getValues('email'));
-              setAuthMethod('password');
+            onClick={event => {
+              trackButtonClick('user_login_select');
+              captureAuthButton('login', 'password_mode');
+              const handleClick = () => {
+                emailPasswordForm.setValue(
+                  'email',
+                  emailForm.getValues('email')
+                );
+                setAuthMethod('password');
+              };
+              if (typeof handleClick === 'function') {
+                (handleClick as (value?: typeof event) => void)(event);
+              }
             }}
             className={linkClass}
           >
@@ -310,6 +343,7 @@ export function LoginForm({
           </button>
           {t('form.or')}
           <Link
+            onClick={() => captureAuthButton('login', 'register')}
             to={buildUrl(
               '/user/sign-up',
               withInviteCode({
@@ -331,9 +365,19 @@ export function LoginForm({
         <Space className="text-sm justify-center">
           <button
             type="button"
-            onClick={() => {
-              emailForm.setValue('email', emailPasswordForm.getValues('email'));
-              setAuthMethod('otp');
+            onClick={event => {
+              trackButtonClick('user_login_select');
+              captureAuthButton('login', 'otp_mode');
+              const handleClick = () => {
+                emailForm.setValue(
+                  'email',
+                  emailPasswordForm.getValues('email')
+                );
+                setAuthMethod('otp');
+              };
+              if (typeof handleClick === 'function') {
+                (handleClick as (value?: typeof event) => void)(event);
+              }
             }}
             className={linkClass}
           >
@@ -341,6 +385,7 @@ export function LoginForm({
           </button>
           {t('form.or')}
           <Link
+            onClick={() => captureAuthButton('login', 'register')}
             to={buildUrl(
               '/user/sign-up',
               withInviteCode({
@@ -362,9 +407,19 @@ export function LoginForm({
         <Space className="text-sm justify-center">
           <button
             type="button"
-            onClick={() => {
-              phonePasswordForm.setValue('phone', phoneForm.getValues('phone'));
-              setAuthMethod('password');
+            onClick={event => {
+              trackButtonClick('user_login_select');
+              captureAuthButton('login', 'password_mode');
+              const handleClick = () => {
+                phonePasswordForm.setValue(
+                  'phone',
+                  phoneForm.getValues('phone')
+                );
+                setAuthMethod('password');
+              };
+              if (typeof handleClick === 'function') {
+                (handleClick as (value?: typeof event) => void)(event);
+              }
             }}
             className={linkClass}
           >
@@ -372,6 +427,7 @@ export function LoginForm({
           </button>
           {t('form.or')}
           <Link
+            onClick={() => captureAuthButton('login', 'register')}
             to={buildUrl(
               '/user/sign-up',
               withInviteCode({
@@ -393,9 +449,19 @@ export function LoginForm({
         <Space className="text-sm justify-center">
           <button
             type="button"
-            onClick={() => {
-              phoneForm.setValue('phone', phonePasswordForm.getValues('phone'));
-              setAuthMethod('otp');
+            onClick={event => {
+              trackButtonClick('user_login_select');
+              captureAuthButton('login', 'otp_mode');
+              const handleClick = () => {
+                phoneForm.setValue(
+                  'phone',
+                  phonePasswordForm.getValues('phone')
+                );
+                setAuthMethod('otp');
+              };
+              if (typeof handleClick === 'function') {
+                (handleClick as (value?: typeof event) => void)(event);
+              }
             }}
             className={linkClass}
           >
@@ -403,6 +469,7 @@ export function LoginForm({
           </button>
           {t('form.or')}
           <Link
+            onClick={() => captureAuthButton('login', 'register')}
             to={buildUrl(
               '/user/sign-up',
               withInviteCode({
@@ -436,7 +503,20 @@ export function LoginForm({
       {contactMethod === 'email' && authMethod === 'otp' && (
         <Form {...emailForm} key="email-form">
           <form
-            onSubmit={emailForm.handleSubmit(onEmailSubmit)}
+            data-auth-page="login"
+            onSubmit={event => {
+              event.preventDefault();
+              const headers = captureAuthButton(
+                'login',
+                'send_code',
+                contactMethod
+              );
+              runWithConsent(() => {
+                void emailForm.handleSubmit(data =>
+                  onEmailSubmit(data, headers)
+                )();
+              });
+            }}
             className={cn('flex flex-col gap-4', className)}
             {...props}
           >
@@ -468,8 +548,11 @@ export function LoginForm({
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('login', 'invite_code')}
+            />
             <Button
+              trackName="user_login_submit"
               type="submit"
               variant="default"
               className="w-full disabled:opacity-60"
@@ -486,7 +569,20 @@ export function LoginForm({
       {contactMethod === 'email' && authMethod === 'password' && (
         <Form {...emailPasswordForm} key="email-password-form">
           <form
-            onSubmit={emailPasswordForm.handleSubmit(onEmailPasswordSubmit)}
+            data-auth-page="login"
+            onSubmit={event => {
+              event.preventDefault();
+              const headers = captureAuthButton(
+                'login',
+                'submit',
+                contactMethod
+              );
+              runWithConsent(() => {
+                void emailPasswordForm.handleSubmit(data =>
+                  onEmailPasswordSubmit(data, headers)
+                )();
+              });
+            }}
             className={cn('flex flex-col gap-4', className)}
             {...props}
           >
@@ -539,8 +635,11 @@ export function LoginForm({
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('login', 'invite_code')}
+            />
             <Button
+              trackName="user_login_submit"
               type="submit"
               variant="default"
               className="w-full disabled:opacity-60"
@@ -556,7 +655,20 @@ export function LoginForm({
       {contactMethod === 'phone' && authMethod === 'otp' && (
         <Form {...phoneForm} key="phone-form">
           <form
-            onSubmit={phoneForm.handleSubmit(onPhoneSubmit)}
+            data-auth-page="login"
+            onSubmit={event => {
+              event.preventDefault();
+              const headers = captureAuthButton(
+                'login',
+                'send_code',
+                contactMethod
+              );
+              runWithConsent(() => {
+                void phoneForm.handleSubmit(data =>
+                  onPhoneSubmit(data, headers)
+                )();
+              });
+            }}
             className={cn('flex flex-col gap-4', className)}
             {...props}
           >
@@ -573,14 +685,18 @@ export function LoginForm({
                       disabled={isLoading}
                       placeholder={t('form.phone')}
                       allowedCountries={allowedCountries}
+                      trackName="user_country_open"
                     />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('login', 'invite_code')}
+            />
             <Button
+              trackName="user_login_submit"
               type="submit"
               variant="default"
               className="w-full disabled:opacity-60"
@@ -597,7 +713,20 @@ export function LoginForm({
       {contactMethod === 'phone' && authMethod === 'password' && (
         <Form {...phonePasswordForm} key="phone-password-form">
           <form
-            onSubmit={phonePasswordForm.handleSubmit(onPhonePasswordSubmit)}
+            data-auth-page="login"
+            onSubmit={event => {
+              event.preventDefault();
+              const headers = captureAuthButton(
+                'login',
+                'submit',
+                contactMethod
+              );
+              runWithConsent(() => {
+                void phonePasswordForm.handleSubmit(data =>
+                  onPhonePasswordSubmit(data, headers)
+                )();
+              });
+            }}
             className={cn('flex flex-col gap-4', className)}
             {...props}
           >
@@ -614,6 +743,7 @@ export function LoginForm({
                       disabled={isLoading}
                       placeholder={t('form.phone')}
                       allowedCountries={allowedCountries}
+                      trackName="user_country_open"
                     />
                   </FormControl>
                   <FormMessage />
@@ -641,8 +771,11 @@ export function LoginForm({
                 </FormItem>
               )}
             />
-            <InviteCodeEntry />
+            <InviteCodeEntry
+              onOpen={() => captureAuthButton('login', 'invite_code')}
+            />
             <Button
+              trackName="user_login_submit"
               type="submit"
               variant="default"
               className="w-full disabled:opacity-60"

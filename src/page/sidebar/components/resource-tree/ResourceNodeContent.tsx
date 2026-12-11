@@ -21,6 +21,8 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import useApp from '@/hooks/useApp';
 import { useIsMobile } from '@/hooks/useMobile';
+import { prepareProductAction } from '@/lib/buttonInteraction';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { RssItemFeedBadge } from '@/page/sidebar/components/rss-folder/RssItemFeedBadge';
@@ -254,9 +256,14 @@ export function ResourceNodeContent({
       clearPendingClick();
       return;
     }
+    const trackSelection = prepareProductAction('sidebar_resource_select', {
+      resource_id: nodeId,
+    });
     clickTimeoutRef.current = window.setTimeout(() => {
       clickTimeoutRef.current = null;
       if (useSidebarStore.getState().selectionMode) return;
+      trackSelection?.();
+      trackButtonClick('sidebar_resource_select');
       handleActive();
     }, CLICK_DEBOUNCE_DELAY);
   };
@@ -266,6 +273,7 @@ export function ResourceNodeContent({
     e.stopPropagation();
     if (selectionMode || node.readOnly) return;
     clearPendingClick();
+    trackButtonClick('sidebar_resource_edit');
     startRename();
   };
 
@@ -274,6 +282,7 @@ export function ResourceNodeContent({
     event.stopPropagation();
     if (isEditing || !isSelectable) return;
     clearPendingClick();
+    trackButtonClick('sidebar_selection_select');
     const state = useSidebarStore.getState();
     state.toggleSelection(
       nodeId,
@@ -296,6 +305,7 @@ export function ResourceNodeContent({
           <ContextMenuMain
             nodeId={nodeId}
             namespaceId={namespaceId}
+            currentNamespace={currentNamespace}
             onRename={() => {
               startRename();
             }}
@@ -363,6 +373,7 @@ export function ResourceNodeContent({
                       {node.hasChildren &&
                         (nodeUI?.loading ? (
                           <Button
+                            trackName="sidebar_node_toggle"
                             size="icon"
                             variant="ghost"
                             className="size-5 cursor-pointer border-none bg-transparent shadow-none hover:bg-transparent dark:hover:bg-transparent"
@@ -376,6 +387,7 @@ export function ResourceNodeContent({
                           </Button>
                         ) : (
                           <Button
+                            trackName="sidebar_node_toggle"
                             size="icon"
                             variant="ghost"
                             className="size-5 cursor-pointer border-none bg-transparent text-muted-foreground shadow-none hover:bg-transparent dark:hover:bg-transparent"
@@ -440,6 +452,7 @@ export function ResourceNodeContent({
                 <Action
                   nodeId={nodeId}
                   namespaceId={namespaceId}
+                  currentNamespace={currentNamespace}
                   upload={upload}
                   onRename={() => {
                     startRename();

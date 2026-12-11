@@ -29,6 +29,13 @@ export default function editHistory(props: IProps) {
   return (
     <Dialog open={data.open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="chat_rename_dialog"
+        data-dialog-params={JSON.stringify({
+          chat_id: data.id,
+          entry: 'history',
+        })}
+        outsideCloseTrackName="chat_overlay_close"
+        outsideCloseTarget="conversation"
         className="w-[90%] sm:w-1/2 max-w-7xl sm:max-w-7xl p-4 sm:p-6"
         onOpenAutoFocus={event => {
           const input = (

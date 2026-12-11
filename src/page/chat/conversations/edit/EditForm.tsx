@@ -13,6 +13,7 @@ import {
   FormMessage,
 } from '@/components/ui/Form';
 import { Input } from '@/components/ui/input';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import { http } from '@/lib/request';
 
 const FormSchema = z.object({
@@ -63,7 +64,7 @@ export default function EditForm(props: IProps) {
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(handleSubmit)}
+        onSubmit={dialogFormSubmit('save', form.handleSubmit, handleSubmit)}
         className="space-y-4 px-px"
       >
         <FormField
@@ -79,7 +80,12 @@ export default function EditForm(props: IProps) {
           )}
         />
         <div className="flex justify-end">
-          <Button type="submit" disabled={loading} loading={loading}>
+          <Button
+            trackName="chat_conversation_save"
+            type="submit"
+            disabled={loading}
+            loading={loading}
+          >
             {t('ok')}
           </Button>
         </div>

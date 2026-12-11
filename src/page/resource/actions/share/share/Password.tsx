@@ -19,9 +19,12 @@ import {
 } from '@/components/ui/Form';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/Switch';
+import { dialogFormSubmit } from '@/lib/dialogForm';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { passwordSchema } from '@/lib/validationSchemas';
 
 export interface PasswordProps {
+  resourceId?: string;
   disabled?: boolean;
   passwordEnabled: boolean;
   onSave?: (password: string | null) => void;
@@ -58,6 +61,7 @@ export function Password(props: PasswordProps) {
   };
 
   const handleChecked = (checked: boolean) => {
+    trackButtonClick('share_password_toggle', { enabled: checked });
     if (checked) {
       setOpen(true);
     } else if (onSave) {
@@ -72,11 +76,16 @@ export function Password(props: PasswordProps) {
         onCheckedChange={handleChecked}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent
+          data-product-dialog="share_password_dialog"
+          data-dialog-params={JSON.stringify({ resource_id: props.resourceId })}
+          outsideCloseTrackName="resource_overlay_close"
+          outsideCloseTarget="password"
+        >
           <DialogTitle>Password</DialogTitle>
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit(handleSave)}
+              onSubmit={dialogFormSubmit('save', form.handleSubmit, handleSave)}
               className="space-y-4"
             >
               <FormField
@@ -113,7 +122,11 @@ export function Password(props: PasswordProps) {
                   </FormItem>
                 )}
               />
-              <Button type="submit" className="w-full disabled:opacity-60">
+              <Button
+                trackName="resource_password_save"
+                type="submit"
+                className="w-full disabled:opacity-60"
+              >
                 {t('share.share.save')}
               </Button>
             </form>

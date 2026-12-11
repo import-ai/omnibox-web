@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/Label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/RadioGroup';
-import { UpgradeActionButton } from '@/components/upgrade-action-button';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { ResourceConditionEditor } from '@/page/resource/conditions/ResourceConditionEditor';
 import {
@@ -32,11 +32,10 @@ import { SmartFolderUnsavedDialog } from './SmartFolderUnsavedDialog';
 import { useCreateSmartFolderDialogState } from './useCreateSmartFolderDialogState';
 
 export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
-  const { open, hasTeamspace = true, confirmText, currentNamespace } = props;
+  const { open, hasTeamspace = true, confirmText } = props;
   const state = useCreateSmartFolderDialogState(props);
   const {
     t,
-    namespaceId,
     inputRef,
     conditionListRef,
     name,
@@ -55,7 +54,7 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
     maxConditionCount,
     remainingConditionCount,
     disableAddMessage,
-    showUpgradeButton,
+    isBasic,
     ownerOptions,
     rootScopeOptions,
     canAddCondition,
@@ -76,6 +75,13 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
   return (
     <>
       <ActionDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'smart_folder_form_dialog',
+          'data-dialog-params': JSON.stringify({
+            resource_id: props.currentResourceId,
+            mode: props.currentResourceId ? 'edit' : 'create',
+          }),
+        }}
         title={dialogTitle}
         open={open}
         onOpenChange={handleDialogOpenChange}
@@ -84,7 +90,20 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
         closeClassName="size-6"
         closeWrapperClassName="right-5 top-5"
         contentProps={{
+          ...{
+            'data-dialog-values': JSON.stringify({
+              match_mode: matchMode,
+              condition_count: conditions.filter(c => c.field).length,
+              owner_scope: ownerScope,
+              root_scope: rootScope,
+            }),
+          },
           onContextMenu: event => event.stopPropagation(),
+          closeDisabled: submitting,
+          outsideCloseTrackName: state.hasUnsavedChanges
+            ? undefined
+            : 'sidebar_overlay_close',
+          outsideCloseTarget: 'smart_folder',
         }}
       >
         <div className="space-y-4">
@@ -97,6 +116,9 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
                 <RadioGroup
                   value={ownerScope}
                   onValueChange={value => {
+                    trackButtonClick('sidebar_smart_folder_select', {
+                      kind: 'owner',
+                    });
                     const nextOwnerScope = value as SmartFolderOwnerScope;
                     setOwnerScope(nextOwnerScope);
                     setRootScope(getDefaultRootScope(nextOwnerScope));
@@ -137,9 +159,12 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
                 </Label>
                 <Select
                   value={rootScope}
-                  onValueChange={value =>
-                    setRootScope(value as SmartFolderRootScope)
-                  }
+                  onValueChange={value => {
+                    trackButtonClick('sidebar_smart_folder_select', {
+                      kind: 'root',
+                    });
+                    setRootScope(value as SmartFolderRootScope);
+                  }}
                 >
                   <SelectTrigger
                     className={cn(
@@ -149,7 +174,12 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
                   >
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    onPointerDownOutside={onOverlayClose(
+                      'sidebar_overlay_close',
+                      'smart_folder'
+                    )}
+                  >
                     {rootScopeOptions.map(option => (
                       <SelectItem key={option.value} value={option.value}>
                         {t(option.labelKey)}
@@ -195,6 +225,7 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
               conditionErrors={conditionErrors}
               conditionListRef={conditionListRef}
               canAddCondition={canAddCondition}
+              allowAddAtLimit={isBasic}
               addButtonTooltip={disableAddMessage}
               headerClassName={cn(
                 resourceConditionNameRowClass,
@@ -209,9 +240,12 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
                 <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-2">
                   <Select
                     value={matchMode}
-                    onValueChange={value =>
-                      setMatchMode(value as SmartFolderMatchMode)
-                    }
+                    onValueChange={value => {
+                      trackButtonClick('sidebar_smart_folder_select', {
+                        kind: 'match',
+                      });
+                      setMatchMode(value as SmartFolderMatchMode);
+                    }}
                   >
                     <SelectTrigger
                       className={cn(
@@ -221,7 +255,12 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
                     >
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent
+                      onPointerDownOutside={onOverlayClose(
+                        'sidebar_overlay_close',
+                        'smart_folder'
+                      )}
+                    >
                       <SelectItem value="all">
                         {t('smart_folder.match_mode.all')}
                       </SelectItem>
@@ -230,35 +269,14 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
                       </SelectItem>
                     </SelectContent>
                   </Select>
-                  <div className="ml-auto flex min-w-max items-center justify-end gap-2">
-                    <Tooltip delayDuration={0}>
-                      <TooltipTrigger asChild>
-                        <span
-                          tabIndex={showUpgradeButton ? 0 : undefined}
-                          className="cursor-default whitespace-nowrap text-xs text-muted-foreground sm:text-sm"
-                        >
-                          {t('smart_folder.create.remaining_conditions', {
-                            remaining: remainingConditionCount,
-                            total: maxConditionCount,
-                          })}
-                        </span>
-                      </TooltipTrigger>
-                      {showUpgradeButton && (
-                        <TooltipContent side="top">
-                          {t(
-                            'smart_folder.create.condition_rule_limit_tooltip'
-                          )}
-                        </TooltipContent>
-                      )}
-                    </Tooltip>
-                    {showUpgradeButton && (
-                      <UpgradeActionButton
-                        namespaceId={namespaceId}
-                        hasPermission={currentNamespace?.is_owner !== false}
-                        disabledReason={t('chat.trial.not_owner')}
-                      />
-                    )}
-                  </div>
+                  {!isBasic && (
+                    <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
+                      {t('smart_folder.create.remaining_conditions', {
+                        remaining: remainingConditionCount,
+                        total: maxConditionCount,
+                      })}
+                    </span>
+                  )}
                 </div>
               }
             />

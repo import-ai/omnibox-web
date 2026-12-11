@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import useConfig from '@/hooks/useConfig';
 import { getChatHomeDraftScope } from '@/lib/chatBridge';
+import { beginHomeChat, finishChat } from '@/lib/chatBusinessEvents';
 import { http } from '@/lib/request';
 import { AgentCredits } from '@/page/chat/agent-credits/AgentCredits';
 import { useAgentCredits } from '@/page/chat/agent-credits/useAgentCredits';
@@ -43,25 +44,39 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
     setFilledRecommendedQuestion(undefined);
   }, [namespaceId]);
   const sendMessage = (params: SendMessageParams) => {
+    const businessRequestId = beginHomeChat('copilot', params.traceparent);
     return http
-      .post(`/namespaces/${namespaceId}/conversations`)
+      .post(
+        `/namespaces/${namespaceId}/conversations`,
+        undefined,
+        params.traceparent
+          ? { headers: { traceparent: params.traceparent } }
+          : undefined
+      )
       .then(async (conversation: ConversationEntity) => {
         const images = await resolveConversationImages(
           namespaceId,
           conversation.id,
-          params.images
+          params.images,
+          true,
+          { traceparent: params.traceparent }
         );
         params.onImagesUploaded?.();
         sessionStorage.setItem(
           'chat-create-payload',
           JSON.stringify({
             ...params,
+            ...(businessRequestId && { businessRequestId }),
             images,
             displayParts: withUploadedImageParts(params.displayParts, images),
             conversation: { id: conversation.id } as ConversationDetail,
           } as ChatCreatePayload)
         );
         showConversation(namespaceId, conversation.id);
+      })
+      .catch(error => {
+        finishChat(businessRequestId, 'failed');
+        throw error;
       });
   };
   const handleQuestionSelect = (item: RecommendedQuestionItem) => {
@@ -100,6 +115,7 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
               agentCredits.agent_credits_remain <= 0
             }
             loading={false}
+            composerSurface="home"
             messages={[]}
             namespaceId={namespaceId}
             navigatePrefix={`/${namespaceId}`}

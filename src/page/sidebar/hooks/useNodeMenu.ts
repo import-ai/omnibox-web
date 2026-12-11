@@ -17,8 +17,9 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RssFolderDefaultIcon } from '@/assets/icons/RssFolderDefaultIcon';
+import { trackProductAction } from '@/lib/buttonInteraction';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
-import { getRssFolderQuotaTooltipKey } from '@/page/sidebar/rssFolderQuota';
 
 import { useSidebarStore } from '../store';
 import {
@@ -57,6 +58,61 @@ export interface MenuSeparatorItem {
   separator: true;
 }
 
+const sidebarMenuTrackNames: Record<string, string> = {
+  create_file: 'sidebar_file_create',
+  create_folder: 'sidebar_folder_create',
+  create_rss_folder: 'sidebar_feed_create',
+  upload_file: 'sidebar_file_upload',
+  add_link: 'sidebar_link_open',
+  rename: 'sidebar_resource_edit',
+  edit: 'sidebar_resource_edit',
+  move_to: 'sidebar_move_open',
+  add_all_to_context: 'sidebar_chat_select',
+  add_it_to_context: 'sidebar_chat_select',
+  delete: 'sidebar_resource_delete',
+  locate_source_resource: 'sidebar_resource_navigate',
+  batch_create: 'sidebar_batch_create',
+  batch_move: 'sidebar_move_open',
+  batch_add_to_chat: 'sidebar_chat_select',
+  batch_delete: 'sidebar_batch_delete',
+};
+
+function trackSidebarMenuItems(
+  items: MenuItem[],
+  node: UseNodeActionsReturn['node']
+) {
+  return items.map(item => {
+    if (item.separator) return item;
+    const name = sidebarMenuTrackNames[item.key];
+    if (!name) return item;
+    const track = () => {
+      const props = {
+        item: item.key,
+        space_type: node?.spaceType,
+        resource_type: node?.resourceType,
+        entry: 'resource_menu',
+      };
+      trackProductAction(name, { ...props, id: node?.id });
+      trackButtonClick(name, props);
+    };
+    return {
+      ...item,
+      onClick: item.onClick
+        ? () => {
+            track();
+            item.onClick?.();
+          }
+        : item.onClick,
+      onSelect: item.onSelect
+        ? () => {
+            track();
+            item.onSelect?.();
+          }
+        : item.onSelect,
+    };
+  });
+}
+
 export function useNodeMenu(
   actions: UseNodeActionsReturn,
   onRename?: () => void,
@@ -72,8 +128,6 @@ export function useNodeMenu(
   const selectedIds = useSidebarStore(state => state.selectedIds);
   const nodes = useSidebarStore(state => state.nodes);
   const namespaceId = useSidebarStore(state => state.namespaceId);
-  const rootIds = useSidebarStore(state => state.rootIds);
-  const hasTeamspace = !!(rootIds.teamspace && nodes[rootIds.teamspace]);
   const rssFolderQuotaExhausted = useRssFolderQuotaExhausted(
     namespaceId || undefined
   );
@@ -83,6 +137,8 @@ export function useNodeMenu(
     disabledTip?: string;
     items: MenuItem[];
   }>(() => {
+    const trackItems = (items: MenuItem[]) =>
+      trackSidebarMenuItems(items, node);
     if (!node) {
       return {
         disabled: false,
@@ -105,7 +161,7 @@ export function useNodeMenu(
       return {
         disabled,
         disabledTip,
-        items: [
+        items: trackItems([
           {
             key: 'batch_create',
             icon: FolderPlus,
@@ -138,7 +194,7 @@ export function useNodeMenu(
             ...unsupported('delete'),
             onClick: batchActions?.onDelete,
           },
-        ],
+        ]),
       };
     }
 
@@ -146,14 +202,14 @@ export function useNodeMenu(
     if (node.readOnly) {
       return {
         disabled: false,
-        items: buildAddToChatItems(actions, t),
+        items: trackItems(buildAddToChatItems(actions, t)),
       };
     }
 
     if (isSmartFolderChildResource(node)) {
       return {
         disabled: false,
-        items: [
+        items: trackItems([
           {
             key: 'locate_source_resource',
             icon: Crosshair,
@@ -174,14 +230,14 @@ export function useNodeMenu(
           },
           { key: 'separator_1', separator: true },
           ...buildAddToChatItems(actions, t),
-        ],
+        ]),
       };
     }
 
     if (node.resourceType === 'smart_folder') {
       return {
         disabled: false,
-        items: [
+        items: trackItems([
           {
             key: 'rename',
             icon: SquarePen,
@@ -204,14 +260,14 @@ export function useNodeMenu(
             destructive: true,
             onClick: actions.handleDelete,
           },
-        ],
+        ]),
       };
     }
 
     if (node.resourceType === 'rss_folder') {
       return {
         disabled: false,
-        items: [
+        items: trackItems([
           {
             key: 'rename',
             icon: SquarePen,
@@ -240,20 +296,15 @@ export function useNodeMenu(
             destructive: true,
             onClick: actions.handleDelete,
           },
-        ],
+        ]),
       };
     }
 
     const rssFolderDisabled = rssFolderQuotaExhausted[node.spaceType] === true;
-    const rssFolderTooltipKey = getRssFolderQuotaTooltipKey(
-      hasTeamspace,
-      rssFolderQuotaExhausted,
-      node.spaceType
-    );
 
     return {
       disabled: false,
-      items: [
+      items: trackItems([
         {
           key: 'create_file',
           icon: FilePlus,
@@ -270,9 +321,7 @@ export function useNodeMenu(
           key: 'create_rss_folder',
           icon: RssFolderDefaultIcon,
           label: t('actions.create_rss_folder'),
-          disabled: rssFolderDisabled,
-          disabledTip: rssFolderTooltipKey ? t(rssFolderTooltipKey) : undefined,
-          onClick: actions.handleCreateRssFolder,
+          onClick: () => actions.handleCreateRssFolder(rssFolderDisabled),
         },
         {
           key: 'upload_file',
@@ -315,7 +364,7 @@ export function useNodeMenu(
           destructive: true,
           onClick: actions.handleDelete,
         },
-      ],
+      ]),
     };
   }, [
     actions,
@@ -326,7 +375,6 @@ export function useNodeMenu(
     selectedIds,
     selectionMode,
     batchActions,
-    hasTeamspace,
     rssFolderQuotaExhausted,
   ]);
 }

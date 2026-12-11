@@ -6,8 +6,13 @@ import { toast } from 'sonner';
 import { WeChatIcon } from '@/assets/icons/Wechat';
 import { Button } from '@/components/Button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 
+import { useAgreementConsent } from '../AgreementConsent';
 import { prepareH5WechatOAuthState } from './h5WechatAuthSync';
 import {
   isExternalMobileBrowser,
@@ -15,7 +20,7 @@ import {
 } from './launchMiniProgram';
 
 interface IProps {
-  onScan: (value: boolean) => void;
+  onScan: (headers?: AuthTraceHeaders) => void;
   mode?: 'login' | 'register';
   iconOnly?: boolean;
 }
@@ -23,16 +28,18 @@ interface IProps {
 export default function WeChat(props: IProps) {
   const { onScan, mode = 'login', iconOnly = false } = props;
   const { t } = useTranslation();
+  const { runWithConsent } = useAgreementConsent();
   const [params] = useSearchParams();
   const redirect = params.get('redirect');
   const isWeChat = navigator.userAgent.toLowerCase().includes('micromessenger');
   const useMiniProgramLaunch = isExternalMobileBrowser();
   const [launching, setLaunching] = useState(false);
 
-  const loginWithWeChat = () => {
+  const loginWithWeChat = (headers?: AuthTraceHeaders) => {
     if (isWeChat) {
       http
         .get('/wechat/auth-url', {
+          headers,
           params: {
             ...(redirect ? { redirect } : {}),
           },
@@ -44,18 +51,18 @@ export default function WeChat(props: IProps) {
           toast.error(error.message, { position: 'bottom-right' });
         });
     } else {
-      onScan(true);
+      onScan(headers);
     }
   };
 
-  const handleMiniProgramLaunch = async () => {
+  const handleMiniProgramLaunch = async (headers?: AuthTraceHeaders) => {
     if (launching) {
       return;
     }
 
     setLaunching(true);
     try {
-      const session = await prepareH5WechatOAuthState(redirect);
+      const session = await prepareH5WechatOAuthState(redirect, headers);
       launchWechatMiniProgram(
         () => {
           toast.error(t('login.wechat_h5_launch_failed'), {
@@ -87,8 +94,18 @@ export default function WeChat(props: IProps) {
 
   const button = (
     <Button
+      trackName="user_login_select"
       variant="outline"
-      onClick={useMiniProgramLaunch ? handleMiniProgramLaunch : loginWithWeChat}
+      onClick={() => {
+        const headers = captureAuthButton(mode, 'wechat');
+        runWithConsent(() => {
+          if (useMiniProgramLaunch) {
+            void handleMiniProgramLaunch(headers);
+          } else {
+            loginWithWeChat(headers);
+          }
+        });
+      }}
       disabled={useMiniProgramLaunch && launching}
       aria-label={iconOnly ? label : undefined}
       className={

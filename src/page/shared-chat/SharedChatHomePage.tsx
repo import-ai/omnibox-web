@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { ShareResourcePicker } from '@/components/resourcePicker';
 import { Typewriter } from '@/components/typewriter';
+import { beginHomeChat, finishChat } from '@/lib/chatBusinessEvents';
 import { http } from '@/lib/request';
 import { setDocumentTitle } from '@/lib/utils';
 import ChatArea from '@/page/chat/chat-input';
@@ -30,6 +31,7 @@ export default function SharedChatHomePage() {
   }, [t]);
 
   const sendMessage = ({
+    traceparent,
     query,
     edition,
     level,
@@ -39,12 +41,20 @@ export default function SharedChatHomePage() {
     displayParts,
     approvalMode,
   }: SendMessageParams) => {
+    const businessRequestId = beginHomeChat('conversation', traceparent);
     return http
-      .post(`/shares/${shareId}/conversations`)
+      .post(
+        `/shares/${shareId}/conversations`,
+        ...(traceparent
+          ? ([undefined, { headers: { traceparent } }] as const)
+          : ([] as const))
+      )
       .then((conversation: ConversationEntity) => {
         sessionStorage.setItem(
           'shared-chat-create-payload',
           JSON.stringify({
+            ...(businessRequestId && { businessRequestId }),
+            ...(traceparent && { traceparent }),
             mode,
             query,
             edition,
@@ -59,6 +69,10 @@ export default function SharedChatHomePage() {
           } as ChatCreatePayload)
         );
         navigate(`/s/${shareId}/chat/${conversation.id}`);
+      })
+      .catch(error => {
+        finishChat(businessRequestId, 'failed');
+        throw error;
       });
   };
 
@@ -75,6 +89,7 @@ export default function SharedChatHomePage() {
           imageUploadDisabled
           imageUploadDisabledReason={t('chat.image.share_unsupported')}
           key={`share-home:${shareId}`}
+          composerSurface="home"
           messages={[]}
           navigatePrefix={`/s/${shareId}`}
           approvalModeResetKey={`share-home:${shareId}`}

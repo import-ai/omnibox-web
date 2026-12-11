@@ -1,9 +1,10 @@
 import './thinkingLevelSelector.css';
 
 import { Check, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { BehaviorExposure } from '@/components/BehaviorExposure';
 import {
   Tooltip,
   TooltipContent,
@@ -15,6 +16,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/Popover';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
 import { composerControlHoverClass } from './composerControlClass';
@@ -26,23 +28,46 @@ import {
 } from './useThinkingLevel';
 
 interface Props {
+  surface?: 'home' | 'conversation';
   config: ThinkingConfig;
   group: ThinkingGroup;
   onGroupChange: (group: ThinkingGroup) => void;
+  onProLocked?: () => void;
   value: ThinkingSelection;
   onChange: (level: string) => void;
+  onLevelCommit?: (level: string) => void;
   disabled?: boolean;
   proLocked?: boolean;
   proUnsupported?: boolean;
   basicUnsupported?: boolean;
 }
 
+function ModelStrengthPanel({
+  active,
+  children,
+  ...props
+}: ComponentProps<typeof PopoverContent> & { active: boolean }) {
+  return (
+    <BehaviorExposure target="model_strength_panel" active={active}>
+      <PopoverContent
+        data-product-dialog="chat_thinking_settings_dialog"
+        {...props}
+      >
+        {children}
+      </PopoverContent>
+    </BehaviorExposure>
+  );
+}
+
 export default function ThinkingLevelSelector({
   config,
+  surface,
   group,
   onGroupChange,
+  onProLocked,
   value,
   onChange,
+  onLevelCommit,
   disabled,
   proLocked = false,
   proUnsupported = false,
@@ -50,18 +75,22 @@ export default function ThinkingLevelSelector({
 }: Props) {
   const { t } = useTranslation();
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const options = config[group];
   if (!options) return null;
+  // Both signals mean the Pro tier needs a paywall: the namespace is not
+  // entitled to it, or its Kibble balance is exhausted. The row must stay
+  // clickable so the user can see why instead of a silent no-op.
+  const proNeedsPaywall = proLocked || proUnsupported;
   const visibleLevels = options.levels.filter(item => {
     if (group !== 'default') return true;
-    if ((proLocked || proUnsupported) && item.edition === 'pro') return false;
     if (basicUnsupported && item.edition === 'basic') return false;
     return true;
   });
   const defaultSliderHint =
     group !== 'default'
       ? undefined
-      : proLocked || proUnsupported
+      : proNeedsPaywall
         ? t('chat.agent_credits.compact_tooltip')
         : basicUnsupported
           ? t('chat.image.agent_1_1_unsupported')
@@ -75,14 +104,25 @@ export default function ThinkingLevelSelector({
   });
   const edition = t(`chat.model.${value.edition}`);
   const title = group === 'default' ? `${edition} ${label}` : label;
+  const commitSliderValue = (input: HTMLInputElement) => {
+    const next = visibleLevels[Number(input.value)];
+    if (!next) return;
+    const step = thinkingStep(next);
+    // A gated Pro step was never applied; keep the persisted value untouched.
+    if (proNeedsPaywall && step.startsWith('pro.')) return;
+    onLevelCommit?.(step);
+  };
   return (
     <Popover
+      open={panelOpen}
       onOpenChange={open => {
+        setPanelOpen(open);
         if (!open) setModelsOpen(false);
       }}
     >
       <PopoverTrigger asChild>
         <button
+          onClick={() => trackButtonClick('chat_thinking_open', { surface })}
           type="button"
           disabled={disabled}
           aria-label={`${t('chat.thinking_level')}: ${edition} ${label}`}
@@ -94,7 +134,9 @@ export default function ThinkingLevelSelector({
           {edition} {label}
         </button>
       </PopoverTrigger>
-      <PopoverContent
+      <ModelStrengthPanel
+        active={panelOpen}
+        onPointerDownOutside={onOverlayClose('chat_overlay_close', 'thinking')}
         side="top"
         align="end"
         sideOffset={8}
@@ -104,7 +146,13 @@ export default function ThinkingLevelSelector({
           <div className="space-y-1">
             <button
               type="button"
-              onClick={() => setModelsOpen(false)}
+              onClick={event => {
+                trackButtonClick('chat_model_close', { surface });
+                const handleClick = () => setModelsOpen(false);
+                if (typeof handleClick === 'function') {
+                  (handleClick as (value?: typeof event) => void)(event);
+                }
+              }}
               className="mb-2 flex items-center gap-2 p-2 text-sm text-muted-foreground"
             >
               <ChevronLeft className="size-4" />
@@ -114,20 +162,32 @@ export default function ThinkingLevelSelector({
               .filter(item => config[item])
               .map(item => {
                 const disabledReason =
-                  (proLocked || proUnsupported) && item === 'pro'
-                    ? t('chat.agent_credits.compact_tooltip')
-                    : basicUnsupported && item === 'basic'
-                      ? t('chat.image.agent_1_1_unsupported')
-                      : undefined;
+                  basicUnsupported && item === 'basic'
+                    ? t('chat.image.agent_1_1_unsupported')
+                    : undefined;
                 const button = (
                   <button
                     type="button"
                     disabled={Boolean(disabledReason)}
                     aria-pressed={group === item}
                     className="flex w-full items-center justify-between rounded-xl px-2 py-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-                    onClick={() => {
-                      onGroupChange(item);
-                      setModelsOpen(false);
+                    onClick={event => {
+                      trackButtonClick('chat_model_select', {
+                        surface,
+                        model: item,
+                      });
+                      if (proNeedsPaywall && item === 'pro') {
+                        onProLocked?.();
+                        setModelsOpen(false);
+                        return;
+                      }
+                      const handleClick = () => {
+                        onGroupChange(item);
+                        setModelsOpen(false);
+                      };
+                      if (typeof handleClick === 'function') {
+                        (handleClick as (value?: typeof event) => void)(event);
+                      }
                     }}
                   >
                     <span>
@@ -165,7 +225,13 @@ export default function ThinkingLevelSelector({
                 type="button"
                 aria-label={t('chat.model_tier')}
                 disabled={disabled}
-                onClick={() => setModelsOpen(true)}
+                onClick={event => {
+                  trackButtonClick('chat_model_open', { surface });
+                  const handleClick = () => setModelsOpen(true);
+                  if (typeof handleClick === 'function') {
+                    (handleClick as (value?: typeof event) => void)(event);
+                  }
+                }}
                 className="rounded-xl px-1 py-1 hover:bg-accent"
               >
                 <span className="flex items-center justify-center gap-1 text-base font-medium text-[#3098ff]">
@@ -184,7 +250,15 @@ export default function ThinkingLevelSelector({
                         type="button"
                         disabled={disabled}
                         aria-label={t('chat.restore_default')}
-                        onClick={() => onGroupChange('default')}
+                        onClick={event => {
+                          trackButtonClick('chat_model_refresh', { surface });
+                          const handleClick = () => onGroupChange('default');
+                          if (typeof handleClick === 'function') {
+                            (handleClick as (value?: typeof event) => void)(
+                              event
+                            );
+                          }
+                        }}
                         className={cn(
                           'rounded-full p-1.5',
                           composerControlHoverClass
@@ -240,17 +314,47 @@ export default function ThinkingLevelSelector({
                 }
                 aria-label={t('chat.thinking_level')}
                 aria-valuetext={`${edition} ${label}`}
-                onChange={event =>
-                  onChange(
-                    thinkingStep(visibleLevels[Number(event.target.value)])
-                  )
+                onChange={event => {
+                  const next = thinkingStep(
+                    visibleLevels[Number(event.target.value)]
+                  );
+                  trackButtonClick('chat_thinking_select', {
+                    surface,
+                    level: next,
+                  });
+                  if (proNeedsPaywall && next.startsWith('pro.')) {
+                    onProLocked?.();
+                    return;
+                  }
+                  onChange(next);
+                }}
+                onPointerUp={event => commitSliderValue(event.currentTarget)}
+                onPointerCancel={event =>
+                  commitSliderValue(event.currentTarget)
                 }
+                onKeyUp={event => {
+                  if (
+                    [
+                      'ArrowLeft',
+                      'ArrowRight',
+                      'ArrowUp',
+                      'ArrowDown',
+                      'Home',
+                      'End',
+                      'PageUp',
+                      'PageDown',
+                    ].includes(event.key)
+                  ) {
+                    commitSliderValue(event.currentTarget);
+                  }
+                }}
+                onBlur={event => commitSliderValue(event.currentTarget)}
                 className="relative block h-6 w-full cursor-pointer appearance-none rounded-full bg-transparent focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-500 disabled:cursor-default"
               />
             </div>
           </>
         )}
-      </PopoverContent>
+      </ModelStrengthPanel>
     </Popover>
   );
 }

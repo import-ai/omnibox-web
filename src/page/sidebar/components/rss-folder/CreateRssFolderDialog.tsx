@@ -3,10 +3,10 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/Button';
 import ActionDialog from '@/components/invite-dialog/ActionDialog';
 import { iconButtonHoverClassName } from '@/components/omnibox/IconButton';
+import { usePaywall } from '@/components/paywall/paywallContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/Label';
-import { UpgradeActionButton } from '@/components/upgrade-action-button';
 import { cn } from '@/lib/utils';
 import {
   resourceConditionFieldLabelClass,
@@ -21,6 +21,7 @@ import { useCreateRssFolderDialogState } from './useCreateRssFolderDialogState';
 export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
   const { open, confirmText, currentNamespace } = props;
   const state = useCreateRssFolderDialogState(props);
+  const { showPaywall } = usePaywall();
   const {
     t,
     namespaceId,
@@ -34,7 +35,7 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
     setConfirmCloseOpen,
     maxLinkCount,
     remainingLinkCount,
-    showUpgradeButton,
+    isBasic,
     canAddLink,
     disableAddMessage,
     canSubmit,
@@ -53,6 +54,13 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
   return (
     <>
       <ActionDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'rss_folder_form_dialog',
+          'data-dialog-params': JSON.stringify({
+            resource_id: props.currentResourceId,
+            mode: props.currentResourceId ? 'edit' : 'create',
+          }),
+        }}
         title={dialogTitle}
         open={open}
         onOpenChange={handleDialogOpenChange}
@@ -61,7 +69,17 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
         closeClassName="size-6"
         closeWrapperClassName="right-5 top-5"
         contentProps={{
+          ...{
+            'data-dialog-values': JSON.stringify({
+              feed_count: rows.filter(row => row.url.trim()).length,
+            }),
+          },
           onContextMenu: event => event.stopPropagation(),
+          closeDisabled: submitting,
+          outsideCloseTrackName: state.hasUnsavedChanges
+            ? undefined
+            : 'sidebar_overlay_close',
+          outsideCloseTarget: 'feed',
         }}
       >
         <div className="space-y-4">
@@ -91,33 +109,14 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2">
-            <Tooltip delayDuration={0}>
-              <TooltipTrigger asChild>
-                <span
-                  tabIndex={showUpgradeButton ? 0 : undefined}
-                  className="cursor-default whitespace-nowrap text-xs text-muted-foreground sm:text-sm"
-                >
-                  {t('rss_folder.create.remaining_links', {
-                    remaining: remainingLinkCount,
-                    total: maxLinkCount,
-                  })}
-                </span>
-              </TooltipTrigger>
-              {showUpgradeButton && (
-                <TooltipContent side="top">
-                  {t('rss_folder.create.link_limit_tooltip')}
-                </TooltipContent>
-              )}
-            </Tooltip>
-            {showUpgradeButton && (
-              <UpgradeActionButton
-                namespaceId={namespaceId}
-                hasPermission={currentNamespace?.is_owner !== false}
-                disabledReason={t('chat.trial.not_owner')}
-              />
-            )}
-          </div>
+          {!isBasic && (
+            <div className="text-right text-xs text-muted-foreground sm:text-sm">
+              {t('rss_folder.create.remaining_links', {
+                remaining: remainingLinkCount,
+                total: maxLinkCount,
+              })}
+            </div>
+          )}
 
           <div
             ref={linkListRef}
@@ -162,6 +161,7 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
                       </Label>
                       {rows.length > 1 && (
                         <Button
+                          trackName="sidebar_feed_delete"
                           type="button"
                           variant="ghost"
                           className="size-6 p-0 text-muted-foreground hover:text-foreground"
@@ -195,21 +195,34 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
             <TooltipTrigger asChild>
               <span className="inline-flex w-fit">
                 <Button
+                  trackName="sidebar_feed_create"
                   type="button"
                   variant="ghost"
                   className={cn(
                     iconButtonHoverClassName,
                     'h-8 gap-1 px-0 text-sm font-normal'
                   )}
-                  onClick={addLink}
-                  disabled={!canAddLink}
+                  disabled={!isBasic && !canAddLink}
+                  onClick={() => {
+                    if (!canAddLink) {
+                      if (!isBasic) return;
+                      showPaywall('rss_link_limit', {
+                        namespaceId,
+                        tier: currentNamespace?.tier,
+                        isOwner: currentNamespace?.is_owner,
+                        trigger: 'rss_folder_add_link',
+                      });
+                      return;
+                    }
+                    addLink();
+                  }}
                 >
                   <Plus className="size-4" />
                   {t('rss_folder.create.add_link')}
                 </Button>
               </span>
             </TooltipTrigger>
-            {!canAddLink && (
+            {!isBasic && !canAddLink && (
               <TooltipContent>{disableAddMessage}</TooltipContent>
             )}
           </Tooltip>

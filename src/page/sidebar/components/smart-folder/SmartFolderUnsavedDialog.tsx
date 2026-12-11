@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 interface SmartFolderUnsavedDialogProps {
   open: boolean;
@@ -23,7 +24,10 @@ export function SmartFolderUnsavedDialog(props: SmartFolderUnsavedDialogProps) {
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-[560px] sm:max-w-[560px]">
+      <AlertDialogContent
+        data-product-dialog="smart_folder_discard_dialog"
+        className="max-w-[560px] sm:max-w-[560px]"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t('smart_folder.create.unsaved_title')}
@@ -33,10 +37,20 @@ export function SmartFolderUnsavedDialog(props: SmartFolderUnsavedDialogProps) {
           </AlertDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="cancel-btn-outline">
+          <AlertDialogCancel
+            className="cancel-btn-outline"
+            onClick={() => trackButtonClick('sidebar_folder_cancel')}
+          >
             {t('cancel')}
           </AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{t('ok')}</AlertDialogAction>
+          <AlertDialogAction
+            onClick={() => {
+              trackButtonClick('sidebar_folder_confirm');
+              onConfirm();
+            }}
+          >
+            {t('ok')}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

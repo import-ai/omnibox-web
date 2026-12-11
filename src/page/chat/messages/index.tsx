@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next';
 import { ScrollText } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,25 +18,34 @@ import type {
 } from '@/page/chat/core/types/conversation';
 import { AssistantMessage } from '@/page/chat/messages/role/AssistantMessage';
 import { ToolMessage } from '@/page/chat/messages/role/ToolMessage';
-import { UserMessage } from '@/page/chat/messages/role/UserMessage';
+import {
+  type EditUserMessage,
+  UserMessage,
+} from '@/page/chat/messages/role/UserMessage';
 import { ConversationShareMessageRow } from '@/page/chat/share/ConversationShareMessageRow';
 import { useShareChatOnly } from '@/page/share/ShareChatOnlyContext';
 
 import { hasToolCalls } from '../conversation/conversationHistory';
 import { ProcessDetails } from '../conversation/ProcessDetails';
-import {
-  buildMessageDisplayItems,
-  getCollapsedProcessDurationSeconds,
-} from './messageGroups';
+import { formatAnswerDuration } from './answerTiming';
+import { resolveDecisionTurn } from './decisionTurn';
+import { buildMessageDisplayItems } from './messageGroups';
+
+export interface DecisionBusy {
+  id: string;
+  kind: 'retry' | 'reject';
+}
 
 interface IProps {
   conversation: ConversationDetail;
   messages: MessageDetail[];
   messageOperator: MessageOperator;
   onRegenerate: (messageId: string) => void;
-  onEdit: (messageId: string, newContent: string) => void;
+  onEdit: EditUserMessage;
   regeneratingParentId?: string | null;
   onShareMessage?: (messageId: string) => void;
+  decisionBusy?: DecisionBusy | null;
+  onRetryDecision?: (messageId: string) => void;
   shareSelection?: {
     isSelecting: boolean;
     messageGroupIds: ReadonlyMap<string, string>;
@@ -46,20 +54,75 @@ interface IProps {
   };
 }
 
-function DecisionReceipt({ message }: { message: MessageDetail }) {
+function DecisionReceipt({
+  message,
+  messages,
+  busy,
+  onRetryDecision,
+}: {
+  message: MessageDetail;
+  messages: MessageDetail[];
+  busy?: 'retry' | 'reject';
+  onRetryDecision?: (messageId: string) => void;
+}) {
   const { t } = useTranslation();
   if (message.status === MessageStatus.FAILED) return null;
-  const sending = [MessageStatus.PENDING, MessageStatus.STREAMING].includes(
-    message.status
-  );
+  const turn = resolveDecisionTurn(message, messages);
+  const spinner =
+    Boolean(busy) || ['sending', 'executing'].includes(turn.state);
+  let text: string;
+  if (busy)
+    text =
+      busy === 'reject'
+        ? 'chat.delivery.decision_rejecting'
+        : 'chat.delivery.decision_executing';
+  else
+    switch (turn.state) {
+      case 'sending':
+        text = 'chat.delivery.sending';
+        break;
+      case 'executing':
+        text = turn.hasApprove
+          ? 'chat.delivery.decision_executing'
+          : 'chat.delivery.decision_rejecting';
+        break;
+      case 'unknown':
+        text = 'chat.delivery.decision_unknown';
+        break;
+      case 'stopped':
+        text = 'chat.tool_stopped';
+        break;
+      case 'failed':
+        text = 'chat.delivery.decision_failed';
+        break;
+      case 'completed':
+        text =
+          turn.hasApprove && !turn.hasRejectedResult
+            ? 'chat.delivery.decision_completed'
+            : 'chat.delivery.decision_submitted';
+        break;
+    }
+  const canRetry =
+    Boolean(onRetryDecision) &&
+    turn.state === 'failed' &&
+    turn.canRetry &&
+    !busy;
   return (
     <div
-      role="status"
+      role={spinner ? 'status' : undefined}
       className="flex items-center gap-2 text-sm text-muted-foreground"
     >
-      {sending && <Spinner className="size-4" />}
-      {t(
-        sending ? 'chat.delivery.sending' : 'chat.delivery.decision_submitted'
+      {spinner && <Spinner className="size-4" />}
+      {t(text)}
+      {canRetry && (
+        <Button
+          trackName="chat_decision_retry"
+          variant="ghost"
+          size="sm"
+          onClick={() => onRetryDecision?.(message.id)}
+        >
+          {t('chat.delivery.decision_retry')}
+        </Button>
       )}
     </div>
   );
@@ -72,18 +135,29 @@ function renderMessage(
   conversation: ConversationDetail,
   messageOperator: MessageOperator,
   onRegenerate: (messageId: string) => void,
-  onEdit: (messageId: string, newContent: string) => void,
+  onEdit: EditUserMessage,
   isLastMessage: boolean,
   regeneratingParentId: string | null,
   hideActions: boolean,
-  onShareMessage?: (messageId: string) => void
+  expandProcessDetails: boolean,
+  onShareMessage?: (messageId: string) => void,
+  decisionBusy?: DecisionBusy | null,
+  onRetryDecision?: (messageId: string) => void,
+  stoppedAnswer = false
 ) {
   const openAIMessage = message.message;
   if (
     openAIMessage.role === OpenAIMessageRole.USER &&
     message.attrs?.tool_call?.decisions?.length
   ) {
-    return <DecisionReceipt message={message} />;
+    return (
+      <DecisionReceipt
+        message={message}
+        messages={messages}
+        busy={decisionBusy?.id === message.id ? decisionBusy.kind : undefined}
+        onRetryDecision={onRetryDecision}
+      />
+    );
   }
 
   if (
@@ -113,8 +187,11 @@ function renderMessage(
         isLastMessage={isLastMessage}
         regenerateDisabled={Boolean(regeneratingParentId)}
         regenerating={regeneratingParentId === parentId}
+        stoppedAnswer={stoppedAnswer}
         hideActions={hideActions}
+        expandProcessDetails={expandProcessDetails}
         onShare={onShareMessage}
+        busyDecisionId={decisionBusy?.id}
       />
     );
   }
@@ -122,27 +199,6 @@ function renderMessage(
     return <ToolMessage citations={citations} message={message} />;
   }
   return <></>;
-}
-
-function formatProcessDuration(seconds: number, t: TFunction) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const restSeconds = seconds % 60;
-  const parts: string[] = [];
-
-  if (hours > 0) {
-    parts.push(t('chat.messages.process.duration.hours', { count: hours }));
-  }
-  if (minutes > 0) {
-    parts.push(t('chat.messages.process.duration.minutes', { count: minutes }));
-  }
-  if (restSeconds > 0 || parts.length === 0) {
-    parts.push(
-      t('chat.messages.process.duration.seconds', { count: restSeconds })
-    );
-  }
-
-  return parts.join(' ');
 }
 
 function hasVisibleMessageContent(message: MessageDetail, chatOnly = false) {
@@ -220,6 +276,8 @@ export function Messages(props: IProps) {
     onEdit,
     regeneratingParentId = null,
     onShareMessage,
+    decisionBusy,
+    onRetryDecision,
     shareSelection,
   } = props;
 
@@ -296,15 +354,23 @@ export function Messages(props: IProps) {
     message => message.message.role !== OpenAIMessageRole.SYSTEM
   );
   const displayItems = buildMessageDisplayItems(filteredMessages);
-
   const lastAssistantId = filteredMessages.reduce((lastId, message) => {
     return message.message.role === OpenAIMessageRole.ASSISTANT
       ? message.id
       : lastId;
   }, '');
 
-  function renderMessageBlock(message: MessageDetail, isLastInList: boolean) {
-    if (!hasVisibleMessageContent(message, chatOnly)) {
+  function renderMessageBlock(
+    message: MessageDetail,
+    isLastInList: boolean,
+    {
+      isFinalReasoning = false,
+      expandProcessDetails = false,
+      stoppedAnswer = false,
+      hideProcessActions = false,
+    } = {}
+  ) {
+    if (!stoppedAnswer && !hasVisibleMessageContent(message, chatOnly)) {
       return null;
     }
 
@@ -313,11 +379,10 @@ export function Messages(props: IProps) {
       message.id === lastAssistantId;
     const isCompacting = message.attrs?.compact?.status === 'compacting';
     const shouldRenderMessage = !(isCompacting && !message.message.content);
-
     return (
       <div
         key={message.clientKey}
-        id={`message-${message.id}`}
+        id={`${isFinalReasoning ? 'process-message' : 'message'}-${message.id}`}
         className="scroll-mt-4"
       >
         {message.attrs?.compact && (
@@ -335,8 +400,12 @@ export function Messages(props: IProps) {
               onEdit,
               isLastAssistantMessage,
               regeneratingParentId,
-              Boolean(shareSelection?.isSelecting),
-              onShareMessage
+              hideProcessActions || Boolean(shareSelection?.isSelecting),
+              expandProcessDetails,
+              onShareMessage,
+              decisionBusy,
+              onRetryDecision,
+              stoppedAnswer
             );
             const groupId = shareSelection?.messageGroupIds.get(message.id);
 
@@ -362,11 +431,18 @@ export function Messages(props: IProps) {
                 code: message.attrs?.error_code,
                 status: message.attrs?.error_status,
               }}
+              conversationId={conversation.id}
+              messageId={message.id}
+              requestId={message.attrs?.client_request_id}
+              parentMessageId={message.parent_id}
+              channel={chatOnly ? 'web_share' : 'web'}
+              clientState="failed_message"
             />
             {message.message.role === OpenAIMessageRole.USER &&
               (message.attrs?.pending_query ||
                 Boolean(message.attrs?.tool_call?.decisions?.length)) && (
                 <Button
+                  trackName="chat_message_retry"
                   variant="ghost"
                   size="sm"
                   onClick={() =>
@@ -398,19 +474,26 @@ export function Messages(props: IProps) {
             <ProcessDetails
               key={`process_${item.messages[0].id}`}
               ids={item.messages.map(message => message.id)}
-              title={formatProcessDuration(
-                getCollapsedProcessDurationSeconds(
-                  item.messages,
-                  item.finalMessage
-                ),
-                t
-              )}
+              title={
+                item.stopped
+                  ? t('chat.messages.process.stopped')
+                  : (formatAnswerDuration(
+                      item.finalMessage,
+                      t,
+                      item.messages
+                    ) ?? t('chat.messages.process.details'))
+              }
             >
               {() =>
                 visibleProcessMessages.map((message, processIndex) =>
                   renderMessageBlock(
                     message,
-                    processIndex === visibleProcessMessages.length - 1
+                    processIndex === visibleProcessMessages.length - 1,
+                    {
+                      isFinalReasoning: message.id === item.finalMessage.id,
+                      expandProcessDetails: true,
+                      hideProcessActions: item.stopped,
+                    }
                   )
                 )
               }
@@ -420,7 +503,8 @@ export function Messages(props: IProps) {
 
         return renderMessageBlock(
           item.message,
-          index === displayItems.length - 1
+          index === displayItems.length - 1,
+          { stoppedAnswer: item.stoppedAnswer }
         );
       })}
     </div>

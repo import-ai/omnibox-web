@@ -26,7 +26,12 @@ export function Wrapper(props: IProps) {
     return (
       <>
         <Dialog open={open} onOpenChange={onOpen}>
-          <DialogContent className="w-[90%] max-w-7xl sm:max-w-7xl p-4 sm:w-1/2 sm:p-6">
+          <DialogContent
+            data-product-dialog="profile_wechat_bind_dialog"
+            outsideCloseTrackName="settings_overlay_close"
+            outsideCloseTarget="account"
+            className="w-[90%] max-w-7xl sm:max-w-7xl p-4 sm:w-1/2 sm:p-6"
+          >
             <DialogHeader className="hidden">
               <DialogTitle></DialogTitle>
               <DialogDescription></DialogDescription>

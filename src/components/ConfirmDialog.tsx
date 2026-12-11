@@ -11,9 +11,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
 interface ConfirmDialogProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   open: boolean;
   title: ReactNode;
   description?: ReactNode;
@@ -28,9 +33,12 @@ interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void | Promise<void>;
   onCancel?: () => void;
+  cancelTrackName?: string;
+  confirmTrackName?: string;
 }
 
 export function ConfirmDialog({
+  dialogAnalytics,
   open,
   title,
   description,
@@ -45,6 +53,8 @@ export function ConfirmDialog({
   onOpenChange,
   onConfirm,
   onCancel,
+  cancelTrackName,
+  confirmTrackName,
 }: ConfirmDialogProps) {
   const { t } = useTranslation();
   const handleOpenChange = (nextOpen: boolean) => {
@@ -57,6 +67,7 @@ export function ConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
+        {...dialogAnalytics}
         className={cn(
           'w-11/12 max-w-lg sm:max-w-lg bg-popover',
           contentClassName
@@ -77,6 +88,9 @@ export function ConfirmDialog({
               'cancel-btn-outline bg-transparent shadow-none',
               cancelClassName
             )}
+            onClick={() => {
+              if (cancelTrackName) trackButtonClick(cancelTrackName);
+            }}
           >
             {cancelText ?? t('cancel')}
           </AlertDialogCancel>
@@ -84,7 +98,10 @@ export function ConfirmDialog({
             variant={variant}
             className={cn('shadow-none', confirmClassName)}
             disabled={loading}
-            onClick={onConfirm}
+            onClick={() => {
+              if (confirmTrackName) trackButtonClick(confirmTrackName);
+              void onConfirm();
+            }}
           >
             {confirmText ?? t('ok')}
           </AlertDialogAction>

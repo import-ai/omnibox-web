@@ -7,8 +7,8 @@ import {
   SidebarRail,
   useSidebar,
 } from '@/components/ui/Sidebar';
-import useConfig from '@/hooks/useConfig';
 import { HostContentContext } from '@/hooks/hostContentContext';
+import useConfig from '@/hooks/useConfig';
 import { useIsMobile } from '@/hooks/useMobile';
 import useNamespaces from '@/hooks/useNamespaces';
 import useProNamespaces from '@/hooks/useProNamespaces';
@@ -132,6 +132,7 @@ export default function MainSidebar() {
         onOpenChange={setResourceSearchOpen}
       />
       <ConversationSearchDialog
+        entry="sidebar"
         namespaceId={namespaceId}
         open={conversationSearchOpen}
         onOpenChange={setConversationSearchOpen}

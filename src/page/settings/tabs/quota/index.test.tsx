@@ -25,8 +25,11 @@ jest.mock('@/hooks/useQuota', () => ({
 
 const renderedSections: StorageSectionProps[] = [];
 
+jest.mock('./CreditActivity', () => ({ CreditActivity: () => null }));
+jest.mock('@/components/omnibox/BillingRulesDialog', () => ({
+  BillingRulesDialog: () => null,
+}));
 jest.mock('./ExpandButton', () => ({ ExpandButton: () => null }));
-jest.mock('./Expiration', () => ({ Expiration: () => null }));
 jest.mock('./StorageSection', () => ({
   StorageSection: (props: StorageSectionProps) => {
     renderedSections.push(props);
@@ -92,7 +95,11 @@ describe('RemainQuota', () => {
   });
 
   it('shows loading without rendering a placeholder plan', async () => {
-    mockUseQuota.mockReturnValue({ data: null, loading: true });
+    mockUseQuota.mockReturnValue({
+      data: null,
+      loading: true,
+      refresh: jest.fn(),
+    });
 
     await act(async () =>
       root.render(<RemainQuota namespaceId="namespace-a" />)
@@ -104,7 +111,11 @@ describe('RemainQuota', () => {
   });
 
   it('renders no quota details when loading fails', async () => {
-    mockUseQuota.mockReturnValue({ data: null, loading: false });
+    mockUseQuota.mockReturnValue({
+      data: null,
+      loading: false,
+      refresh: jest.fn(),
+    });
 
     await act(async () =>
       root.render(<RemainQuota namespaceId="namespace-a" />)
@@ -113,7 +124,7 @@ describe('RemainQuota', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('renders the agent credits section after the doc parse one', async () => {
+  it('renders unified credits before storage', async () => {
     mockUseQuota.mockReturnValue({
       data: usage({
         agent_credits: {
@@ -125,6 +136,7 @@ describe('RemainQuota', () => {
         },
       }),
       loading: false,
+      refresh: jest.fn(),
     });
 
     await act(async () =>
@@ -132,16 +144,12 @@ describe('RemainQuota', () => {
     );
 
     expect(renderedSections.map(s => s.title)).toEqual([
+      'quota.credits_title',
       'quota.storage_usage',
-      'quota.audio_video_parse_usage',
-      'quota.doc_parse_usage',
-      'quota.agent_credits_usage',
     ]);
 
-    const credits = renderedSections[3];
-    expect(credits.current).toBe(
-      '1.2 quota.credit_unit / 6,800 quota.credit_unit'
-    );
+    const credits = renderedSections[0];
+    expect(credits.current).toBe('1.20 / 6,800.00 quota.credit_unit');
     expect(credits.currentTooltip).not.toBeUndefined();
     expect(credits.segments).toEqual([
       {
@@ -166,23 +174,69 @@ describe('RemainQuota', () => {
         show_members_usage: true,
       }),
       loading: false,
+      refresh: jest.fn(),
     });
 
     await act(async () =>
       root.render(<RemainQuota namespaceId="namespace-a" />)
     );
 
-    const credits = renderedSections[3];
-    expect(credits.current).toBe(
-      '2 quota.credit_unit / 6,800 quota.credit_unit'
-    );
+    const credits = renderedSections[0];
+    expect(credits.current).toBe('2.00 / 6,800.00 quota.credit_unit');
     expect(credits.segments.map(s => s.color)).toEqual([
       'bg-blue-500',
-      'bg-gray-300',
+      'bg-muted-foreground/40',
     ]);
     expect(credits.items.map(i => i.label)).toEqual([
       'quota.my_usage',
       'quota.other_users',
     ]);
   });
+
+  it.each(['basic', 'credits'] as const)(
+    'scrolls to the %s section after usage data loads',
+    async focusSection => {
+      jest.useFakeTimers();
+      const getElementById = jest.spyOn(document, 'getElementById');
+      const scrollIntoView = jest.fn();
+      document.body.append(container);
+      try {
+        mockUseQuota.mockReturnValue({
+          data: null,
+          loading: true,
+          refresh: jest.fn(),
+        });
+        const renderQuota = () =>
+          act(async () =>
+            root.render(
+              <RemainQuota
+                namespaceId="gift-space"
+                focusSection={focusSection}
+              />
+            )
+          );
+        await renderQuota();
+        jest.runOnlyPendingTimers();
+        expect(getElementById).not.toHaveBeenCalled();
+
+        mockUseQuota.mockReturnValue({
+          data: usage(),
+          loading: false,
+          refresh: jest.fn(),
+        });
+        await renderQuota();
+        const anchor = container.querySelector<HTMLElement>(
+          '#usage-gift-' + focusSection
+        )!;
+        anchor.scrollIntoView = scrollIntoView;
+        jest.runOnlyPendingTimers();
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+      } finally {
+        getElementById.mockRestore();
+        jest.useRealTimers();
+        container.remove();
+      }
+    }
+  );
 });

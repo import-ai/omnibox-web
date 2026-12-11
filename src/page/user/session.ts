@@ -1,7 +1,26 @@
+import { API_BASE_URL } from '@/const';
 import { http } from '@/lib/request';
 
 interface SessionResponse {
   uid: string;
+}
+
+export async function readSessionUser(
+  signal: AbortSignal,
+  bearerToken?: string
+): Promise<string | null> {
+  // Verify one credential at a time without invoking global auth handling.
+  const response = await fetch(`${API_BASE_URL}/user/me`, {
+    cache: 'no-store',
+    credentials: bearerToken ? 'omit' : 'same-origin',
+    ...(bearerToken && { headers: { Authorization: `Bearer ${bearerToken}` } }),
+    signal,
+  });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error('Could not verify the current user');
+  const { id } = (await response.json()) as { id?: unknown };
+  if (typeof id !== 'string' && typeof id !== 'number') return null;
+  return String(id);
 }
 
 /**

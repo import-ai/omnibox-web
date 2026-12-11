@@ -4,6 +4,10 @@ import { useParams } from 'react-router-dom';
 
 import useRssFolderLimits from '@/hooks/useRssFolderLimits';
 import { NamespaceTier } from '@/interface';
+import {
+  discardResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
 import { hasSiblingNameConflict } from '@/page/sidebar/components/smart-folder/createSmartFolderDialogHelpers';
 
 import type {
@@ -80,7 +84,7 @@ export function useCreateRssFolderDialogState({
   const maxLinkCount =
     limits?.linkLimit ?? (resolvedTier === 'premium' ? 10 : 1);
   const remainingLinkCount = Math.max(maxLinkCount - rows.length, 0);
-  const showUpgradeButton = resolvedTier === 'basic';
+  const isBasic = resolvedTier === 'basic';
   const canAddLink = rows.length < maxLinkCount;
   const disableAddMessage = t(
     resolvedTier === 'basic'
@@ -117,6 +121,8 @@ export function useCreateRssFolderDialogState({
   }, [open, initialValue]);
 
   const handleNameChange = (nextName: string) => {
+    if (currentResourceId && nextName !== name)
+      startResourceDraft(currentResourceId, 'edit');
     setName(nextName);
     setNameError(
       nextName.trim().length > MAX_RSS_FOLDER_NAME_LENGTH
@@ -271,6 +277,7 @@ export function useCreateRssFolderDialogState({
     getDialogSnapshot(name, rows) !== initialSnapshotRef.current;
 
   const closeDialog = () => {
+    if (currentResourceId) discardResourceDraft(currentResourceId, 'edit');
     setConfirmCloseOpen(false);
     onOpenChange(false);
   };
@@ -299,6 +306,7 @@ export function useCreateRssFolderDialogState({
 
   return {
     t,
+    hasUnsavedChanges,
     namespaceId,
     inputRef,
     linkListRef,
@@ -310,7 +318,7 @@ export function useCreateRssFolderDialogState({
     setConfirmCloseOpen,
     maxLinkCount,
     remainingLinkCount,
-    showUpgradeButton,
+    isBasic,
     canAddLink,
     disableAddMessage,
     canSubmit,

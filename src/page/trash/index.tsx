@@ -22,6 +22,7 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import useApp from '@/hooks/useApp';
 import { deleteResource } from '@/lib/deleteResource';
+import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import type { TreeNode } from '@/page/sidebar/store';
 
@@ -156,6 +157,7 @@ export function TrashPanel() {
   }, [open]);
 
   const handleSystemToggle = useCallback(() => {
+    trackButtonClick('trash_section_toggle');
     setSystemOpen(current => {
       const nextOpen = !current;
       if (!nextOpen) {
@@ -219,6 +221,7 @@ export function TrashPanel() {
                 <Popover open={open} onOpenChange={handleOpenChange}>
                   <PopoverTrigger asChild>
                     <SidebarMenuButton
+                      data-product-button="sidebar_trash_open_button"
                       className={cn('h-(--sidebar-row-height)', {
                         'bg-sidebar-accent text-sidebar-accent-foreground':
                           isOver,
@@ -233,6 +236,11 @@ export function TrashPanel() {
                     </SidebarMenuButton>
                   </PopoverTrigger>
                   <PopoverContent
+                    data-product-dialog="trash_dialog"
+                    onPointerDownOutside={onOverlayClose(
+                      'trash_overlay_close',
+                      'item'
+                    )}
                     className="flex w-[min(20rem,calc(100vw-2rem))] max-h-(--radix-popover-content-available-height) flex-col overflow-hidden p-3"
                     side={placement.side}
                     align={placement.align}
@@ -299,6 +307,7 @@ export function TrashPanel() {
         )}
       </SidebarGroup>
       <ConfirmPermanentDeleteDialog
+        resourceId={deleteItemId}
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
         onConfirm={handleConfirmDelete}

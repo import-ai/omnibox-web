@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
+import { trackButtonClick } from '@/lib/trackButtonClick';
+
 import { restoreInviteFromUrl, updateInviteParams } from './authInviteParams';
 import { InviteCodeDialog } from './InviteCodeDialog';
 import {
@@ -10,7 +12,7 @@ import {
   setStoredInviteRegistration,
 } from './registration';
 
-export function InviteCodeEntry() {
+export function InviteCodeEntry({ onOpen }: { onOpen?: () => void }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const linkedCode = params.get('invite_code') || '';
@@ -30,7 +32,11 @@ export function InviteCodeEntry() {
       <button
         type="button"
         className="w-full text-center text-sm text-blue-600 dark:text-blue-400 hover:underline"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          trackButtonClick('invite_referral_code_open');
+          onOpen?.();
+          setOpen(true);
+        }}
       >
         {code
           ? t('inviteReferral.code.confirmed', { code })

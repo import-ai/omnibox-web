@@ -10,6 +10,8 @@ import {
   failureKind,
   isWechatBrowser,
   leaveTo,
+  LOGIN_REDIRECT_KEY,
+  OAUTH_DELIVERY_KEY,
   OAUTH_STATE_KEY,
   safeRedirect,
 } from './loginLink';
@@ -90,6 +92,61 @@ describe('LoginLinkPage', () => {
       'https://open.weixin.qq.com/connect/oauth2/authorize?x=1'
     );
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('stores and strips the delivery token on first open, clearing stale values when absent', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/user/auth/login-link?delivery=signed.token'
+    );
+    get.mockResolvedValue({
+      auth_url: 'https://open.weixin.qq.com/connect/oauth2/authorize?x=1',
+      state: 'state-1',
+    });
+
+    await act(async () => root.render(<LoginLinkPage />));
+
+    expect(window.location.search).toBe('');
+    expect(window.sessionStorage.getItem(OAUTH_DELIVERY_KEY)).toBe(
+      'signed.token'
+    );
+
+    // A later plain login-link open without ?delivery clears the stale token.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    window.history.replaceState(null, '', '/user/auth/login-link');
+    await act(async () => root.render(<LoginLinkPage />));
+    expect(window.sessionStorage.getItem(OAUTH_DELIVERY_KEY)).toBeNull();
+  });
+
+  it('forwards the saved delivery token during OAuth callback and follows attribution redirect', async () => {
+    window.sessionStorage.setItem(OAUTH_STATE_KEY, 'state-1');
+    window.sessionStorage.setItem(OAUTH_DELIVERY_KEY, 'signed.token');
+    window.history.replaceState(
+      null,
+      '',
+      '/user/auth/login-link?code=wx-code&state=state-1'
+    );
+    post.mockResolvedValue({
+      id: 'user-1',
+      access_token: 'jwt',
+      redirect:
+        '/zh-cn/pricing?namespace=ns-1&entry=wechat_oa_expiry&delivery_id=del-1&expiry_phase=UPCOMING',
+    });
+
+    await act(async () => root.render(<LoginLinkPage />));
+
+    expect(window.sessionStorage.getItem(OAUTH_DELIVERY_KEY)).toBeNull();
+    expect(post).toHaveBeenCalledWith(
+      '/wechat-oa/login',
+      { code: 'wx-code', state: 'state-1', delivery: 'signed.token' },
+      { mute: true }
+    );
+    expect(setGlobalCredential).toHaveBeenCalledWith('user-1', 'jwt');
+    expect(leaveTo).toHaveBeenCalledWith(
+      '/zh-cn/pricing?namespace=ns-1&entry=wechat_oa_expiry&delivery_id=del-1&expiry_phase=UPCOMING'
+    );
   });
 
   it('asks to open the link in WeChat outside WeChat', async () => {
@@ -215,5 +272,65 @@ describe('LoginLinkPage', () => {
     expect(safeRedirect('//evil.example')).toBe('/zh-cn/pricing');
     expect(safeRedirect('https://evil.example')).toBe('/zh-cn/pricing');
     expect(safeRedirect(undefined)).toBe('/zh-cn/pricing');
+  });
+
+  it('saves a whitelisted reminder redirect before leaving for WeChat', async () => {
+    const target = `/user/reminder/${'a'.repeat(32)}`;
+    window.history.replaceState(
+      null,
+      '',
+      `/user/auth/login-link?redirect=${encodeURIComponent(target)}`
+    );
+    get.mockResolvedValue({
+      auth_url: 'https://open.weixin.qq.com/connect/oauth2/authorize?x=1',
+      state: 'state-1',
+    });
+
+    await act(async () => root.render(<LoginLinkPage />));
+
+    expect(window.sessionStorage.getItem(LOGIN_REDIRECT_KEY)).toBe(target);
+    expect(leaveTo).toHaveBeenCalledWith(
+      'https://open.weixin.qq.com/connect/oauth2/authorize?x=1'
+    );
+  });
+
+  it('does not save a redirect outside the reminder whitelist', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/user/auth/login-link?redirect=${encodeURIComponent('/namespace-a')}`
+    );
+    get.mockResolvedValue({
+      auth_url: 'https://open.weixin.qq.com/connect/oauth2/authorize?x=1',
+      state: 'state-1',
+    });
+
+    await act(async () => root.render(<LoginLinkPage />));
+
+    expect(window.sessionStorage.getItem(LOGIN_REDIRECT_KEY)).toBeNull();
+    expect(leaveTo).toHaveBeenCalledWith(
+      'https://open.weixin.qq.com/connect/oauth2/authorize?x=1'
+    );
+  });
+
+  it('restores the saved reminder redirect after silent sign-in', async () => {
+    const target = `/user/reminder/${'a'.repeat(32)}`;
+    window.sessionStorage.setItem(LOGIN_REDIRECT_KEY, target);
+    window.sessionStorage.setItem(OAUTH_STATE_KEY, 'state-1');
+    window.history.replaceState(
+      null,
+      '',
+      '/user/auth/login-link?code=wx-code&state=state-1'
+    );
+    post.mockResolvedValue({
+      id: 'user-1',
+      access_token: 'jwt',
+      redirect: '/zh-cn/pricing?namespace=ns-1',
+    });
+
+    await act(async () => root.render(<LoginLinkPage />));
+
+    expect(leaveTo).toHaveBeenCalledWith(target);
+    expect(window.sessionStorage.getItem(LOGIN_REDIRECT_KEY)).toBeNull();
   });
 });

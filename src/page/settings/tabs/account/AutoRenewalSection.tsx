@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Spinner } from '@/components/ui/Spinner';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import {
   type AutoRenewal,
@@ -81,6 +82,7 @@ function EnabledRenewal({
       </div>
       {canCancel && (
         <Button
+          trackName="settings_renewal_cancel"
           variant="destructive"
           className="shrink-0 self-start sm:self-center"
           disabled={isProcessing}
@@ -141,7 +143,10 @@ function CancelDialog({
   };
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-md sm:max-w-md">
+      <AlertDialogContent
+        data-product-dialog="auto_renewal_cancel_dialog"
+        className="max-w-md sm:max-w-md"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t('namespace.auto_renewal.confirm_title')}
@@ -155,7 +160,10 @@ function CancelDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={canceling}>
+          <AlertDialogCancel
+            disabled={canceling}
+            onClick={() => trackButtonClick('settings_renewal_cancel')}
+          >
             {t('cancel')}
           </AlertDialogCancel>
           <AlertDialogAction
@@ -163,6 +171,7 @@ function CancelDialog({
             disabled={canceling}
             onClick={event => {
               event.preventDefault();
+              trackButtonClick('settings_renewal_confirm');
               handleCancel();
             }}
           >

@@ -33,7 +33,21 @@ export function AlreadyBoundDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[90%] max-h-[90svh] overflow-y-auto rounded-md max-w-md sm:max-w-md">
+      <DialogContent
+        data-business-target="application_binding"
+        data-business-app={appId}
+        data-product-dialog="app_already_bound_dialog"
+        data-dialog-params={JSON.stringify({
+          app_id: appId,
+          entry: location.pathname.includes('/invite-referral')
+            ? 'referral'
+            : 'settings',
+        })}
+        outsideCloseTrackName="settings_overlay_close"
+        outsideCloseTarget="binding"
+        closeTrackProps={{ app_id: appId, action: 'already_bound' }}
+        className="w-[90%] max-h-[90svh] overflow-y-auto rounded-md max-w-md sm:max-w-md"
+      >
         <DialogHeader>
           <DialogTitle>{t('applications.already_bound.title')}</DialogTitle>
           <DialogDescription>

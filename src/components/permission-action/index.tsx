@@ -17,6 +17,7 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import { Permission } from '@/interface';
 import { http } from '@/lib/request';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import Action, { ActionProps } from './Action';
 import { getData, getDisabledPermissions } from './data';
@@ -82,7 +83,11 @@ export default function PermissionAction(props: IProps) {
   const removePermission = () => {
     return http.delete(basePath).then(refetch);
   };
+  const permissionTrack = resource_id ? 'resource' : 'settings';
   const handleChange = (permission: Permission) => {
+    trackButtonClick(`${permissionTrack}_permission_select`, {
+      permission,
+    });
     if (ownerSelf) {
       const newIndex = data.findIndex(item => item.value === permission);
       if (newIndex > currentPermissionIndex) {
@@ -99,26 +104,36 @@ export default function PermissionAction(props: IProps) {
     }
     updatePermission(permission);
   };
-  const handleCancel = () => {
+  const resetPermission = () => {
     onPermission('full_access');
   };
+  const handleCancel = () => {
+    trackButtonClick(`${permissionTrack}_permission_cancel`);
+    resetPermission();
+  };
   const handleOk = () => {
+    trackButtonClick(`${permissionTrack}_permission_confirm`);
     onPermissioning(true);
     updatePermission(permission)
-      .then(handleCancel)
+      .then(resetPermission)
       .finally(() => {
         onPermissioning(false);
       });
   };
   const handleRemove = () => {
+    trackButtonClick(`${permissionTrack}_permission_remove`);
     if (me) {
       onRemove(true);
       return;
     }
     handleRemoveOk();
   };
-  const handleRemoveCancel = () => {
+  const closeRemoveDialog = () => {
     onRemove(false);
+  };
+  const handleRemoveCancel = () => {
+    trackButtonClick(`${permissionTrack}_permission_cancel`);
+    closeRemoveDialog();
   };
   const handleGrant = () => {
     onGrant(true);
@@ -136,15 +151,13 @@ export default function PermissionAction(props: IProps) {
   };
   const handleRemoveOk = () => {
     if (alertWhenDelete) {
-      handleRemoveCancel();
+      closeRemoveDialog();
       handleGrant();
       return;
     }
     onRemoveing(true);
     removePermission()
-      .then(() => {
-        handleRemoveCancel();
-      })
+      .then(closeRemoveDialog)
       .finally(() => {
         onRemoveing(false);
       });
@@ -165,6 +178,10 @@ export default function PermissionAction(props: IProps) {
         disabled={disabled}
         disabledValues={disabledPermissions}
         className={className}
+        outsideCloseTrackName={
+          resource_id ? 'resource_overlay_close' : 'settings_overlay_close'
+        }
+        outsideCloseTarget="permission"
         onChange={handleChange}
         afterAddon={
           !canRemove || canNoAccess ? null : (
@@ -184,7 +201,10 @@ export default function PermissionAction(props: IProps) {
         }
       />
       <AlertDialog open={permission !== 'full_access'}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="permission_demote_dialog"
+          data-dialog-params={JSON.stringify({ resource_id, permission })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t('permission.demote')}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -200,7 +220,10 @@ export default function PermissionAction(props: IProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={remove}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="permission_remove_dialog"
+          data-dialog-params={JSON.stringify({ resource_id })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{removeSelfLabel}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -220,21 +243,33 @@ export default function PermissionAction(props: IProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={ownerOnly}>
-        <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+        <AlertDialogContent
+          data-product-dialog="permission_owner_required_dialog"
+          data-dialog-params={JSON.stringify({ resource_id })}
+          className="w-[85%] max-w-sm sm:max-w-sm"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('permission.owner_full_access_required')}
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogAction onClick={() => setOwnerOnly(false)}>
+            <AlertDialogAction
+              onClick={() => {
+                trackButtonClick(`${permissionTrack}_permission_confirm`);
+                setOwnerOnly(false);
+              }}
+            >
               {t('ok')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={grant}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          data-product-dialog="permission_grant_dialog"
+          data-dialog-params={JSON.stringify({ resource_id })}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('permission.grant_permission')}
@@ -244,7 +279,10 @@ export default function PermissionAction(props: IProps) {
             <AlertDialogAction
               className="w-full"
               disabled={granting}
-              onClick={handleGrantOk}
+              onClick={() => {
+                trackButtonClick(`${permissionTrack}_permission_confirm`);
+                handleGrantOk();
+              }}
             >
               {granting && <Spinner />}
               {t('permission.ok')}

@@ -40,6 +40,7 @@ import {
   withCaptchaParam,
 } from '@/lib/captcha';
 import { http } from '@/lib/request';
+import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { phoneSchema } from '@/lib/validationSchemas';
 import { OtpInput } from '@/page/user/components/OtpInput';
@@ -197,6 +198,7 @@ export function InvitePhoneBindingDialog({
     >
       <DialogPortal>
         <DialogPrimitive.Content
+          data-product-dialog="referral_phone_binding_dialog"
           className="fixed inset-0 z-50 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none border-0 bg-background p-4 shadow-none outline-hidden"
           onOpenAutoFocus={event => event.preventDefault()}
           onCloseAutoFocus={event => event.preventDefault()}
@@ -231,19 +233,33 @@ export function InvitePhoneBindingDialog({
                 <button
                   type="button"
                   className="absolute right-[18px] top-[15px] z-30 text-[14px] font-normal leading-[23px] text-muted-foreground hover:text-foreground"
-                  onClick={skip}
+                  onClick={event => {
+                    trackButtonClick('invite_referral_phone_close');
+                    const handleClick = skip;
+                    if (typeof handleClick === 'function') {
+                      (handleClick as (value?: typeof event) => void)(event);
+                    }
+                  }}
                 >
                   {t('inviteReferral.phoneBinding.skip')}
                 </button>
                 {step === 'phone' ? (
                   <>
-                    <div className="flex items-end gap-2 px-5 pt-16 sm:hidden">
+                    {/* The header ends at the input edge and clips the cat there. */}
+                    <div className="relative mx-5 flex items-end gap-2 overflow-hidden pt-16 sm:mx-auto sm:min-h-[146px] sm:w-[335px] sm:items-start sm:pl-[120px] sm:pt-[53px]">
                       <img
                         src={isDark ? bindPhoneCatDark : bindPhoneCatLight}
                         alt=""
-                        className="relative z-0 h-24 w-[84px] shrink-0 translate-y-6 object-contain object-bottom"
+                        width={isDark ? 95 : 89}
+                        height={isDark ? 99 : 93}
+                        className={cn(
+                          'pointer-events-none h-24 w-[84px] shrink-0 translate-y-6 object-contain object-bottom sm:absolute sm:translate-y-0',
+                          isDark
+                            ? 'sm:-bottom-[27px] sm:left-[9px] sm:h-[99px] sm:w-[95px]'
+                            : 'sm:-bottom-[24px] sm:left-[12px] sm:h-[93px] sm:w-[89px]'
+                        )}
                       />
-                      <div className="relative mb-4 min-w-0 flex-1">
+                      <div className="relative mb-4 min-w-0 flex-1 sm:mb-0 sm:max-w-[207px]">
                         <img
                           src={
                             isDark ? bindPhoneBubbleDark : bindPhoneBubbleLight
@@ -251,39 +267,14 @@ export function InvitePhoneBindingDialog({
                           alt=""
                           className="pointer-events-none absolute inset-0 h-full w-full"
                         />
-                        <p className="relative py-4 pl-6 pr-4 text-sm font-medium leading-[18px] text-muted-foreground dark:text-foreground">
+                        <p className="relative py-4 pl-6 pr-4 text-sm font-medium leading-[18px] text-muted-foreground sm:min-h-[71px] sm:pl-[41px] sm:pr-5 dark:text-foreground">
                           {t('inviteReferral.phoneBinding.bubble')}
                         </p>
                       </div>
                     </div>
-                    <img
-                      src={isDark ? bindPhoneCatDark : bindPhoneCatLight}
-                      alt=""
-                      width={isDark ? 95 : 89}
-                      height={isDark ? 99 : 93}
-                      className={cn(
-                        'pointer-events-none absolute z-0 hidden object-contain sm:block',
-                        isDark
-                          ? 'left-[97px] top-[74px] h-[99px] w-[95px]'
-                          : 'left-[100px] top-[77px] h-[93px] w-[89px]'
-                      )}
-                    />
-                    <div className="pointer-events-none absolute left-[208px] top-[53px] z-20 hidden h-[71px] w-[215px] sm:block">
-                      <img
-                        src={
-                          isDark ? bindPhoneBubbleDark : bindPhoneBubbleLight
-                        }
-                        alt=""
-                        width={207}
-                        height={71}
-                      />
-                      <p className="absolute left-[41px] top-[17px] w-[146px] text-[14px] font-medium leading-[18px] text-muted-foreground dark:text-foreground">
-                        {t('inviteReferral.phoneBinding.bubble')}
-                      </p>
-                    </div>
                     <Form {...form}>
                       <form
-                        className="relative z-10 mx-5 min-w-0 pb-5 sm:ml-[88px] sm:mr-0 sm:w-[335px] sm:pt-[146px]"
+                        className="mx-5 min-w-0 pb-5 sm:mx-auto sm:w-[335px]"
                         onSubmit={form.handleSubmit(
                           values => void handleSendCode(values.phone)
                         )}
@@ -297,6 +288,7 @@ export function InvitePhoneBindingDialog({
                                 <PhoneNumberInput
                                   value={field.value as never}
                                   onChange={field.onChange}
+                                  trackName="invite_referral_country_open"
                                   disabled={sending}
                                   placeholder={t('phone.enter_phone')}
                                   allowedCountries={allowedCountries}
@@ -309,6 +301,7 @@ export function InvitePhoneBindingDialog({
                           )}
                         />
                         <Button
+                          trackName="invite_referral_phone_submit"
                           type="submit"
                           className="mt-5 h-[49px] w-full rounded-lg bg-primary text-[14px] font-medium"
                           loading={sending}
@@ -345,6 +338,7 @@ export function InvitePhoneBindingDialog({
                         />
                       </div>
                       <Button
+                        trackName="invite_referral_phone_confirm"
                         type="button"
                         className="mt-[30px] h-[49px] w-full rounded-lg bg-primary text-[15px] font-medium leading-[23px]"
                         loading={submitting}
@@ -361,7 +355,15 @@ export function InvitePhoneBindingDialog({
                           <button
                             type="button"
                             className="font-medium text-foreground hover:underline"
-                            onClick={() => void handleResendCode()}
+                            onClick={event => {
+                              trackButtonClick('invite_referral_phone_retry');
+                              const handleClick = () => void handleResendCode();
+                              if (typeof handleClick === 'function') {
+                                (handleClick as (value?: typeof event) => void)(
+                                  event
+                                );
+                              }
+                            }}
                             disabled={isResending || captcha.running}
                           >
                             {t('phone.resend')}

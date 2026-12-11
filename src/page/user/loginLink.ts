@@ -1,5 +1,46 @@
 export const PRICING_PATH = '/zh-cn/pricing';
 export const OAUTH_STATE_KEY = 'wechat_oa_login_state';
+export const OAUTH_DELIVERY_KEY = 'wechat_oa_login_delivery';
+export const LOGIN_REDIRECT_KEY = 'wechat_oa_login_redirect';
+
+/** The one post-login target that may survive the WeChat OAuth roundtrip. */
+export const REMINDER_REDIRECT_PATTERN =
+  /^\/user\/reminder\/[A-Za-z0-9_-]{32}$/;
+
+export function isReminderRedirect(value: unknown): value is string {
+  return typeof value === 'string' && REMINDER_REDIRECT_PATTERN.test(value);
+}
+
+/**
+ * Save the link page's whitelisted `redirect` query before leaving for
+ * WeChat; the OAuth callback returns without it.
+ */
+export function saveLoginRedirect() {
+  let target: string | null = null;
+  try {
+    const value = new URLSearchParams(window.location.search).get('redirect');
+    if (isReminderRedirect(value)) target = value;
+  } catch {
+    target = null;
+  }
+  try {
+    if (target) window.sessionStorage.setItem(LOGIN_REDIRECT_KEY, target);
+    else window.sessionStorage.removeItem(LOGIN_REDIRECT_KEY);
+  } catch {
+    // Without storage the login falls back to the backend's safe redirect.
+  }
+}
+
+/** The saved target, consumed once so a later login does not reuse it. */
+export function takeLoginRedirect(): string | null {
+  try {
+    const saved = window.sessionStorage.getItem(LOGIN_REDIRECT_KEY);
+    window.sessionStorage.removeItem(LOGIN_REDIRECT_KEY);
+    return isReminderRedirect(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
 
 export type LoginLinkFailure =
   'not_wechat' | 'not_bound' | 'not_owner' | 'too_frequent' | 'failed';
@@ -30,6 +71,44 @@ export function saveOAuthState(state: string) {
     window.sessionStorage.setItem(OAUTH_STATE_KEY, state);
   } catch {
     // Without storage the callback cannot match and shows the failure.
+  }
+}
+
+/**
+ * Reads an optional signed expiry-card `delivery` token from the first-open
+ * URL, strips it from the address bar, and stores it across the WeChat OAuth
+ * round-trip (clearing any stale value when absent).
+ */
+export function captureDeliveryTokenFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const delivery = params.get('delivery')?.trim() ?? '';
+  if (params.has('delivery')) {
+    params.delete('delivery');
+    const search = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${search ? `?${search}` : ''}`
+    );
+  }
+  try {
+    if (delivery) {
+      window.sessionStorage.setItem(OAUTH_DELIVERY_KEY, delivery);
+    } else {
+      window.sessionStorage.removeItem(OAUTH_DELIVERY_KEY);
+    }
+  } catch {
+    // Attribution is optional; login must continue without sessionStorage.
+  }
+}
+
+export function takeSavedDeliveryToken(): string | null {
+  try {
+    const saved = window.sessionStorage.getItem(OAUTH_DELIVERY_KEY);
+    window.sessionStorage.removeItem(OAUTH_DELIVERY_KEY);
+    return saved?.trim() || null;
+  } catch {
+    return null;
   }
 }
 

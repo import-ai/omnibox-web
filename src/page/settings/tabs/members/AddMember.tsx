@@ -134,6 +134,7 @@ export default function AddMember(props: AddMemberProps) {
       <PopoverAnchor asChild>
         <div className="w-full">
           <SettingPageButton
+            trackName="settings_member_open"
             className="mt-2 w-full"
             onClick={() => onOpen(true)}
           >
@@ -144,6 +145,12 @@ export default function AddMember(props: AddMemberProps) {
       </PopoverAnchor>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
+          data-product-dialog="member_group_add_people_dialog"
+          data-dialog-values={JSON.stringify({
+            member_count: value.filter(v => !isEmail(v.value)).length,
+            invite_count: value.filter(v => isEmail(v.value)).length,
+          })}
+          data-dialog-params={JSON.stringify({ group_id })}
           ref={setContent}
           side="bottom"
           align="start"
@@ -154,6 +161,9 @@ export default function AddMember(props: AddMemberProps) {
         >
           <MultipleSelector
             value={value}
+            removeTrackName="settings_member_remove"
+            clearTrackName="settings_member_delete"
+            selectTrackName="settings_member_select"
             hideClearAllButton
             onChange={onChange}
             inputValue={inputValue}
@@ -169,6 +179,7 @@ export default function AddMember(props: AddMemberProps) {
             afterAddon={
               <div className="absolute top-1 right-1">
                 <Button
+                  trackName="settings_member_create"
                   size="sm"
                   disabled={loading}
                   onClick={handleAddMember}

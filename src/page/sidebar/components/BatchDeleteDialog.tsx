@@ -34,6 +34,12 @@ export default function BatchDeleteDialog({
 
   return (
     <ConfirmDialog
+      dialogAnalytics={{
+        'data-product-dialog': 'resource_batch_delete_dialog',
+        'data-dialog-params': JSON.stringify({
+          selected_count: selection.selectedCount,
+        }),
+      }}
       open={open}
       title={t(titleKey, { count: selection.selectedCount })}
       description={t(descriptionKey, {
@@ -42,6 +48,8 @@ export default function BatchDeleteDialog({
       confirmText={t('batch.delete')}
       loading={loading}
       variant="destructive"
+      cancelTrackName="sidebar_batch_cancel"
+      confirmTrackName="sidebar_batch_confirm"
       onOpenChange={nextOpen => {
         if (!nextOpen) {
           onCancel();

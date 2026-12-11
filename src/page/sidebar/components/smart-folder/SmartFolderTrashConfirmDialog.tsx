@@ -11,6 +11,7 @@ import {
 } from '@/components/omnibox/Dialog';
 
 interface SmartFolderTrashConfirmDialogProps {
+  resourceId?: string | null;
   open: boolean;
   retentionDays?: number;
   count?: number;
@@ -26,7 +27,13 @@ export function SmartFolderTrashConfirmDialog(
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[520px] sm:max-w-[520px] [&>button]:hidden">
+      <DialogContent
+        data-product-dialog="smart_folder_trash_dialog"
+        data-dialog-params={JSON.stringify({ resource_id: props.resourceId })}
+        outsideCloseTrackName="sidebar_overlay_close"
+        outsideCloseTarget="smart_folder"
+        className="max-w-[520px] sm:max-w-[520px] [&>button]:hidden"
+      >
         <DialogHeader>
           <DialogTitle className="pb-2">
             {t('smart_folder.trash.title', { count })}
@@ -37,6 +44,7 @@ export function SmartFolderTrashConfirmDialog(
         </DialogHeader>
         <DialogFooter>
           <Button
+            trackName="sidebar_folder_cancel"
             variant="outline"
             className="cancel-btn-outline"
             onClick={() => onOpenChange(false)}
@@ -44,6 +52,7 @@ export function SmartFolderTrashConfirmDialog(
             {t('cancel')}
           </Button>
           <Button
+            trackName="sidebar_folder_delete"
             variant="destructive"
             onClick={() => {
               onConfirm();

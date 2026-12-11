@@ -60,13 +60,17 @@ export function useChatAreaDraftLifecycle({
     ApprovalMode | undefined
   >(initialApprovalMode);
   const [query, setQuery] = useState(initialDraft?.query ?? initialQuery ?? '');
-  const defaultQueryRef = useRef(initialQuery ?? '');
-  const approvalMode: ApprovalMode =
-    selectedApprovalMode ??
-    (defaultQueryRef.current && query === defaultQueryRef.current
-      ? 'auto_approve'
-      : 'manual');
+  const defaultQueryRef = useRef(initialDraft ? '' : (initialQuery ?? ''));
   const queryEditedRef = useRef(Boolean(initialDraft));
+  const isOnboardingQuery =
+    !queryEditedRef.current &&
+    Boolean(
+      initialQuery &&
+      query === initialQuery &&
+      query === defaultQueryRef.current
+    );
+  const approvalMode: ApprovalMode =
+    selectedApprovalMode ?? (isOnboardingQuery ? 'auto_approve' : 'manual');
   const inputRef = useRef<ChatInputHandle>(null);
   const initialDraftPendingRef = useRef(Boolean(initialDraft));
   const initialDraftResourcesRestoredRef = useRef(false);
@@ -146,19 +150,17 @@ export function useChatAreaDraftLifecycle({
   }, [initialDraft, setSelectedResources]);
 
   useEffect(() => {
-    if (!initialQuery || queryEditedRef.current) {
+    if (
+      queryEditedRef.current ||
+      (query && query !== defaultQueryRef.current)
+    ) {
       return;
     }
 
-    setQuery(currentQuery => {
-      if (currentQuery) {
-        return currentQuery;
-      }
-
-      defaultQueryRef.current = initialQuery;
-      return initialQuery;
-    });
-  }, [initialQuery]);
+    const nextQuery = initialQuery ?? '';
+    defaultQueryRef.current = nextQuery;
+    setQuery(nextQuery);
+  }, [initialQuery, query]);
 
   useEffect(() => {
     setSelectedApprovalMode(initialApprovalMode);
@@ -205,6 +207,7 @@ export function useChatAreaDraftLifecycle({
   }, [draftScope, setSelectedResources]);
 
   return {
+    isOnboardingQuery,
     approvalMode,
     clearComposerAfterSend,
     composerInitialState,
