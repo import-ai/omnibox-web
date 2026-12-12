@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import {
@@ -7,6 +7,7 @@ import {
   SidebarRail,
   useSidebar,
 } from '@/components/ui/Sidebar';
+import { HostContentContext } from '@/hooks/hostContentContext';
 import useConfig from '@/hooks/useConfig';
 import { useIsMobile } from '@/hooks/useMobile';
 import useNamespaces from '@/hooks/useNamespaces';
@@ -29,6 +30,7 @@ import { Switcher } from './components/namespace-switcher';
 import { SidebarBrowseTabs } from './components/SidebarBrowseTabs';
 
 export default function MainSidebar() {
+  const hostContent = useContext(HostContentContext);
   const params = useParams();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -116,6 +118,7 @@ export default function MainSidebar() {
             onSearchResources={() => setResourceSearchOpen(true)}
           />
         </SidebarBrowseTabs>
+        {hostContent?.sidebarFooter}
         <FooterSidebar
           commercial={configLoading ? undefined : config.commercial}
           currentNamespace={currentProNamespace}
