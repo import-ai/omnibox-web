@@ -148,12 +148,15 @@ function Authorization({ code }: { code: string }) {
     setBusy(true);
     setSubmitError(false);
     try {
-      const res = await http.post('/agent-session/decide', {
-        auth_code: code,
-        approve,
-        namespace_id: ns,
-        attrs: { ...scope, note: note.trim(), permissions },
-      });
+      const payload = approve
+        ? {
+            auth_code: code,
+            approve: true,
+            namespace_id: ns,
+            attrs: { ...scope, note: note.trim(), permissions },
+          }
+        : { auth_code: code, approve: false };
+      const res = await http.post('/agent-session/decide', payload);
       setStatus(
         res.status === 'approved' && approve
           ? 'approved'

@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { http } from '@/lib/request';
+import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
 
 import AgentAuthorizePage from './AgentAuthorizePage';
 
@@ -103,17 +104,24 @@ it.each(['approved', 'denied', 'login', 'expired', 'processed', 'removed'])(
       await act(async () =>
         el.querySelectorAll('button')[approve ? 0 : 1].click()
       );
-      expect(post).toHaveBeenLastCalledWith(
-        '/agent-session/decide',
-        expect.objectContaining({
-          approve,
-          namespace_id: 'ns',
-          attrs: expect.objectContaining({
-            root_resource_id: 'personal',
-            permissions: [{ target: 'resources', permissions: ['read'] }],
-          }),
-        })
-      );
+      if (approve) {
+        expect(post).toHaveBeenLastCalledWith(
+          '/agent-session/decide',
+          expect.objectContaining({
+            approve: true,
+            namespace_id: 'ns',
+            attrs: expect.objectContaining({
+              root_resource_id: 'personal',
+              permissions: [{ target: 'resources', permissions: ['read'] }],
+            }),
+          })
+        );
+      } else {
+        expect(post).toHaveBeenLastCalledWith('/agent-session/decide', {
+          auth_code: 'a'.repeat(64),
+          approve: false,
+        });
+      }
       expect(el.textContent).toContain('agentSetup.' + state);
     } finally {
       await act(async () => root.unmount());
@@ -152,4 +160,14 @@ it('shows submit error without refetching info and allows retrying decide', asyn
     await act(async () => root.unmount());
     localStorage.clear();
   }
+});
+
+it('preserves /agent/authorize across post-login redirect without namespace check', async () => {
+  const resolver = jest.fn().mockResolvedValue(false);
+  const target = await getAuthSuccessRedirect(
+    '/agent/authorize?auth_code=' + 'b'.repeat(64),
+    { origin: 'https://www.omnibox.pro', namespaceAccessResolver: resolver }
+  );
+  expect(target).toBe('/agent/authorize?auth_code=' + 'b'.repeat(64));
+  expect(resolver).not.toHaveBeenCalled();
 });
