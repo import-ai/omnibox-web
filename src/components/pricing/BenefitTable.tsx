@@ -15,8 +15,8 @@ export function BenefitTable() {
       <h3 className="mb-0 text-[15px] font-semibold leading-[22px] text-foreground md:sr-only">
         {t('pricing.benefits.title')}
       </h3>
-      <div className="relative isolate pt-2 md:pt-12">
-        <div className="overflow-hidden rounded-lg border border-neutral-200 md:rounded-[20px]">
+      <div className="relative isolate pt-2 md:pt-12 md:[--pro-width:min(40%,212px)]">
+        <div className="overflow-hidden rounded-lg border border-neutral-200 md:grid md:min-h-[357px] md:auto-rows-fr md:rounded-[20px]">
           <BenefitRow
             label={
               <>
@@ -43,7 +43,7 @@ export function BenefitTable() {
             />
           ))}
         </div>
-        <div className="pointer-events-none absolute top-0 -bottom-2 right-0 z-10 w-[105px] rounded-xl bg-gradient-to-b from-neutral-900 to-neutral-700 shadow-[0_4px_10px_rgba(20,23,31,0.15)] md:top-[38px] md:-bottom-[9px] md:w-[212px] md:rounded-tl-lg md:rounded-tr-[15px] md:rounded-br-[15px] md:rounded-bl-[7px]">
+        <div className="pointer-events-none absolute top-0 -bottom-2 right-0 z-10 w-[105px] rounded-xl bg-gradient-to-b from-neutral-900 to-neutral-700 shadow-[0_4px_10px_rgba(20,23,31,0.15)] md:top-[38px] md:-bottom-[9px] md:w-[var(--pro-width)] md:rounded-tl-lg md:rounded-tr-[15px] md:rounded-br-[15px] md:rounded-bl-[7px]">
           <img
             src={catPeek}
             alt=""
@@ -75,7 +75,7 @@ function BenefitRow({
   return (
     <div
       className={cn(
-        'grid min-h-9 grid-cols-[minmax(0,1fr)_87px_105px] items-stretch py-2 text-xs leading-[18px] md:min-h-10 md:grid-cols-[minmax(0,1fr)_119px_212px] md:text-[11.5px] md:leading-4',
+        'grid min-h-9 grid-cols-[minmax(0,1fr)_87px_105px] items-stretch py-2 text-xs leading-[18px] md:grid-cols-[minmax(0,1fr)_min(23%,119px)_var(--pro-width)] md:text-[11.5px] md:leading-4',
         header
           ? 'bg-slate-100 font-semibold'
           : zebra

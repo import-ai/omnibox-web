@@ -35,7 +35,12 @@ export function PaymentPanel({
   const showCheckout = phase === 'idle' || phase === 'paying';
 
   return (
-    <section className="flex flex-col rounded-lg border border-neutral-200 bg-background px-4 pt-5 pb-3">
+    <section
+      className={cn(
+        'flex flex-col rounded-[8px] border border-neutral-200 bg-background px-4 pt-5 pb-3',
+        autoRenewal && showCheckout ? 'min-h-[326px]' : 'min-h-[314px]'
+      )}
+    >
       <div className="flex flex-col items-center">
         {phase === 'failed' ? (
           <FailedPayment
@@ -51,9 +56,13 @@ export function PaymentPanel({
         )}
       </div>
       {showCheckout && (
-        <div className="mt-2 text-center">
+        <div className="mt-auto pt-2 text-center">
           <p className="text-[10.5px] leading-[14px] font-medium text-slate-600">
-            {t('pricing.payment.amount_label')}
+            {autoRenewal
+              ? t('pricing.payment.auto_amount_label', {
+                  amount: formatYuan(amount),
+                })
+              : t('pricing.payment.amount_label')}
           </p>
           <p
             className={cn(
@@ -156,11 +165,13 @@ function FailedPayment({
       <p className="mt-3 text-lg font-medium text-red-600">
         {t('pricing.payment.failed')}
       </p>
-      <p className="mt-2 text-center text-sm text-neutral-500">{message}</p>
+      <p className="mt-2 text-center text-[13px] leading-5 font-medium text-neutral-500">
+        {message}
+      </p>
       <button
         type="button"
         onClick={onRetry}
-        className="mt-auto mb-2 h-9 w-full rounded-lg bg-foreground text-sm font-medium text-background"
+        className="mt-auto mb-2 h-9 w-full max-w-[260px] rounded-[8px] bg-foreground text-sm font-medium text-background"
       >
         {t('pricing.payment.retry')}
       </button>

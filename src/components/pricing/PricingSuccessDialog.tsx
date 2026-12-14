@@ -40,7 +40,7 @@ export function PricingSuccessDialog() {
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="pricing-light w-[360px] max-w-[calc(100vw-2rem)] gap-0 rounded-lg bg-background p-5 pt-8 text-center ring-1 ring-slate-200"
+        className="pricing-light w-[360px] max-w-[calc(100vw-2rem)] gap-0 rounded-[8px] bg-background p-5 text-center ring-1 ring-slate-200"
       >
         <button
           type="button"
@@ -57,19 +57,19 @@ export function PricingSuccessDialog() {
           height={63}
           className="mx-auto h-[63px] w-20 object-contain"
         />
-        <DialogTitle className="mt-3 text-[22px] font-medium leading-[30px] text-foreground">
+        <DialogTitle className="mt-[9px] text-[22px] font-medium leading-[30px] text-foreground">
           {t('pricing.success.title')}
         </DialogTitle>
-        <DialogDescription className="mt-2 text-sm font-medium text-blue-500">
+        <DialogDescription className="mt-[9px] text-sm leading-[21px] font-medium text-blue-500">
           {t('pricing.success.credited')}
         </DialogDescription>
-        <p className="mt-1 text-[13px] leading-5 text-slate-600">
+        <p className="mt-0.5 text-[13px] font-medium leading-5 text-slate-600">
           {t('pricing.success.hint')}
         </p>
         <button
           type="button"
           onClick={() => close('usage')}
-          className="mt-5 h-10 w-full rounded-lg bg-foreground text-sm font-medium text-neutral-50"
+          className="mt-[18px] h-10 w-full rounded-[8px] bg-foreground text-sm font-medium text-neutral-50"
         >
           {t('pricing.success.view')}
         </button>

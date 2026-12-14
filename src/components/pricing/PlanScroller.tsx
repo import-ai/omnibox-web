@@ -121,7 +121,7 @@ export function PlanScroller({ selectedId, onSelect }: PlanScrollerProps) {
                 revealCard(event.currentTarget);
               }}
               className={cn(
-                'relative flex h-[107px] w-[104px] shrink-0 flex-col overflow-hidden rounded-lg border text-center md:h-[118px] md:w-auto md:min-w-[200px] md:flex-1',
+                'relative flex h-[107px] w-[104px] shrink-0 flex-col overflow-hidden rounded-[8px] border text-center md:h-[118px] md:w-[200px]',
                 selected
                   ? 'border-foreground bg-neutral-50'
                   : 'border-neutral-300 bg-background'
@@ -135,7 +135,7 @@ export function PlanScroller({ selectedId, onSelect }: PlanScrollerProps) {
               </span>
               <span
                 className={cn(
-                  'absolute inset-x-0 bottom-0 flex h-[25px] items-center justify-center text-[11px] font-medium leading-4 md:text-xs',
+                  'absolute inset-x-0 bottom-0 flex h-[25px] items-center justify-center text-[11px] font-medium leading-4 md:text-xs md:leading-6',
                   selected
                     ? 'bg-foreground text-white'
                     : 'bg-neutral-100 text-neutral-600'

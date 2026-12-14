@@ -35,7 +35,7 @@ interface AddonSectionProps {
 
 export function AddonCards({ quantities, onChange }: AddonSectionProps) {
   return (
-    <div className="grid grid-cols-2 gap-2 pt-6 pb-[22px] md:mt-6 md:gap-[22px] md:py-0">
+    <div className="grid grid-cols-2 gap-2 pt-6 pb-[22px] md:mt-6 md:gap-[22px] md:py-0 md:pr-2">
       {(Object.keys(ADDON_COPY) as AddonSku[]).map(sku => (
         <AddonCard
           key={sku}
@@ -75,7 +75,7 @@ function AddonCard({
         }
       }}
       className={cn(
-        'relative flex h-[107px] cursor-pointer flex-col items-center overflow-hidden rounded-lg border bg-background pt-[18px] text-center md:h-[118px] md:pt-[25px]',
+        'relative flex h-[107px] cursor-pointer flex-col items-center overflow-hidden rounded-[8px] border bg-background pt-[18px] text-center md:h-[118px] md:pt-[25px]',
         selected ? 'border-foreground' : 'border-neutral-300'
       )}
     >
@@ -155,7 +155,7 @@ function StepperButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'flex size-4 items-center justify-center rounded-lg border disabled:opacity-45',
+        'flex size-4 items-center justify-center rounded-[8px] border disabled:opacity-45',
         selected
           ? 'border-transparent bg-background text-foreground'
           : 'border-current'
@@ -185,10 +185,10 @@ export function AddonDetails({
         <p className="text-xs leading-[21px] font-normal text-slate-600 md:text-sm md:leading-5">
           {t('pricing.addon.note_credits')}
         </p>
-        <p className="text-xs leading-[21px] font-normal text-slate-600 md:text-sm md:leading-5">
+        <p className="text-xs leading-[19px] font-normal text-slate-600 md:text-sm md:leading-5">
           {t('pricing.addon.note_storage')}
         </p>
-        <p className="text-xs leading-[21px] font-normal text-slate-600 md:text-sm md:leading-5">
+        <p className="text-xs leading-[19px] font-normal text-slate-600 md:text-sm md:leading-5">
           {t('pricing.addon.note_order')}
         </p>
       </div>
@@ -204,7 +204,7 @@ export function AddonDetails({
                   {t(ADDON_COPY[sku].line)} × {quantities[sku]}
                 </span>
                 <span className="shrink-0 font-semibold text-foreground">
-                  {formatYuan(quantities[sku] * ADDON_UNIT_PRICE[sku])}
+                  {formatYuan(quantities[sku] * ADDON_UNIT_PRICE[sku], true)}
                 </span>
               </div>
               <div className="hidden items-center text-sm leading-5 md:flex">

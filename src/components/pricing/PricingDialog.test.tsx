@@ -10,7 +10,9 @@ import { PricingProvider } from './PricingProvider';
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: { amount?: string }) =>
-      values?.amount ? `${values.amount} · pay` : key,
+      values?.amount && key !== 'pricing.payment.auto_amount_label'
+        ? `${values.amount} · pay`
+        : key,
     i18n: { language: 'zh-CN' },
   }),
 }));
@@ -139,28 +141,33 @@ describe('PricingDialog', () => {
     expect(container.textContent).toContain('¥ 369');
   });
 
-  it('reveals redeem after input and shows the invalid promo copy', async () => {
+  it('clears the invalid promo message as soon as the code changes', async () => {
     await renderDialog();
     const input = container.querySelector('input');
     expect(input).toBeTruthy();
     expect(container.textContent).not.toContain('pricing.promo.redeem');
 
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value'
-      )?.set;
-      setter?.call(input, 'SAVE');
-      input?.dispatchEvent(new Event('input', { bubbles: true }));
-      input?.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    const enterCode = (value: string) =>
+      act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value'
+        )?.set;
+        setter?.call(input, value);
+        input?.dispatchEvent(new Event('input', { bubbles: true }));
+        input?.dispatchEvent(new Event('change', { bubbles: true }));
+      });
 
+    await enterCode('SAVE');
     const redeem = [...container.querySelectorAll('button')].find(button =>
       button.textContent?.includes('pricing.promo.redeem')
     );
     expect(redeem).toBeTruthy();
     await act(async () => redeem?.click());
     expect(container.textContent).toContain('pricing.promo.invalid');
+    await enterCode('SAVE2');
+    expect(container.textContent).not.toContain('pricing.promo.invalid');
+    expect(container.textContent).toContain('pricing.promo.redeem');
   });
 
   it('shows the desktop renewal agreement only for continuous monthly billing', async () => {
@@ -178,9 +185,43 @@ describe('PricingDialog', () => {
 
     expect(agreement()).toBeNull();
     await act(async () => card('pricing.plans.auto_price')?.click());
+    expect(container.textContent).toContain(
+      'pricing.payment.auto_amount_label'
+    );
     expect(agreement()?.textContent).toBe('pricing.payment.auto_agreement');
     await act(async () => card('pricing.plans.yearly_price')?.click());
     expect(agreement()).toBeNull();
+    expect(container.textContent).not.toContain(
+      'pricing.payment.auto_amount_label'
+    );
+  });
+
+  it('dismisses the mobile checkout when switching to desktop', async () => {
+    const previous = window.matchMedia;
+    const media = Object.assign(new EventTarget(), { matches: false });
+    window.matchMedia = jest.fn(() => media as MediaQueryList);
+    try {
+      await renderDialog();
+      await act(async () =>
+        container
+          .querySelector('footer button')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      );
+      const sheet = () => container.querySelector('[role="radiogroup"]');
+      expect(sheet()).not.toBeNull();
+      await act(async () => {
+        media.matches = true;
+        media.dispatchEvent(new Event('change'));
+      });
+      expect(sheet()).toBeNull();
+      await act(async () => {
+        media.matches = false;
+        media.dispatchEvent(new Event('change'));
+      });
+      expect(sheet()).toBeNull();
+    } finally {
+      window.matchMedia = previous;
+    }
   });
 
   it('selects one kibble pack when its card is clicked', async () => {
@@ -196,7 +237,9 @@ describe('PricingDialog', () => {
     const checkout = footer?.querySelector('button');
     expect(checkout?.disabled).toBe(true);
     expect(checkout?.textContent).toBe('pricing.payment.choose_addon');
-    expect(footer?.querySelector('a')).toBeNull();
+    expect(footer?.querySelector('a')?.textContent).toBe(
+      'pricing.payment.agreement'
+    );
     await act(async () => checkout?.click());
     expect(container.querySelector('[data-pricing-pay-method]')).toBeNull();
 
@@ -209,6 +252,7 @@ describe('PricingDialog', () => {
 
     expect(container.textContent).toContain('pricing.addon.summary_title');
     expect(container.textContent).toContain('¥ 1');
+    expect(container.textContent).toContain('¥1');
     expect(checkout?.disabled).toBe(false);
     expect(footer?.querySelector('a')).not.toBeNull();
 
@@ -218,6 +262,8 @@ describe('PricingDialog', () => {
     expect(decrease).not.toBeNull();
     await act(async () => decrease?.click());
     expect(checkout?.disabled).toBe(true);
-    expect(footer?.querySelector('a')).toBeNull();
+    expect(footer?.querySelector('a')?.textContent).toBe(
+      'pricing.payment.agreement'
+    );
   });
 });

@@ -74,6 +74,7 @@ export function PricingDialogBody({
   const addonTotal = addonAmount(quantities);
   const amount = tab === 'upgrade' ? plan.amount : addonTotal;
   const addonUnselected = tab === 'addon' && addonTotal === 0;
+  const autoRenewal = tab === 'upgrade' && planId === 'monthly_auto';
   const payLabelKey =
     tab === 'addon'
       ? 'pricing.payment.pay_addon'
@@ -151,6 +152,16 @@ export function PricingDialogBody({
     }).catch(() => undefined);
   };
 
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const desktop = window.matchMedia('(min-width: 48rem)');
+    const closeOnDesktop = () => {
+      if (desktop.matches) setSheetOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, [sheetOpen]);
+
   const openSheet = () => {
     setSheetOpen(true);
     void track('pricing_pay_sheet_view', {
@@ -176,7 +187,7 @@ export function PricingDialogBody({
         onPointerDownOutside={() => {
           dismissReason.current = 'outside';
         }}
-        className="pricing-light top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-background p-0 ring-1 ring-slate-200 sm:max-w-none md:top-1/2 md:left-1/2 md:h-[min(685px,calc(100dvh-2rem))] md:w-[min(930px,calc(100vw-2rem))] md:max-w-[min(930px,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg"
+        className="pricing-light top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-background p-0 ring-1 ring-slate-200 sm:max-w-none md:top-1/2 md:left-1/2 md:h-[min(685px,calc(100dvh-2rem))] md:w-[min(930px,calc(100vw-2rem))] md:max-w-[min(930px,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[8px]"
       >
         <DialogTitle className="sr-only">{upgradeLabel}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -184,7 +195,7 @@ export function PricingDialogBody({
         </DialogDescription>
         <header className="flex items-center gap-3 px-4 pt-5 pr-3 md:h-[65px] md:px-7 md:pt-0">
           <div className="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-neutral-900 text-sm font-semibold text-neutral-50 md:size-[25px] md:text-xs">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-neutral-900 text-sm font-semibold text-neutral-50 md:size-[25px] md:text-xs">
               {namespace?.name?.charAt(0)?.toUpperCase() || '·'}
             </div>
             <div className="min-w-0 md:max-w-[220px]">
@@ -205,7 +216,7 @@ export function PricingDialogBody({
             <span aria-hidden className="h-4 w-px bg-neutral-900" />
             <span className="flex items-center gap-1.5">
               <span className="font-normal">{t('pricing.remaining')}</span>
-              <span className="font-semibold">{remaining ?? '—'}</span>
+              <span className="font-bold">{remaining ?? '—'}</span>
             </span>
           </div>
           <div className="hidden flex-1 md:block" />
@@ -267,7 +278,7 @@ export function PricingDialogBody({
                 error={promoError}
                 onChange={value => {
                   setPromo(value);
-                  if (!value.trim()) setPromoError('');
+                  setPromoError('');
                 }}
                 onRedeem={redeem}
               />
@@ -277,7 +288,7 @@ export function PricingDialogBody({
                   phase={paymentPhase}
                   failureMessage={paymentMessage}
                   blocked={addonUnselected}
-                  autoRenewal={tab === 'upgrade' && planId === 'monthly_auto'}
+                  autoRenewal={autoRenewal}
                   onRefresh={() => setPaymentPhase('idle')}
                   onRetry={() => setPaymentPhase('idle')}
                 />
@@ -297,9 +308,7 @@ export function PricingDialogBody({
               ? t('pricing.payment.choose_addon')
               : t(payLabelKey, { amount: formatYuan(amount) })}
           </button>
-          {!addonUnselected && (
-            <Agreement className="mt-2.5 text-center text-[11px] leading-4" />
-          )}
+          <Agreement className="mt-2.5 text-center text-[11px] leading-4" />
         </footer>
 
         {sheetOpen && (
@@ -316,7 +325,12 @@ export function PricingDialogBody({
                 }).catch(() => undefined);
               }}
             />
-            <div className="relative z-10 w-full rounded-t-[24px] bg-[#f8fafc] px-4 pt-[9px] pb-4">
+            <div
+              className={cn(
+                'relative z-10 flex max-h-full w-full flex-col rounded-t-[24px] bg-[#f8fafc] px-4 pt-[9px] pb-4',
+                autoRenewal ? 'h-[409px]' : 'h-[369px]'
+              )}
+            >
               <button
                 type="button"
                 aria-label={t('close')}
@@ -327,11 +341,11 @@ export function PricingDialogBody({
                     reason: 'close',
                   }).catch(() => undefined);
                 }}
-                className="absolute top-[11px] right-2 flex size-8 items-center justify-center text-[#171717]"
+                className="absolute top-[11px] right-2 z-10 flex size-8 items-center justify-center text-[#171717]"
               >
                 <X className="size-4" />
               </button>
-              <div className="mx-auto h-1 w-[39px] rounded-[2px] bg-slate-300" />
+              <div className="mx-auto mb-[25px] h-1 w-[39px] shrink-0 rounded-[2px] bg-slate-300" />
               <PaymentSheet
                 key={`${tab}-${planId}`}
                 title={t(
@@ -341,7 +355,7 @@ export function PricingDialogBody({
                 )}
                 amount={amount}
                 canPay={tab === 'upgrade' || amount > 0}
-                autoRenewal={tab === 'upgrade' && planId === 'monthly_auto'}
+                autoRenewal={autoRenewal}
                 onAlipayPay={() => {
                   const returnUrl = new URL(window.location.href);
                   returnUrl.searchParams.set('payment_method', 'alipay');

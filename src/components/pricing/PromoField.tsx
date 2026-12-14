@@ -19,7 +19,7 @@ export function PromoField({
   return (
     <div className="relative">
       <form
-        className="flex h-10 items-center rounded-xl border border-blue-500 bg-background pr-1 pl-3 md:h-[38px] md:pl-5"
+        className="flex h-10 items-center rounded-[12px] border border-blue-500 bg-background pr-1 pl-3 md:h-[38px] md:pl-5"
         onSubmit={event => {
           event.preventDefault();
           if (showRedeem) onRedeem();
@@ -42,14 +42,14 @@ export function PromoField({
         {showRedeem && (
           <button
             type="submit"
-            className="ml-2 h-8 w-16 shrink-0 rounded-lg bg-foreground md:h-7 text-[11.5px] font-semibold text-background"
+            className="ml-2 h-7 w-16 shrink-0 rounded-[8px] bg-foreground text-xs md:text-[11.5px] font-semibold text-background"
           >
             {t('pricing.promo.redeem')}
           </button>
         )}
       </form>
       {error && (
-        <p className="mt-1 text-right text-xs leading-4 text-red-600 md:absolute md:inset-x-0 md:top-full">
+        <p className="absolute inset-x-0 top-full mt-1 text-right text-[10px] leading-[14px] text-red-600">
           {error}
         </p>
       )}

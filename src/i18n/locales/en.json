@@ -2094,6 +2094,7 @@
       "invalid": "This promo code is invalid or expired"
     },
     "payment": {
+      "auto_amount_label": "Amount due · {{amount}} / month",
       "amount_label": "Amount due",
       "qr_placeholder": "QR code",
       "choose_addon": "Select an add-on",

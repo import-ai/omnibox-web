@@ -102,8 +102,8 @@ export function exclusiveScrollArrow(metrics: {
   return 'left';
 }
 
-export function formatYuan(amount: number) {
-  return `¥ ${amount.toLocaleString('zh-CN')}`;
+export function formatYuan(amount: number, compact = false) {
+  return `¥${compact ? '' : ' '}${amount.toLocaleString('zh-CN')}`;
 }
 
 export function remainingCreditsMicro(usage: {

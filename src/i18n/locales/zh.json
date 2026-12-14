@@ -2096,6 +2096,7 @@
       "invalid": "优惠码无效或已过期"
     },
     "payment": {
+      "auto_amount_label": "实付金额 · {{amount}} / 月",
       "amount_label": "实付金额",
       "qr_placeholder": "二维码示意",
       "choose_addon": "请选择加油包",

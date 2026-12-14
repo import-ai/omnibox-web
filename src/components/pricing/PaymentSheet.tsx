@@ -73,8 +73,8 @@ export function PaymentSheet({
       : `¥ ${amount.toFixed(2)}`;
 
   return (
-    <div className="flex flex-col">
-      <h2 className="mt-[25px] text-center text-sm leading-5 font-normal text-[#171717]">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0">
+      <h2 className="text-center text-sm leading-5 font-normal text-[#171717]">
         {title}
       </h2>
       <p className="mt-2.5 text-center text-[28px] leading-[39px] font-semibold text-[#0a0a0a]">
@@ -119,11 +119,11 @@ export function PaymentSheet({
         }}
         className="mt-3 flex h-12 w-full items-center justify-center rounded-[30px] bg-[#0a0a0a] text-base leading-normal font-semibold text-[#fafafa] disabled:opacity-40"
       >
-        {t(autoRenewal ? 'pricing.payment.pay_auto' : 'pricing.payment.pay', {
+        {t('pricing.payment.pay', {
           amount: formatYuan(amount),
         })}
       </button>
-      <div className="mt-3.5 flex items-center justify-center gap-1.5 text-xs leading-[17px] font-normal">
+      <div className="mt-auto flex items-center justify-center gap-1.5 pt-3.5 text-xs leading-[17px] font-normal">
         {LEGAL_LINKS.map(link => (
           <a
             key={link.key}
