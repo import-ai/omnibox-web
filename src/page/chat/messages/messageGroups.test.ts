@@ -345,7 +345,7 @@ describe('stopped message projections', () => {
             tool,
           ],
           finalMessage: assistant,
-          running: false,
+          latestTurn: true,
           stopped: true,
         },
         {
@@ -429,7 +429,7 @@ function describeItems(messages: MessageDetail[]) {
           type: 'process' as const,
           ids: item.messages.map(message => message.id),
           finalMessageId: item.finalMessage.id,
-          running: item.running,
+          latestTurn: item.latestTurn,
         }
   );
 }
@@ -450,7 +450,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'tool-message',
-        running: true,
+        latestTurn: true,
       },
     ]);
   });
@@ -469,7 +469,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'final-answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'final-answer', suppressProcessUi: true },
     ]);
@@ -482,7 +482,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['tool-message'],
         finalMessageId: 'tool-message',
-        running: false,
+        latestTurn: true,
       },
     ]);
   });
@@ -502,7 +502,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['draft-answer', 'assistant-tool-call', 'tool-message'],
         finalMessageId: 'final-answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'final-answer', suppressProcessUi: true },
     ]);
@@ -522,7 +522,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'final-answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'final-answer', suppressProcessUi: true },
     ]);
@@ -550,7 +550,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'failed-answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'compacted', suppressProcessUi: false },
       { type: 'message', id: 'failed-answer', suppressProcessUi: true },
@@ -573,7 +573,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call'],
         finalMessageId: 'assistant-tool-call',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'tool-message', suppressProcessUi: false },
     ]);
@@ -646,14 +646,14 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'draft-answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'draft-answer', suppressProcessUi: true },
       {
         type: 'process',
         ids: ['next-tool-call'],
         finalMessageId: 'draft-answer',
-        running: true,
+        latestTurn: true,
       },
     ]);
   });
@@ -677,7 +677,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'answer', suppressProcessUi: true },
     ]);
@@ -703,7 +703,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['interim', 'assistant-tool-call', 'tool-message'],
         finalMessageId: 'answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'answer', suppressProcessUi: true },
     ]);
@@ -729,7 +729,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['interim'],
         finalMessageId: 'interim',
-        running: true,
+        latestTurn: true,
       },
     ]);
   });
@@ -794,7 +794,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['interim'],
         finalMessageId: 'promoted',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'promoted', suppressProcessUi: true },
     ]);
@@ -833,7 +833,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['interim', 'tool'],
         finalMessageId: 'answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'answer', suppressProcessUi: true },
     ]);
@@ -857,7 +857,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['assistant-tool-call', 'tool-message'],
         finalMessageId: 'final-answer',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'final-answer', suppressProcessUi: true },
     ]);
@@ -884,7 +884,7 @@ describe('agent 2.1 turns hide the process while streaming', () => {
         type: 'process',
         ids: ['tool-2'],
         finalMessageId: 'answer-2',
-        running: false,
+        latestTurn: true,
       },
       { type: 'message', id: 'answer-2', suppressProcessUi: true },
     ]);

@@ -16,8 +16,8 @@ type MessageDisplayItem =
       type: 'collapsed_process';
       messages: MessageDetail[];
       finalMessage: MessageDetail;
-      /** The turn still produces output, so the summary reports progress. */
-      running: boolean;
+      /** Only the newest turn may report live progress in the reply area. */
+      latestTurn: boolean;
       stopped?: boolean;
       /** Projected body copies rendered as `process-message-<id>` inside. */
       processCopyIds?: string[];
@@ -83,13 +83,6 @@ function isProTurn(message: MessageDetail) {
   return message.attrs?.edition === 'pro';
 }
 
-function isRunningMessage(message: MessageDetail) {
-  return (
-    message.status === MessageStatus.PENDING ||
-    message.status === MessageStatus.STREAMING
-  );
-}
-
 /** Wizard marks the answer call before its first delta. */
 function isAnswerPhase(message: MessageDetail) {
   return (
@@ -137,7 +130,8 @@ function splitTurns(messages: MessageDetail[]) {
 
 function pushLegacyItems(
   messages: MessageDetail[],
-  result: MessageDisplayItem[]
+  result: MessageDisplayItem[],
+  latestTurn: boolean
 ) {
   let index = 0;
 
@@ -174,7 +168,7 @@ function pushLegacyItems(
               : message
           ),
           finalMessage: lastAssistant,
-          running: false,
+          latestTurn,
           stopped: true,
         });
         result.push({
@@ -219,7 +213,7 @@ function pushLegacyItems(
         type: 'collapsed_process',
         messages: processMessages,
         finalMessage,
-        running: false,
+        latestTurn,
         stopped,
       });
       result.push({
@@ -322,10 +316,13 @@ function findTerminalFailure(
     : undefined;
 }
 
-function pushPhasedItems(turn: MessageDetail[], result: MessageDisplayItem[]) {
+function pushPhasedItems(
+  turn: MessageDetail[],
+  result: MessageDisplayItem[],
+  latestTurn: boolean
+) {
   const newestFirst = [...turn].reverse();
   const answer = newestFirst.find(isAnswerPhase);
-  const turnRunning = !answer && turn.some(isRunningMessage);
   const lastResponse = newestFirst.find(isResponseMessage);
   const failedSource = findTerminalFailure(turn, newestFirst, lastResponse);
   const failedProjection =
@@ -366,7 +363,7 @@ function pushPhasedItems(turn: MessageDetail[], result: MessageDisplayItem[]) {
       type: 'collapsed_process',
       messages: processMessages,
       finalMessage,
-      running: turnRunning || processMessages.some(isRunningMessage),
+      latestTurn,
       ...(options.stopped ? { stopped: true } : {}),
       ...(processCopyIds.length > 0 ? { processCopyIds } : {}),
     });
@@ -433,16 +430,16 @@ function pushPhasedItems(turn: MessageDetail[], result: MessageDisplayItem[]) {
 
 function pushHiddenProcessItems(
   turn: MessageDetail[],
-  result: MessageDisplayItem[]
+  result: MessageDisplayItem[],
+  latestTurn: boolean
 ) {
   if (turn.some(isPhasedMessage)) {
-    pushPhasedItems(turn, result);
+    pushPhasedItems(turn, result, latestTurn);
     return;
   }
 
   // Marker-less pro-edition turns keep the pinned layout.
   const answer = [...turn].reverse().find(isAnswerCandidate);
-  const turnRunning = !answer && turn.some(isRunningMessage);
   const answerHasReasoning = Boolean(
     answer && (answer.has_reasoning || answer.message.reasoning_content?.trim())
   );
@@ -454,7 +451,7 @@ function pushHiddenProcessItems(
       type: 'collapsed_process',
       messages: processMessages,
       finalMessage: answer ?? processMessages[processMessages.length - 1],
-      running: turnRunning || processMessages.some(isRunningMessage),
+      latestTurn,
     });
     processMessages = [];
   }
@@ -491,7 +488,10 @@ export function buildMessageDisplayItems(
   messages: MessageDetail[]
 ): MessageDisplayItem[] {
   const result: MessageDisplayItem[] = [];
-  for (const turn of splitTurns(messages)) pushTurn(turn, result);
+  const turns = splitTurns(messages);
+  turns.forEach((turn, index) =>
+    pushTurn(turn, result, index === turns.length - 1)
+  );
   return result;
 }
 
@@ -500,15 +500,19 @@ function getTurnQuery(turn: MessageDetail[]) {
   return first && startsTurn(first) ? first : undefined;
 }
 
-function pushTurn(turn: MessageDetail[], result: MessageDisplayItem[]) {
+function pushTurn(
+  turn: MessageDetail[],
+  result: MessageDisplayItem[],
+  latestTurn: boolean
+) {
   const query = getTurnQuery(turn);
   // The server marker is authoritative: a phased turn hides its process even
   // when the client never stored `edition` on the user message.
   if (turn.some(isPhasedMessage) || (query && isProTurn(query))) {
-    pushHiddenProcessItems(turn, result);
+    pushHiddenProcessItems(turn, result, latestTurn);
     return;
   }
-  pushLegacyItems(turn, result);
+  pushLegacyItems(turn, result, latestTurn);
 }
 
 export function buildMessageIndexItems(messages: MessageDetail[]) {

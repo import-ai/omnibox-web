@@ -110,6 +110,7 @@ test('streamed citations remain visible after paginated bootstrap', () => {
   };
   const html = renderToStaticMarkup(
     <Messages
+      isGenerating={false}
       conversation={conversation}
       messages={[tool, answer]}
       messageOperator={
@@ -136,6 +137,7 @@ test.each([
     });
     const html = renderToStaticMarkup(
       <Messages
+        isGenerating={false}
         conversation={{ id: 'c', mapping: { failed } }}
         messages={[failed]}
         messageOperator={
@@ -176,9 +178,10 @@ function timedAnswer(
   });
 }
 
-function renderAnswer(messages: MessageDetail[]) {
+function renderAnswer(messages: MessageDetail[], isGenerating = false) {
   return renderToStaticMarkup(
     <Messages
+      isGenerating={isGenerating}
       conversation={{
         id: 'c',
         mapping: Object.fromEntries(
@@ -516,19 +519,19 @@ describe('agent 2.1 streaming', () => {
     });
 
   test('reports progress and hides the tool round before the answer starts', () => {
-    const html = renderAnswer([
-      proQuery('pro'),
-      toolCall(MessageStatus.STREAMING),
-      toolResult,
-    ]);
+    const html = renderAnswer(
+      [proQuery('pro'), toolCall(MessageStatus.STREAMING), toolResult],
+      true
+    );
     expect(html).toContain('Processing…');
+    expect(html).toContain('data-slot="spinner"');
     expect(html.match(/<summary/g)).toHaveLength(1);
     expect(html).not.toContain('data-suppress="true"');
     expect(html).not.toContain('<output>');
   });
 
-  test('renders only the answer while it streams', () => {
-    const html = renderAnswer([
+  test('keeps the process summary running through the answer stream and completes after EOS', () => {
+    const messages = [
       proQuery('pro'),
       toolCall(MessageStatus.SUCCESS),
       toolResult,
@@ -536,11 +539,106 @@ describe('agent 2.1 streaming', () => {
         status: MessageStatus.STREAMING,
         message: { role: OpenAIMessageRole.ASSISTANT, content: 'Partial' },
       }),
-    ]);
+    ];
+    const streaming = renderAnswer(messages, true);
+    expect(streaming).toContain('Processing…');
+    expect(streaming).toContain('data-slot="spinner"');
+    expect(streaming).not.toContain('Process details');
+    expect(streaming.match(/<summary/g)).toHaveLength(1);
+    expect(streaming.match(/<output>/g)).toHaveLength(1);
+    expect(streaming).toContain('data-suppress="true"');
+
+    const eos = renderAnswer(messages, false);
+    expect(eos).toContain('Process details');
+    expect(eos).not.toContain('Processing…');
+    expect(eos).not.toContain('data-slot="spinner"');
+  });
+
+  test('stays running between tool rounds when no message is streaming', () => {
+    const html = renderAnswer(
+      [proQuery('pro'), toolCall(MessageStatus.SUCCESS), toolResult],
+      true
+    );
+    expect(html).toContain('Processing…');
+    expect(html).toContain('data-slot="spinner"');
+  });
+
+  test('never reports progress for an earlier turn while the latest turn generates', () => {
+    const html = renderAnswer(
+      [
+        proQuery('pro'),
+        toolCall(MessageStatus.SUCCESS),
+        toolResult,
+        node('answer', {
+          status: MessageStatus.SUCCESS,
+          message: {
+            role: OpenAIMessageRole.ASSISTANT,
+            content: 'First answer',
+          },
+        }),
+        node('user-2', {
+          message: { role: OpenAIMessageRole.USER, content: 'Second question' },
+          attrs: { edition: 'pro' },
+        }),
+        node('tool-2', {
+          status: MessageStatus.STREAMING,
+          message: {
+            role: OpenAIMessageRole.ASSISTANT,
+            tool_calls: [
+              {
+                id: 'call-2',
+                type: 'function',
+                function: { name: 'web_search', arguments: '{}' },
+              },
+            ],
+          },
+        }),
+      ],
+      true
+    );
+    expect(html.match(/Processing…/g)).toHaveLength(1);
     expect(html).toContain('Process details');
-    expect(html.match(/<summary/g)).toHaveLength(1);
-    expect(html.match(/<output>/g)).toHaveLength(1);
-    expect(html).toContain('data-suppress="true"');
+  });
+
+  test('keeps stopped groups stopped even while the turn is still generating', () => {
+    const html = renderAnswer(
+      [
+        node('stopped-tool', {
+          status: MessageStatus.STOPPED,
+          message: { role: OpenAIMessageRole.ASSISTANT, content: 'Partial' },
+          attrs: { turn_status: 'stopped' },
+        }),
+      ],
+      true
+    );
+    expect(html).toContain('Stopped');
+    expect(html).not.toContain('Processing…');
+    expect(html).not.toContain('data-slot="spinner"');
+  });
+
+  test('keeps a stopped answer with content stopped and never shows the spinner', () => {
+    const messages = [
+      proQuery('pro'),
+      toolCall(MessageStatus.SUCCESS),
+      toolResult,
+      node('stopped-answer', {
+        status: MessageStatus.STOPPED,
+        message: {
+          role: OpenAIMessageRole.ASSISTANT,
+          content: 'Partial answer',
+        },
+        attrs: { answer_phase: 'answer', turn_status: 'stopped' },
+      }),
+    ];
+    const completed = renderAnswer(messages, false);
+    expect(completed).toContain('Stopped');
+    expect(completed).not.toContain('Process details');
+    expect(completed).not.toContain('data-slot="spinner"');
+
+    const stopping = renderAnswer(messages, true);
+    expect(stopping).toContain('Stopped');
+    expect(stopping).not.toContain('Processing…');
+    expect(stopping).not.toContain('data-slot="spinner"');
   });
 
   test('keeps agent 1.1 turns expanded while streaming', () => {
@@ -625,6 +723,7 @@ describe('decision receipt', () => {
   ) {
     return renderToStaticMarkup(
       <Messages
+        isGenerating={false}
         conversation={{
           id: 'c',
           mapping: Object.fromEntries(
@@ -948,6 +1047,7 @@ describe('phased terminal rows', () => {
     await act(async () => {
       root.render(
         <Messages
+          isGenerating={false}
           conversation={{
             id: 'c',
             mapping: Object.fromEntries(
@@ -1031,6 +1131,7 @@ describe('phased terminal rows', () => {
     await act(async () => {
       root.render(
         <Messages
+          isGenerating={false}
           conversation={{
             id: 'c',
             mapping: Object.fromEntries(

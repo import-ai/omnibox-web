@@ -29,7 +29,7 @@ import { hasToolCalls } from '../conversation/conversationHistory';
 import { ProcessDetails } from '../conversation/ProcessDetails';
 import { formatAnswerDuration } from './answerTiming';
 import { resolveDecisionTurn } from './decisionTurn';
-import { buildMessageDisplayItems } from './messageGroups';
+import { buildMessageDisplayItems, isStoppedMessage } from './messageGroups';
 
 export interface DecisionBusy {
   id: string;
@@ -44,6 +44,8 @@ interface IProps {
   onEdit: EditUserMessage;
   regeneratingParentId?: string | null;
   onShareMessage?: (messageId: string) => void;
+  /** The conversation's ask stream is in flight (whole turn, including tool gaps). */
+  isGenerating: boolean;
   decisionBusy?: DecisionBusy | null;
   onRetryDecision?: (messageId: string) => void;
   shareSelection?: {
@@ -278,6 +280,7 @@ export function Messages(props: IProps) {
     onEdit,
     regeneratingParentId = null,
     onShareMessage,
+    isGenerating,
     decisionBusy,
     onRetryDecision,
     shareSelection,
@@ -478,15 +481,21 @@ export function Messages(props: IProps) {
           const visibleProcessMessages = item.messages.filter(message =>
             hasVisibleMessageContent(message, chatOnly)
           );
+          // Turn-level in-flight signal: stays true through tool-call gaps and
+          // the final answer streaming, so the summary never flickers.
+          const stopped = Boolean(
+            item.stopped || isStoppedMessage(item.finalMessage)
+          );
+          const running = Boolean(!stopped && item.latestTurn && isGenerating);
 
           return (
             <ProcessDetails
               key={`process_${item.messages[0].id}`}
               ids={item.messages.map(message => message.id)}
               title={
-                item.stopped
+                stopped
                   ? t('chat.messages.process.stopped')
-                  : item.running
+                  : running
                     ? t('chat.messages.process.running')
                     : (formatAnswerDuration(
                         item.finalMessage,
@@ -494,7 +503,7 @@ export function Messages(props: IProps) {
                         item.messages
                       ) ?? t('chat.messages.process.details'))
               }
-              running={item.running}
+              running={running}
             >
               {() =>
                 visibleProcessMessages.map((message, processIndex) =>

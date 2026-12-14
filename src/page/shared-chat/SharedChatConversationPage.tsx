@@ -433,6 +433,7 @@ export default function SharedChatConversationPage() {
           onRegenerate={onRegenerate}
           onEdit={onEdit}
           regeneratingParentId={regeneratingParentId}
+          isGenerating={mergedLoading}
         />
         {(recovery.streamState === 'recovering' ||
           recovery.streamState === 'offline') && (
