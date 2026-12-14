@@ -14,6 +14,10 @@ import {
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 interface IProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   title: string;
   message?: string;
   okText?: string;
@@ -41,7 +45,10 @@ export default function MainAlertDialog(props: IProps) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
-      <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+      <AlertDialogContent
+        {...props.dialogAnalytics}
+        className="w-[85%] max-w-sm sm:max-w-sm"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {message && (

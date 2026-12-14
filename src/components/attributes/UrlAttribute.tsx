@@ -20,6 +20,7 @@ export function UrlAttribute({ url }: UrlAttributeProps) {
       </div>
       <a
         target="_blank"
+        data-product-button="source_url"
         href={url}
         className={`block min-w-0 w-full truncate overflow-hidden ${ATTRIBUTE_STYLES.value} hover:underline`}
       >

@@ -160,6 +160,7 @@ export default function CitationResourcePreview({
 
   return (
     <ResourceDetailView
+      citationPreview
       app={app}
       editPage={false}
       error={currentState.status === 'error'}

@@ -29,7 +29,7 @@ export default function MiniProgramAuthPage() {
         '',
         location.pathname + location.search
       );
-      if (!clipCode || !wxCode) {
+      if (!clipCode) {
         setClipFailed(true);
         return;
       }

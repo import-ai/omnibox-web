@@ -246,6 +246,10 @@ export default function Action(props: ActionProps) {
 
       {/* Transfer Ownership Dialog */}
       <ConfirmInputDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'ownership_transfer_dialog',
+          'data-dialog-params': JSON.stringify({ member_id: id }),
+        }}
         open={transferOwnership}
         onOpenChange={setTransferOwnership}
         title={t('manage.transfer_ownership_title')}
@@ -266,7 +270,10 @@ export default function Action(props: ActionProps) {
       />
 
       <AlertDialog open={ownerOnly}>
-        <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+        <AlertDialogContent
+          data-product-dialog="last_owner_dialog"
+          className="w-[85%] max-w-sm sm:max-w-sm"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t('manage.keep_one_owner')}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -278,7 +285,11 @@ export default function Action(props: ActionProps) {
         </AlertDialogContent>
       </AlertDialog>
       <AlertDialog open={remove}>
-        <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+        <AlertDialogContent
+          data-product-dialog="member_remove_dialog"
+          data-dialog-params={JSON.stringify({ member_id: id })}
+          className="w-[85%] max-w-sm sm:max-w-sm"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t('manage.sure_to_remove')}</AlertDialogTitle>
           </AlertDialogHeader>

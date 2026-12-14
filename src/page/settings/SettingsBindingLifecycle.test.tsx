@@ -1,7 +1,20 @@
 /** @jest-environment jsdom */
 
+import { TextDecoder, TextEncoder } from 'node:util';
+
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+
+Object.assign(globalThis, { TextDecoder, TextEncoder });
+
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 
 import useApp from '@/hooks/useApp';
 import { http } from '@/lib/request';
@@ -11,16 +24,13 @@ import Setting from './index';
 jest.mock('@/hooks/useApp', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@/hooks/useConfig', () => ({
   __esModule: true,
-  default: () => ({ config: {} }),
+  default: () => ({ config: { commercial: true } }),
 }));
 jest.mock('@/hooks/useUser', () => ({
   __esModule: true,
   default: () => ({ user: {} }),
 }));
 jest.mock('@/lib/request', () => ({ http: { get: jest.fn() } }));
-jest.mock('react-router-dom', () => ({
-  useParams: () => ({ namespace_id: 'space-1' }),
-}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -98,7 +108,43 @@ jest.mock('@/page/settings/tabs/profile', () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock('@/page/settings/tabs/quota', () => ({ RemainQuota: () => null }));
+jest.mock('@/page/settings/tabs/quota', () => ({
+  RemainQuota: ({
+    namespaceId,
+    focusSection,
+  }: {
+    namespaceId: string;
+    focusSection?: string;
+  }) => (
+    <p data-usage>
+      {namespaceId} {focusSection}
+    </p>
+  ),
+}));
+
+function Workspace() {
+  const { namespace_id } = useParams();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  return (
+    <>
+      <aside>{namespace_id}</aside>
+      <p data-route-state>{state?.giftUsageSection}</p>
+      <button
+        onClick={() =>
+          navigate('/gift-space/chat', {
+            state: { giftUsageSection: 'credits' },
+          })
+        }
+      >
+        Open gift usage
+      </button>
+      <button onClick={() => navigate(-1)}>Back</button>
+      <button onClick={() => navigate(1)}>Forward</button>
+      <Setting />
+    </>
+  );
+}
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -107,7 +153,10 @@ jest.mock('@/page/settings/tabs/quota', () => ({ RemainQuota: () => null }));
 describe('settings binding page lifecycle', () => {
   let root: Root;
   let container: HTMLDivElement;
-  let openSettings: (payload: { tab: string }) => void;
+  let openSettings: (payload: {
+    tab: string;
+    usageSection?: 'premium' | 'credits';
+  }) => void;
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -124,7 +173,15 @@ describe('settings binding page lifecycle', () => {
     jest.mocked(http.get).mockResolvedValue({ role: 'member' });
     container = document.createElement('div');
     root = createRoot(container);
-    await act(async () => root.render(<Setting />));
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={['/space-1/chat']}>
+          <Routes>
+            <Route path="/:namespace_id/chat" element={<Workspace />} />
+          </Routes>
+        </MemoryRouter>
+      )
+    );
   });
 
   afterEach(async () => {
@@ -172,5 +229,40 @@ describe('settings binding page lifecycle', () => {
     )!;
     await act(async () => contact.click());
     expect(container.textContent).toContain('Contact content');
+  });
+
+  it('opens a premium gift at the top after viewing credits', async () => {
+    const usageTarget = { tab: 'usage' };
+    await act(async () =>
+      openSettings({ ...usageTarget, usageSection: 'credits' })
+    );
+    const content = container.querySelector<HTMLElement>('.overflow-auto')!;
+    expect(content.textContent).toContain('namespace.usage');
+    content.scrollTop = 350;
+
+    await act(async () =>
+      openSettings({ ...usageTarget, usageSection: 'premium' })
+    );
+
+    expect(content.scrollTop).toBe(0);
+  });
+
+  it('opens usage only after reaching the new workspace and consumes the navigation state', async () => {
+    expect(container.querySelector('aside')?.textContent).toBe('space-1');
+
+    await click('Open gift usage');
+
+    expect(container.querySelector('aside')?.textContent).toBe('gift-space');
+    expect(container.querySelector('[data-usage]')?.textContent).toBe(
+      'gift-space credits'
+    );
+    expect(container.querySelector('[data-route-state]')?.textContent).toBe('');
+
+    await click('Close');
+    await click('Back');
+    await click('Forward');
+    expect(container.querySelector('[data-usage]')?.textContent).not.toBe(
+      'gift-space credits'
+    );
   });
 });

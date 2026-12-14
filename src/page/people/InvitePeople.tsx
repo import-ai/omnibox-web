@@ -76,6 +76,7 @@ export default function InvitePeople(props: IProps) {
     <>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
+          data-product-dialog="workspace_invite_link_dialog"
           outsideCloseTrackName="settings_overlay_close"
           outsideCloseTarget="invite"
           className="w-[90%] max-w-sm sm:max-w-sm p-4 sm:p-6"

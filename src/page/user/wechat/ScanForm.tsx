@@ -6,10 +6,11 @@ import { toast } from 'sonner';
 import { Spinner } from '@/components/ui/Spinner';
 import useTheme from '@/hooks/useTheme';
 import { getLangOnly } from '@/lib/lang';
+import type { AuthTraceHeaders } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { cn } from '@/lib/utils';
 
-export function ScanForm() {
+export function ScanForm({ headers }: { headers?: AuthTraceHeaders }) {
   const { i18n } = useTranslation();
   const { theme } = useTheme();
   const [params] = useSearchParams();
@@ -42,6 +43,7 @@ export function ScanForm() {
       .then(WxLogin => {
         return http
           .get('/wechat/qrcode', {
+            headers,
             params: redirect ? { redirect } : undefined,
           })
           .then(response => {
@@ -104,7 +106,7 @@ export function ScanForm() {
     return () => {
       cancelled = true;
     };
-  }, [i18n.language, redirect, theme.content]);
+  }, [headers, i18n.language, redirect, theme.content]);
 
   return (
     <div className="h-[400px] relative overflow-hidden rounded-sm mx-[-24px]">

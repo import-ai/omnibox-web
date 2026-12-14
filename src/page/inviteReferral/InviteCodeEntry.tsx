@@ -12,7 +12,7 @@ import {
   setStoredInviteRegistration,
 } from './registration';
 
-export function InviteCodeEntry() {
+export function InviteCodeEntry({ onOpen }: { onOpen?: () => void }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const linkedCode = params.get('invite_code') || '';
@@ -32,12 +32,10 @@ export function InviteCodeEntry() {
       <button
         type="button"
         className="w-full text-center text-sm text-blue-600 dark:text-blue-400 hover:underline"
-        onClick={event => {
+        onClick={() => {
           trackButtonClick('invite_referral_code_open');
-          const handleClick = () => setOpen(true);
-          if (typeof handleClick === 'function') {
-            (handleClick as (value?: typeof event) => void)(event);
-          }
+          onOpen?.();
+          setOpen(true);
         }}
       >
         {code

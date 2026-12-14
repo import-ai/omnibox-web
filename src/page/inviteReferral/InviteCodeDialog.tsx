@@ -11,6 +11,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@/components/omnibox/Dialog';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { validateInviteCode } from '@/service/inviteReferral';
@@ -96,6 +97,12 @@ export function InviteCodeDialog({
       <DialogPortal>
         <DialogOverlay className="bg-black/50" />
         <DialogPrimitive.Content
+          data-product-dialog="auth_invite_code_dialog"
+          data-dialog-values={JSON.stringify({
+            has_value: Boolean(code.trim()),
+            was_prefilled: Boolean(initialCode),
+            submit_method: 'click',
+          })}
           onPointerDownOutside={onOverlayClose(
             'invite_referral_overlay_close',
             'code'
@@ -153,7 +160,12 @@ export function InviteCodeDialog({
               onKeyDown={event => {
                 if (event.key !== 'Enter') return;
                 event.preventDefault();
-                if (canSubmit) void confirm();
+                if (canSubmit) {
+                  trackProductAction('product:confirm', {
+                    submit_method: 'enter',
+                  });
+                  void confirm();
+                }
               }}
             />
             {error ? (

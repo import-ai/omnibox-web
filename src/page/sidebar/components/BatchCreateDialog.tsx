@@ -84,6 +84,7 @@ export function BatchCreateDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="resource_batch_create_dialog"
         outsideCloseTrackName="sidebar_overlay_close"
         outsideCloseTarget="batch"
         className="bg-popover w-[480px] max-w-[90%] sm:max-w-[90%]"
@@ -139,6 +140,10 @@ export function BatchCreateDialog({
             {t('cancel')}
           </Button>
           <Button
+            data-dialog-values={JSON.stringify({
+              has_value: Boolean(folderName.trim()),
+              target_id: targetId,
+            })}
             trackName="sidebar_folder_create"
             onClick={handleConfirm}
             className="shadow-none"

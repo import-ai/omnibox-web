@@ -39,6 +39,7 @@ export default defineConfig(({ mode }) => {
     build: {
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
+        input: { app: 'index.html', notFound: '404.html' },
         output: {
           experimentalMinChunkSize: 50000,
         },

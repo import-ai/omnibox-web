@@ -1,6 +1,9 @@
 import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
 import { establishServerSession } from '@/page/user/session';
-import { setGlobalCredential } from '@/page/user/util';
+import {
+  notifyAuthenticationCompleted,
+  setGlobalCredential,
+} from '@/page/user/util';
 
 import { completeMiniProgramSignIn } from './miniProgramSignIn';
 
@@ -9,6 +12,7 @@ jest.mock('@/page/user/authRedirect', () => ({
 }));
 jest.mock('@/page/user/util', () => ({
   setGlobalCredential: jest.fn(),
+  notifyAuthenticationCompleted: jest.fn(),
 }));
 jest.mock('@/page/user/session', () => ({
   establishServerSession: jest.fn(),
@@ -21,7 +25,7 @@ const mockGetAuthSuccessRedirect = getAuthSuccessRedirect as jest.Mock;
 describe('completeMiniProgramSignIn', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockEstablishServerSession.mockResolvedValue(undefined);
+    mockEstablishServerSession.mockResolvedValue('user-1');
     mockGetAuthSuccessRedirect.mockResolvedValue('/ns-1/chat');
   });
 
@@ -30,7 +34,13 @@ describe('completeMiniProgramSignIn', () => {
       completeMiniProgramSignIn('user-1', 'token-1', '/ns-1/chat')
     ).resolves.toBe('/ns-1/chat');
 
-    expect(mockSetGlobalCredential).toHaveBeenCalledWith('user-1', 'token-1');
+    expect(mockSetGlobalCredential).toHaveBeenCalledWith('user-1', 'token-1', {
+      pendingVerification: true,
+    });
+    expect(notifyAuthenticationCompleted).toHaveBeenCalledTimes(1);
+    expect(mockEstablishServerSession.mock.invocationCallOrder[0]).toBeLessThan(
+      jest.mocked(notifyAuthenticationCompleted).mock.invocationCallOrder[0]
+    );
     expect(mockEstablishServerSession).toHaveBeenCalled();
     expect(mockGetAuthSuccessRedirect).toHaveBeenCalledWith('/ns-1/chat');
     expect(mockSetGlobalCredential.mock.invocationCallOrder[0]).toBeLessThan(
@@ -47,6 +57,7 @@ describe('completeMiniProgramSignIn', () => {
     await expect(
       completeMiniProgramSignIn('user-1', 'token-1', null)
     ).rejects.toThrow('exchange failed');
+    expect(notifyAuthenticationCompleted).not.toHaveBeenCalled();
     expect(mockGetAuthSuccessRedirect).not.toHaveBeenCalled();
   });
 });

@@ -48,6 +48,7 @@ export function UserMessageImages({
         ))}
       </div>
       <ImagePreviewDialog
+        entry="chat"
         items={images.map(image => ({
           id: image.attachment_id,
           src: image.preview_url,

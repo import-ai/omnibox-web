@@ -23,6 +23,7 @@ import { ImagePreviewDialog } from '@/components/ImagePreviewDialog';
 import useTheme from '@/hooks/useTheme';
 import type { Resource } from '@/interface';
 import { beginEditorInput } from '@/lib/behaviorRequest';
+import { startResourceDraft } from '@/lib/resourceBusinessEvents';
 import {
   clearCacheTitle,
   getCache,
@@ -57,6 +58,7 @@ import {
   normalizeTitleInput,
   ResourceTitleTextarea,
 } from './ResourceTitleTextarea';
+import { useEditorButtonTracking } from './useEditorButtonTracking';
 
 interface IEditorProps {
   comments: ResourceCommentsController;
@@ -102,6 +104,7 @@ export default function Editor(props: IEditorProps) {
   const bodyEditorRef = useRef<BodyEditorFocus | null>(null);
   const titleRef = useRef<AutosizeTextAreaRef | null>(null);
   const editorSurfaceRef = useRef<HTMLDivElement>(null);
+  useEditorButtonTracking(editorSurfaceRef, i18n.language, true);
   useFocusNewFileTitle(titleRef);
   const navigate = useNavigate();
   const loc = useLocation();
@@ -169,6 +172,7 @@ export default function Editor(props: IEditorProps) {
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newTitle = normalizeTitleInput(e.target.value);
+    if (newTitle !== title) startResourceDraft(resource.id, 'edit');
     onTitle(newTitle);
     const baseline = baselineRef.current;
     if (baseline && newTitle.trim() === baseline.originalName) {
@@ -189,6 +193,7 @@ export default function Editor(props: IEditorProps) {
         baseline.comparableDocument,
         payload.json
       );
+      if (bodyChanged) startResourceDraft(resource.id, 'edit');
       onContentDirtyChange(bodyChanged);
       updateResourceEditorDraft({
         resourceId: resource.id,
@@ -340,7 +345,7 @@ export default function Editor(props: IEditorProps) {
         } as React.CSSProperties
       }
     >
-      <ImagePreviewDialog {...imagePreviewProps} />
+      <ImagePreviewDialog entry="resource" {...imagePreviewProps} />
       <div className="resource-editable-title">
         <ResourceTitleTextarea
           ref={titleRef}

@@ -44,6 +44,7 @@ export function NodeActionsContent({ actions }: NodeActionsContentProps) {
           )}
         >
           <button
+            data-product-button="share_sidebar_resource_menu_button"
             onClick={() => trackButtonClick('share_menu_open')}
             type="button"
           >

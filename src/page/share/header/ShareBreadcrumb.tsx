@@ -80,6 +80,7 @@ export default function ShareBreadcrumb(props: IProps) {
                 <BreadcrumbItem className="min-w-0 shrink">
                   <BreadcrumbLink asChild>
                     <Button
+                      data-product-value={item.id}
                       trackName="share_breadcrumb_navigate"
                       variant="ghost"
                       className="h-6 max-w-28 justify-start overflow-hidden px-2 py-0 font-normal text-foreground sm:max-w-[240px]"
@@ -112,6 +113,7 @@ export default function ShareBreadcrumb(props: IProps) {
         <BreadcrumbItem className="min-w-0 shrink">
           <BreadcrumbLink asChild>
             <Button
+              data-product-value={rootItem.id}
               trackName="share_breadcrumb_navigate"
               variant="ghost"
               className="h-6 max-w-28 justify-start overflow-hidden px-2 py-0 font-normal text-foreground sm:max-w-[240px]"
@@ -145,6 +147,7 @@ export default function ShareBreadcrumb(props: IProps) {
               {middleItems.map(item => (
                 <DropdownMenuItem
                   key={item.id}
+                  data-product-value={item.id}
                   onClick={() => {
                     trackButtonClick('share_breadcrumb_navigate');
                     navigate(`/s/${shareId}/${item.id}`);

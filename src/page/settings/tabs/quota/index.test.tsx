@@ -30,7 +30,6 @@ jest.mock('@/components/omnibox/BillingRulesDialog', () => ({
   BillingRulesDialog: () => null,
 }));
 jest.mock('./ExpandButton', () => ({ ExpandButton: () => null }));
-jest.mock('./Expiration', () => ({ Expiration: () => null }));
 jest.mock('./StorageSection', () => ({
   StorageSection: (props: StorageSectionProps) => {
     renderedSections.push(props);
@@ -193,4 +192,51 @@ describe('RemainQuota', () => {
       'quota.other_users',
     ]);
   });
+
+  it.each(['basic', 'credits'] as const)(
+    'scrolls to the %s section after usage data loads',
+    async focusSection => {
+      jest.useFakeTimers();
+      const getElementById = jest.spyOn(document, 'getElementById');
+      const scrollIntoView = jest.fn();
+      document.body.append(container);
+      try {
+        mockUseQuota.mockReturnValue({
+          data: null,
+          loading: true,
+          refresh: jest.fn(),
+        });
+        const renderQuota = () =>
+          act(async () =>
+            root.render(
+              <RemainQuota
+                namespaceId="gift-space"
+                focusSection={focusSection}
+              />
+            )
+          );
+        await renderQuota();
+        jest.runOnlyPendingTimers();
+        expect(getElementById).not.toHaveBeenCalled();
+
+        mockUseQuota.mockReturnValue({
+          data: usage(),
+          loading: false,
+          refresh: jest.fn(),
+        });
+        await renderQuota();
+        const anchor = container.querySelector<HTMLElement>(
+          '#usage-gift-' + focusSection
+        )!;
+        anchor.scrollIntoView = scrollIntoView;
+        jest.runOnlyPendingTimers();
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+      } finally {
+        getElementById.mockRestore();
+        jest.useRealTimers();
+        container.remove();
+      }
+    }
+  );
 });

@@ -30,7 +30,15 @@ export default function CopilotView({ namespaceId }: CopilotViewProps) {
   const showConversation = useCopilotStore(state => state.showConversation);
 
   if (workspace.view === 'home') {
-    return <CopilotHome namespaceId={namespaceId} />;
+    return (
+      <ChatRouteParamsProvider
+        compact
+        namespaceId={namespaceId}
+        conversationId=""
+      >
+        <CopilotHome namespaceId={namespaceId} />
+      </ChatRouteParamsProvider>
+    );
   }
 
   if (workspace.view === 'history') {

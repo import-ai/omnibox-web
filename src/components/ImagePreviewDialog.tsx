@@ -42,6 +42,7 @@ export interface ImageViewerItem {
 }
 
 interface ImagePreviewDialogProps {
+  entry?: 'resource' | 'attachment' | 'comment' | 'chat' | 'composer';
   imageSize?: ImageViewerSize;
   alt?: string;
   open: boolean;
@@ -56,6 +57,7 @@ interface ImagePreviewDialogProps {
 }
 
 export function ImagePreviewDialog({
+  entry,
   imageSize,
   alt,
   src,
@@ -150,6 +152,8 @@ export function ImagePreviewDialog({
     <TooltipProvider delayDuration={250} disableHoverableContent>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
+          data-product-dialog="image_preview_dialog"
+          data-dialog-params={JSON.stringify({ entry })}
           data-image-preview=""
           showCloseButton={false}
           outsideCloseTrackName="resource_overlay_close"

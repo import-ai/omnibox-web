@@ -207,6 +207,10 @@ export function ResourceCommentReplyComposer({
           {t('resource_comments.cancel')}
         </Button>
         <Button
+          data-dialog-values={JSON.stringify({
+            has_value: Boolean(reply.trim()),
+            has_attachment: Boolean(attachmentId),
+          })}
           trackName="resource_comment_submit"
           type="button"
           size="sm"

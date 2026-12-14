@@ -14,9 +14,11 @@ import { pricingTargetForPaywall } from '@/components/pricing/catalog';
 import { usePricing } from '@/components/pricing/pricingContext';
 import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { NamespaceTier } from '@/interface';
+import { captureBusiness } from '@/lib/businessEvents';
 import { track } from '@/lib/sendTrackEvent';
 import { useNamespaceRole } from '@/lib/useNamespaceRole';
 
+import { exposePaywall, paywallExposure } from './paywallAnalytics';
 import { usePaywall } from './paywallContext';
 import { PAYWALL_SCENES, paywallCopyKey } from './paywallScenes';
 import type { PaywallDismissReason } from './paywallTypes';
@@ -50,6 +52,15 @@ export function PaywallDialog() {
     (resolvedId === namespaceId && !roleLoading);
   const definition = request ? PAYWALL_SCENES[request.scene] : undefined;
   const open = Boolean(request && definition && roleResolved);
+
+  useEffect(() => {
+    if (!open || !request) return;
+    const visible = () =>
+      exposePaywall(request, isOwner ? 'owner' : 'member', tier);
+    visible();
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, [open, request, isOwner, tier]);
 
   useEffect(() => {
     dismissReasonRef.current = 'close';
@@ -174,6 +185,15 @@ export function PaywallDialog() {
         model: 'agent_2_1',
       }).catch(() => undefined);
     }
+    const exposure_id = paywallExposure(request);
+    captureBusiness('paywall_upgrade_clicked', {
+      exposure_id,
+      button_id: 'paywall_dialog_upgrade_button',
+      scene: request.scene,
+      action: 'pricing',
+      trigger: request.trigger ?? request.scene,
+      namespace_id: request.namespaceId,
+    });
     handleDismiss('navigate');
     if (!request.namespaceId) return;
     showPricing({
@@ -191,6 +211,11 @@ export function PaywallDialog() {
       }}
     >
       <DialogContent
+        data-product-dialog="paywall_dialog"
+        data-dialog-params={JSON.stringify({
+          scene: request?.scene,
+          trigger: request?.trigger,
+        })}
         data-paywall-dialog=""
         className="w-[337px] max-w-[calc(100vw-32px)] gap-0 rounded-[12px] p-5 ring-0 [&>[data-slot=dialog-close]]:right-3 [&>[data-slot=dialog-close]]:top-[22px] [&>[data-slot=dialog-close]]:text-muted-foreground [&>[data-slot=dialog-close]]:hover:text-foreground"
         aria-describedby={undefined}

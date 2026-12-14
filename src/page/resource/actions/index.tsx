@@ -48,10 +48,13 @@ import { useIsMobile } from '@/hooks/useMobile';
 import useProNamespaces from '@/hooks/useProNamespaces';
 import { IUseResource } from '@/hooks/userResource';
 import useSmartFolderEntitlements from '@/hooks/useSmartFolderEntitlements';
+import { beginBusinessAction, failAction } from '@/lib/businessEvents';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { downloadFile } from '@/lib/downloadFile';
 import { openFilePicker } from '@/lib/openFilePicker';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { discardResourceDraft } from '@/lib/resourceBusinessEvents';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
@@ -304,6 +307,7 @@ export default function Actions(props: IActionProps) {
     if (!resource) {
       return;
     }
+    discardResourceDraft(resource.id, 'edit');
     clearCache(resource.id);
     navigate(`/${namespaceId}/${resource.id}`, {
       state: loc.state,
@@ -335,6 +339,7 @@ export default function Actions(props: IActionProps) {
       add_link: 'resource_link_open',
     };
     const menuTrackName = menuTrackNames[id];
+    if (id === 'retry') trackProductAction('product:retry');
     if (menuTrackName) trackButtonClick(menuTrackName);
     if (id === 'wide') {
       onWide(!wide);
@@ -369,8 +374,22 @@ export default function Actions(props: IActionProps) {
     }
     if (id === 'duplicate') {
       onLoading(id);
+      const finish = beginBusinessAction('resource_add', {
+        entry: 'duplicate',
+        resource_type: resource.resource_type,
+      });
       http
         .post(`/namespaces/${namespaceId}/resources/${resource.id}/duplicate`)
+        .then(
+          result => {
+            if (result?.id) finish('success', { resource_id: result.id });
+            return result;
+          },
+          error => {
+            failAction(finish, error);
+            throw error;
+          }
+        )
         .then(response => {
           setOpen(false);
           app.fire('generate_resource', resource.id, response);
@@ -774,6 +793,10 @@ export default function Actions(props: IActionProps) {
           {canUseRegularResourceActions && (
             <DropdownMenuItem
               className="cursor-pointer gap-2"
+              data-business-entry="duplicate"
+              data-business-placement="resource_menu"
+              data-business-button="duplicate"
+              data-business-type={resource?.resource_type}
               onClick={() => handleAction('duplicate')}
             >
               {loading === 'duplicate' ? (
@@ -902,6 +925,10 @@ export default function Actions(props: IActionProps) {
           {resource && resource.resource_type === 'folder' && (
             <DropdownMenuItem
               className="cursor-pointer gap-2"
+              data-business-entry="upload_file"
+              data-business-placement="resource_menu"
+              data-business-button="folder_upload"
+              data-business-type={resource?.resource_type}
               onClick={() => handleAction('import')}
             >
               {loading === 'upload_to_folder' ? (
@@ -923,6 +950,10 @@ export default function Actions(props: IActionProps) {
           {resource && canUseRegularResourceActions && (
             <DropdownMenuItem
               className="cursor-pointer gap-2"
+              data-business-entry="add_link"
+              data-business-placement="resource_menu"
+              data-business-button="add_link"
+              data-business-type={resource?.resource_type}
               onClick={() => handleAction('add_link')}
             >
               <Link className="size-4 text-muted-foreground" />

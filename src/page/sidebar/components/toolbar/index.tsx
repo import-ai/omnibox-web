@@ -120,6 +120,7 @@ export function Toolbar({
               onClick={onBatchCreate}
               label={t('batch.create_tooltip')}
               disabledLabel={disabledLabel || unsupportedLabel('create')}
+              businessEntry="batch_folder"
               trackName="sidebar_batch_create"
             />
             <ToolbarButton
@@ -127,6 +128,7 @@ export function Toolbar({
               onClick={onBatchMove}
               label={t('batch.move_tooltip')}
               disabledLabel={disabledLabel || unsupportedLabel('move')}
+              data-product-button="sidebar_batch_move_button"
               trackName="sidebar_move_open"
             />
             <ToolbarButton
@@ -134,6 +136,7 @@ export function Toolbar({
               onClick={onAddToChat}
               label={t('batch.add_to_chat_tooltip')}
               disabledLabel={disabledLabel}
+              data-product-button="sidebar_batch_context_add_button"
               trackName="sidebar_chat_select"
             />
             <ToolbarButton

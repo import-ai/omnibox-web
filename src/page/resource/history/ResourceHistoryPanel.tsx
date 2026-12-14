@@ -267,6 +267,7 @@ export default function ResourceHistoryPanel({
                     active && 'bg-accent'
                   )}
                   key={revision.id}
+                  data-product-value={revision.id}
                   onClick={event => {
                     trackButtonClick('resource_history_select');
                     const handleClick = () => chooseRevision(revision.id);

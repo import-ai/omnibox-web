@@ -1,3 +1,4 @@
+import { captureRegistration } from '@/lib/businessEvents';
 import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
 import { setGlobalCredential } from '@/page/user/util';
 
@@ -12,9 +13,11 @@ export async function completeAuthRedirect(
     access_token: string;
     is_new_user?: boolean;
   },
-  redirect?: string | null
+  redirect?: string | null,
+  signupMethod?: string
 ) {
   setGlobalCredential(response.id, response.access_token);
+  if (signupMethod) captureRegistration(response, signupMethod);
   const invite = await registerInviteAfterLogin(
     response.is_new_user === true,
     response.id

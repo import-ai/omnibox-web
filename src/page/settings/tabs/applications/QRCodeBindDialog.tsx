@@ -57,6 +57,15 @@ export function QRCodeBindDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-business-target="application_binding"
+        data-business-app={appId}
+        data-product-dialog="app_bind_qr_dialog"
+        data-dialog-params={JSON.stringify({
+          app_id: appId,
+          entry: location.pathname.includes('/invite-referral')
+            ? 'referral'
+            : 'settings',
+        })}
         outsideCloseTrackName="settings_overlay_close"
         outsideCloseTarget="binding"
         closeTrackProps={{ app_id: appId, action: 'bind' }}

@@ -164,6 +164,8 @@ export default function MemberDisplayEditor(props: MemberDisplayEditorProps) {
           <TooltipContent side="top">{tooltipLabel}</TooltipContent>
         </Tooltip>
         <PopoverContent
+          data-product-dialog="member_profile_edit_dialog"
+          data-dialog-params={JSON.stringify({ member_id: member.user_id })}
           onPointerDownOutside={onOverlayClose(
             'settings_overlay_close',
             'member'
@@ -217,6 +219,10 @@ export default function MemberDisplayEditor(props: MemberDisplayEditorProps) {
           )}
           <div className="flex justify-end">
             <Button
+              data-dialog-values={JSON.stringify({
+                field_name: canEditNickname ? 'nickname' : 'note',
+                has_value: Boolean((canEditNickname ? nickname : note).trim()),
+              })}
               trackName="settings_member_save"
               type="button"
               className="h-8"

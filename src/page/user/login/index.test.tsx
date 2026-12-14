@@ -7,6 +7,7 @@ import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
 
 import LoginPage from './index';
 
+jest.mock('@/lib/productAnalytics', () => ({ captureAuthButton: jest.fn() }));
 jest.mock('@/lib/trackButtonClick', () => ({
   trackButtonClick: jest.fn(),
   onOverlayClose: () => jest.fn(),

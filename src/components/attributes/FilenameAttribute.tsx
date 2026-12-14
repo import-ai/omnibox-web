@@ -93,6 +93,7 @@ function FilenameAttributeValue({
         {filename}
       </Button>
       <ImagePreviewDialog
+        entry="attachment"
         alt={filename}
         src={previewUrl}
         download={{

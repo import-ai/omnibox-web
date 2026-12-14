@@ -226,6 +226,7 @@ export function CitationMarkdown(props: IProps) {
                 size="icon"
                 variant="ghost"
                 className="p-0 w-4 h-7"
+                data-product-button="message_previous"
                 onClick={onPrevious}
                 disabled={currentIndex === 0}
               >
@@ -239,6 +240,7 @@ export function CitationMarkdown(props: IProps) {
                 size="icon"
                 variant="ghost"
                 className="p-0 w-4 h-7"
+                data-product-button="message_next"
                 onClick={onNext}
                 disabled={currentIndex === (siblingsLength ?? 1) - 1}
               >

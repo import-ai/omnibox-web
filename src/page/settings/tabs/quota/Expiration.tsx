@@ -24,7 +24,7 @@ export function Expiration({ basic, premium }: IProps) {
           {formatExpiration(premium.expired, premium.expire_date, t)}
         </span>
       )}
-      <span>
+      <span id="usage-gift-basic">
         {t('quota.basic_period')}
         {formatExpiration(basic.expired, basic.expire_date, t)}
       </span>

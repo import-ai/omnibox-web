@@ -24,7 +24,10 @@ export function SmartFolderUnsavedDialog(props: SmartFolderUnsavedDialogProps) {
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-w-[560px] sm:max-w-[560px]">
+      <AlertDialogContent
+        data-product-dialog="smart_folder_discard_dialog"
+        className="max-w-[560px] sm:max-w-[560px]"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t('smart_folder.create.unsaved_title')}

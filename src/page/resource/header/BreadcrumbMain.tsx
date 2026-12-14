@@ -61,6 +61,7 @@ export default function BreadcrumbMain(props: IProps) {
                 <BreadcrumbItem className="min-w-0 shrink">
                   <BreadcrumbLink asChild>
                     <Button
+                      data-product-value={item.id}
                       trackName="resource_breadcrumb_navigate"
                       variant="ghost"
                       className="h-6 max-w-28 justify-start overflow-hidden px-2 py-0 font-normal text-foreground sm:max-w-[240px]"
@@ -96,6 +97,7 @@ export default function BreadcrumbMain(props: IProps) {
         <BreadcrumbItem className="min-w-0 shrink">
           <BreadcrumbLink asChild>
             <Button
+              data-product-value={rootItem.id}
               trackName="resource_breadcrumb_navigate"
               variant="ghost"
               className="h-6 max-w-28 justify-start overflow-hidden px-2 py-0 font-normal text-foreground sm:max-w-[240px]"
@@ -129,6 +131,7 @@ export default function BreadcrumbMain(props: IProps) {
               {middleItems.map(item => (
                 <DropdownMenuItem
                   key={item.id}
+                  data-product-value={item.id}
                   onClick={() => {
                     trackButtonClick('resource_breadcrumb_navigate');
                     navigateToResource(navigate, `/${namespaceId}/${item.id}`);

@@ -42,7 +42,12 @@ export default function ChatConversationPage() {
   }
 
   return (
-    <div className="flex min-h-0 max-h-full min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      data-business-conversation={
+        !compact || copilotOpen ? context.conversation.id : undefined
+      }
+      className="flex min-h-0 max-h-full min-w-0 flex-1 flex-col overflow-hidden"
+    >
       <ConversationExecutionsProvider conversationId={context.conversation.id}>
         <ConversationMessageList
           compact={compact}

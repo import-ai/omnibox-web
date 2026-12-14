@@ -16,6 +16,10 @@ import { Command } from '@/components/ui/Command';
 import { cn } from '@/lib/utils';
 
 interface SearchDialogProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   children: ReactNode;
   clearLabel: string;
   closeLabel: string;
@@ -32,6 +36,7 @@ interface SearchDialogProps {
 }
 
 export function SearchDialog({
+  dialogAnalytics,
   children,
   clearLabel,
   closeLabel,
@@ -54,6 +59,7 @@ export function SearchDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        {...dialogAnalytics}
         showCloseButton={false}
         outsideCloseTrackName={outsideCloseTrackName}
         outsideCloseTarget={outsideCloseTarget}

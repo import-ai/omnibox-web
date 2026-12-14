@@ -6,6 +6,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import DeleteIcon from '@/assets/deleteIcon.png';
 import Loading from '@/components/loading';
+import PageView from '@/components/PageView';
 import {
   Empty,
   EmptyDescription,
@@ -44,6 +45,7 @@ interface ShareContextValue {
   wide: boolean;
   onWide: (wide: boolean) => void;
   notFound: boolean;
+  currentResourceId?: string;
 }
 
 const ShareContext = createContext<ShareContextValue | null>(null);
@@ -57,12 +59,18 @@ export const useShareContext = () => {
 };
 
 export default function SharePage() {
+  const { share_id } = useParams();
+  return <ShareContent key={share_id} />;
+}
+
+function ShareContent() {
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
   // TODO: Re-enable feature preview loading when a new preview is available.
   // useFeaturePreviews();
-  const [notFound, setNotFound] = useState(false);
+  const [missingResourceId, setMissingResourceId] = useState<string>();
+  const [missingShare, setMissingShare] = useState(false);
   const cancelTokenSource = useRef<CancelTokenSource>(null);
   const [shareInfo, setShareInfo] = useState<PublicShareInfo | null>(null);
   const [resource, setResource] = useState<SharedResource | null>(null);
@@ -177,6 +185,9 @@ export default function SharePage() {
           navigate(`/user/login?redirect=${currentUrl}`);
         } else if (status === 403) {
           setRequirePassword(true);
+        } else if (status === 404) {
+          setMissingShare(true);
+          setErrorMessage(message || t('request.unknown_error'));
         } else if (message) {
           setErrorMessage(message);
         } else {
@@ -197,7 +208,7 @@ export default function SharePage() {
   // Get resource info
   useEffect(() => {
     setResource(null);
-    setNotFound(false);
+    setMissingResourceId(undefined);
     if (!shareInfo || !currentResourceId || isChatOnly) {
       return;
     }
@@ -208,7 +219,7 @@ export default function SharePage() {
         mute: true,
       })
       .then(data => {
-        setNotFound(false);
+        setMissingResourceId(undefined);
         setResource(data);
       })
       .catch((err: AxiosError) => {
@@ -221,7 +232,7 @@ export default function SharePage() {
         } else if (status === 403) {
           setRequirePassword(true);
         } else if (status === 404) {
-          setNotFound(true);
+          setMissingResourceId(currentResourceId);
         }
       });
     return () => source.cancel();
@@ -230,6 +241,7 @@ export default function SharePage() {
   if (requirePassword) {
     return (
       <div className="flex justify-center p-10">
+        <PageView page="share_password_page" />
         <div className="flex flex-col gap-4 w-[400px]">
           <span className="text-sm">
             {t('shared_resources.password_required')}
@@ -246,6 +258,12 @@ export default function SharePage() {
   if (errorMessage) {
     return (
       <Empty className="h-full bg-background">
+        {missingShare && (
+          <PageView
+            page="resource_not_found_page"
+            resourceId={params.resource_id}
+          />
+        )}
         <EmptyHeader>
           <EmptyMedia>
             <img
@@ -267,8 +285,10 @@ export default function SharePage() {
       <ShareContext.Provider
         value={{
           shareInfo,
-          resource,
-          notFound,
+          resource: resource?.id === currentResourceId ? resource : null,
+          currentResourceId,
+          notFound:
+            !!missingResourceId && missingResourceId === currentResourceId,
           selectedResources,
           setSelectedResources,
           mode,

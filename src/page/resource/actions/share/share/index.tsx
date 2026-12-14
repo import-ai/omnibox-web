@@ -361,6 +361,7 @@ export function ShareTabContent(props: ShareTabContentProps) {
           <div className="flex items-center gap-2 justify-between mt-4 h-6">
             <span className="text-sm">{t('share.share.expire.title')}</span>
             <Expire
+              resourceId={resource_id}
               disabled={!shareInfo?.enabled || normalizationFailed}
               expiresAt={shareInfo ? shareInfo.expires_at : null}
               onNeverSelected={() => handleExpireDateChange(null)}
@@ -379,6 +380,7 @@ export function ShareTabContent(props: ShareTabContentProps) {
           <div className="flex items-center gap-2 justify-between mt-4 h-6">
             <span className="text-sm">{t('share.share.password')}</span>
             <Password
+              resourceId={resource_id}
               disabled={!shareInfo?.enabled || normalizationFailed}
               passwordEnabled={!!shareInfo?.password_enabled}
               onSave={handlePasswordChange}

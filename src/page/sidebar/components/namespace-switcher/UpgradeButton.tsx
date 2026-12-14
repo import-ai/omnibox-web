@@ -5,6 +5,7 @@ import { UpgradeIcon } from '@/assets/icons/UpgradeIcon';
 import { usePricing } from '@/components/pricing/pricingContext';
 import useProNamespaces from '@/hooks/useProNamespaces';
 import { NamespaceTier } from '@/interface';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
@@ -37,6 +38,7 @@ export function UpgradeButton() {
   return (
     <button
       onClick={() => {
+        trackProductAction('product:sidebar_upgrade_button');
         trackButtonClick('sidebar_plan_upgrade');
         handleClick();
       }}

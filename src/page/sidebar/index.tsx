@@ -129,6 +129,7 @@ export default function MainSidebar() {
         onOpenChange={setResourceSearchOpen}
       />
       <ConversationSearchDialog
+        entry="sidebar"
         namespaceId={namespaceId}
         open={conversationSearchOpen}
         onOpenChange={setConversationSearchOpen}

@@ -53,6 +53,7 @@ export function InviteTaskBindDialogs({
     <>
       <Dialog open={phoneOpen} onOpenChange={onPhoneOpenChange}>
         <DialogContent
+          data-product-dialog="referral_task_phone_dialog"
           outsideCloseTrackName="invite_referral_overlay_close"
           outsideCloseTarget="phone"
           className="w-[90%] max-w-[445px] border-none bg-transparent p-0 shadow-none dark:bg-transparent lg:w-[445px]"

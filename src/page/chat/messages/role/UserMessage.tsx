@@ -278,6 +278,9 @@ export function UserMessage(props: IProps) {
                   {t('chat.messages.actions.cancel_edit')}
                 </Button>
                 <Button
+                  data-dialog-values={JSON.stringify({
+                    has_value: Boolean(editedContent.trim()),
+                  })}
                   trackName="chat_message_save"
                   size="sm"
                   onClick={handleSave}
@@ -450,6 +453,7 @@ export function UserMessage(props: IProps) {
                 size="icon"
                 variant="ghost"
                 className="p-0 w-4 h-7"
+                data-product-button="message_previous"
                 onClick={handlePrevious}
                 disabled={currentIndex === 0}
               >
@@ -463,6 +467,7 @@ export function UserMessage(props: IProps) {
                 size="icon"
                 variant="ghost"
                 className="p-0 w-4 h-7"
+                data-product-button="message_next"
                 onClick={handleNext}
                 disabled={currentIndex === siblings.length - 1}
               >

@@ -17,6 +17,10 @@ import { Spinner } from '@/components/ui/Spinner';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 interface ConfirmInputDialogProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -34,6 +38,7 @@ interface ConfirmInputDialogProps {
 }
 
 export function ConfirmInputDialog({
+  dialogAnalytics,
   open,
   onOpenChange,
   title,
@@ -69,7 +74,7 @@ export function ConfirmInputDialog({
   };
 
   const content = (
-    <AlertDialogContent className="max-w-md sm:max-w-md">
+    <AlertDialogContent {...dialogAnalytics} className="max-w-md sm:max-w-md">
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription className="space-y-4">

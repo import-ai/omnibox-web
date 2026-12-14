@@ -441,6 +441,8 @@ export default function DecisionInput(props: IDecisionInputProps) {
               variant="ghost"
               size="icon"
               className="size-7 shrink-0"
+              data-product-button="decision_navigate"
+              data-product-value={'previous'}
               onClick={() => setActiveCardIndex(prev => Math.max(0, prev - 1))}
               disabled={loading || !canGoLeft}
             >
@@ -473,6 +475,8 @@ export default function DecisionInput(props: IDecisionInputProps) {
                   return (
                     <button
                       key={idx}
+                      data-product-button="decision_navigate"
+                      data-product-value="select"
                       data-dot-index={idx}
                       className={cn(
                         'shrink-0 rounded-full transition-all duration-200',
@@ -511,6 +515,8 @@ export default function DecisionInput(props: IDecisionInputProps) {
                   Math.min(interrupts.length - 1, prev + 1)
                 )
               }
+              data-product-button="decision_navigate"
+              data-product-value="next"
               disabled={loading || !canGoRight}
             >
               <ChevronRight className="size-4" />
@@ -553,6 +559,15 @@ export default function DecisionInput(props: IDecisionInputProps) {
                   {t('chat.decision.reject_all')}
                 </Button>
                 <Button
+                  data-dialog-values={JSON.stringify({
+                    decision_count: Object.values(selectedDecisions).length,
+                    approved_count: Object.values(selectedDecisions).filter(
+                      v => v === 'approve'
+                    ).length,
+                    rejected_count: Object.values(selectedDecisions).filter(
+                      v => v === 'reject'
+                    ).length,
+                  })}
                   trackName="chat_decision_submit"
                   onClick={handleSubmit}
                   size="sm"

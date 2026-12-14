@@ -1,5 +1,6 @@
 import { configureBehaviorTracking } from '@/lib/behaviorTracking';
 import { track } from '@/lib/sendTrackEvent';
+import { startWebAnalytics } from '@/lib/startWebAnalytics';
 
 import { mountApp } from './Bootstrap';
 
@@ -7,6 +8,8 @@ configureBehaviorTracking(
   import.meta.env.VITE_NON_BUTTON_TRACKING_ENABLED !== 'false',
   track
 );
+
+startWebAnalytics();
 
 mountApp(document.getElementById('root')!);
 

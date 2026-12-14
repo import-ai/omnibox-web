@@ -21,6 +21,11 @@ export function ChatResourceLink({
   const { getResourceLinkProps } = useChatResourceNavigation();
 
   return (
-    <a {...props} {...getResourceLinkProps(resourceId, onOpened, lineNumber)} />
+    <a
+      data-product-button="resource"
+      data-product-value={resourceId}
+      {...props}
+      {...getResourceLinkProps(resourceId, onOpened, lineNumber)}
+    />
   );
 }

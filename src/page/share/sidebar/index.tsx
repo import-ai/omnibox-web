@@ -88,6 +88,7 @@ export default function ShareSidebar(props: IProps) {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <SidebarTrigger
+                      data-product-button="share_sidebar_collapse_button"
                       className={sidebarToolbarIconButtonClassName}
                     />
                   </TooltipTrigger>
@@ -107,6 +108,7 @@ export default function ShareSidebar(props: IProps) {
               >
                 <div
                   className="flex cursor-pointer items-center gap-2"
+                  data-product-button="share_sidebar_chat_button"
                   onClick={() => navigate(`/s/${shareId}/chat`)}
                 >
                   <ChatIcon className="size-4" />

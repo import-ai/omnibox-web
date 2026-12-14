@@ -64,6 +64,7 @@ export function ConversationShareActions({
               allSelected ? true : selectedCount > 0 ? 'mixed' : false
             }
             className="flex min-h-11 shrink-0 items-center gap-2 rounded-md outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            data-product-button="share_select_all"
             onClick={event => {
               trackButtonClick('chat_share_select');
               const handleClick = onToggleAll;

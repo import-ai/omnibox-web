@@ -6,6 +6,10 @@ import { toast } from 'sonner';
 import { WeChatIcon } from '@/assets/icons/Wechat';
 import { Button } from '@/components/Button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 
 import { useAgreementConsent } from '../AgreementConsent';
@@ -16,7 +20,7 @@ import {
 } from './launchMiniProgram';
 
 interface IProps {
-  onScan: (value: boolean) => void;
+  onScan: (headers?: AuthTraceHeaders) => void;
   mode?: 'login' | 'register';
   iconOnly?: boolean;
 }
@@ -31,10 +35,11 @@ export default function WeChat(props: IProps) {
   const useMiniProgramLaunch = isExternalMobileBrowser();
   const [launching, setLaunching] = useState(false);
 
-  const loginWithWeChat = () => {
+  const loginWithWeChat = (headers?: AuthTraceHeaders) => {
     if (isWeChat) {
       http
         .get('/wechat/auth-url', {
+          headers,
           params: {
             ...(redirect ? { redirect } : {}),
           },
@@ -46,18 +51,18 @@ export default function WeChat(props: IProps) {
           toast.error(error.message, { position: 'bottom-right' });
         });
     } else {
-      onScan(true);
+      onScan(headers);
     }
   };
 
-  const handleMiniProgramLaunch = async () => {
+  const handleMiniProgramLaunch = async (headers?: AuthTraceHeaders) => {
     if (launching) {
       return;
     }
 
     setLaunching(true);
     try {
-      const session = await prepareH5WechatOAuthState(redirect);
+      const session = await prepareH5WechatOAuthState(redirect, headers);
       launchWechatMiniProgram(
         () => {
           toast.error(t('login.wechat_h5_launch_failed'), {
@@ -91,15 +96,16 @@ export default function WeChat(props: IProps) {
     <Button
       trackName="user_login_select"
       variant="outline"
-      onClick={() =>
+      onClick={() => {
+        const headers = captureAuthButton(mode, 'wechat');
         runWithConsent(() => {
           if (useMiniProgramLaunch) {
-            void handleMiniProgramLaunch();
+            void handleMiniProgramLaunch(headers);
           } else {
-            loginWithWeChat();
+            loginWithWeChat(headers);
           }
-        })
-      }
+        });
+      }}
       disabled={useMiniProgramLaunch && launching}
       aria-label={iconOnly ? label : undefined}
       className={

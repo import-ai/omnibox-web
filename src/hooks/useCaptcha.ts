@@ -9,6 +9,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { captureButtonRequestContext } from '@/lib/buttonInteraction';
 import {
   ALIYUN_CAPTCHA_NODE_SELECTOR,
   type AliyunCaptchaInstance,
@@ -19,6 +20,8 @@ import {
   loadCaptchaConfig,
   toCaptchaLanguage,
 } from '@/lib/captcha';
+import { captureDialogOpen } from '@/lib/dialogAnalytics';
+import { currentProductPage } from '@/lib/pageViews';
 
 export type CaptchaStatus = 'loading' | 'ready' | 'disabled' | 'error';
 export type CaptchaErrorKind = 'config' | 'script';
@@ -264,6 +267,7 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
   const popupPollRef = useRef<number | null>(null);
   // Only a popup that was actually shown can be "gone".
   const popupSeenRef = useRef(false);
+  const challengeEntry = useRef<string | undefined>(undefined);
   // Set by the observer/poll as soon as the SDK touches its own nodes: the
   // challenge is being built even if nothing is on screen yet.
   const sdkActivityRef = useRef(false);
@@ -390,6 +394,10 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
         return;
       }
       if (hasCaptchaPopup()) {
+        if (!popupSeenRef.current)
+          captureDialogOpen('captcha_challenge_dialog', {
+            entry: challengeEntry.current,
+          });
         popupSeenRef.current = true;
         sdkActivityRef.current = true;
       } else if (popupSeenRef.current) {
@@ -589,7 +597,10 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
   ]);
 
   const run = useCallback(
-    async (onVerify: CaptchaVerifyHandler): Promise<CaptchaRunResult> => {
+    async (verify: CaptchaVerifyHandler): Promise<CaptchaRunResult> => {
+      const withTrace = captureButtonRequestContext();
+      const onVerify: CaptchaVerifyHandler = param =>
+        withTrace(() => verify(param));
       // Re-entrancy: while a run is in flight the SDK dialog is open (or about
       // to be), and clicking the trigger again would stack a second dialog and
       // could send twice. The extra call is resolved as cancelled rather than
@@ -601,6 +612,9 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
       // A new attempt supersedes any abandoned one: its solve, if it ever
       // arrives, must not send a second time behind this run's back.
       lateRunRef.current = null;
+      challengeEntry.current =
+        document.activeElement?.closest<HTMLElement>('[data-product-dialog]')
+          ?.dataset.productDialog ?? currentProductPage();
       markRunning(true);
       try {
         await setupRef.current;

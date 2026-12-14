@@ -49,7 +49,12 @@ function ModelStrengthPanel({
 }: ComponentProps<typeof PopoverContent> & { active: boolean }) {
   return (
     <BehaviorExposure target="model_strength_panel" active={active}>
-      <PopoverContent {...props}>{children}</PopoverContent>
+      <PopoverContent
+        data-product-dialog="chat_thinking_settings_dialog"
+        {...props}
+      >
+        {children}
+      </PopoverContent>
     </BehaviorExposure>
   );
 }
@@ -167,7 +172,10 @@ export default function ThinkingLevelSelector({
                     aria-pressed={group === item}
                     className="flex w-full items-center justify-between rounded-xl px-2 py-2 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={event => {
-                      trackButtonClick('chat_model_select', { surface });
+                      trackButtonClick('chat_model_select', {
+                        surface,
+                        model: item,
+                      });
                       if (proNeedsPaywall && item === 'pro') {
                         onProLocked?.();
                         setModelsOpen(false);

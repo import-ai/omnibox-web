@@ -25,6 +25,7 @@ export function CreditsHelp({ taskCode }: { taskCode: string }) {
       <button
         aria-label={t('inviteReferral.creditsHelp.label', { amount })}
         type="button"
+        data-product-button="credits_help"
         onClick={() => setOpen(true)}
         className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
       >
@@ -32,6 +33,8 @@ export function CreditsHelp({ taskCode }: { taskCode: string }) {
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
+          data-product-dialog="referral_credits_help_dialog"
+          data-dialog-params={JSON.stringify({ amount })}
           className="max-h-[85dvh] max-w-[420px] overflow-y-auto"
           showCloseButton={false}
         >
@@ -57,7 +60,11 @@ export function CreditsHelp({ taskCode }: { taskCode: string }) {
               {t(`inviteReferral.creditsHelp.${key}`)}
             </p>
           ))}
-          <Button className="w-full" onClick={() => setOpen(false)}>
+          <Button
+            data-dialog-button="close"
+            className="w-full"
+            onClick={() => setOpen(false)}
+          >
             {t('inviteReferral.creditsHelp.confirm')}
           </Button>
         </DialogContent>

@@ -54,6 +54,13 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
   return (
     <>
       <ActionDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'rss_folder_form_dialog',
+          'data-dialog-params': JSON.stringify({
+            resource_id: props.currentResourceId,
+            mode: props.currentResourceId ? 'edit' : 'create',
+          }),
+        }}
         title={dialogTitle}
         open={open}
         onOpenChange={handleDialogOpenChange}
@@ -62,6 +69,11 @@ export function CreateRssFolderDialog(props: CreateRssFolderDialogProps) {
         closeClassName="size-6"
         closeWrapperClassName="right-5 top-5"
         contentProps={{
+          ...{
+            'data-dialog-values': JSON.stringify({
+              feed_count: rows.filter(row => row.url.trim()).length,
+            }),
+          },
           onContextMenu: event => event.stopPropagation(),
           closeDisabled: submitting,
           outsideCloseTrackName: state.hasUnsavedChanges

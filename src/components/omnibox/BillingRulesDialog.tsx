@@ -40,12 +40,14 @@ export function BillingRulesDialog({
         tone="muted"
         label={t('billing_rules.title')}
         className={buttonClassName}
+        data-dialog-button="billing_rules"
         onClick={() => setOpen(true)}
       >
         <CircleQuestionMark className={iconClassName} />
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
+          data-product-dialog="billing_rules_dialog"
           className="flex h-[640px] max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 text-foreground sm:max-w-2xl"
           aria-describedby={undefined}
         >
@@ -121,7 +123,7 @@ export function BillingRulesDialog({
             ))}
           </div>
           <div className="flex shrink-0 justify-end border-t border-border px-6 py-4">
-            <Button onClick={() => setOpen(false)}>
+            <Button data-dialog-button="confirm" onClick={() => setOpen(false)}>
               {t('billing_rules.acknowledge')}
             </Button>
           </div>

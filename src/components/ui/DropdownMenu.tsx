@@ -1,7 +1,14 @@
 import { cn } from 'cn';
 import { CheckIcon, ChevronRightIcon } from 'lucide-react';
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui';
 import * as React from 'react';
+
+import {
+  buttonExposureId,
+  type EntryAttributes,
+  useWebExposure,
+} from '@/lib/webExposures';
 
 function DropdownMenu({
   ...props
@@ -63,11 +70,19 @@ function DropdownMenuItem({
   inset,
   variant = 'default',
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
-  inset?: boolean;
-  variant?: 'default' | 'destructive';
-}) {
-  return (
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Item> &
+  EntryAttributes & {
+    inset?: boolean;
+    variant?: 'default' | 'destructive';
+  }) {
+  const exposure = useWebExposure(
+    buttonExposureId(
+      props['data-business-entry'],
+      props['data-business-placement'],
+      props['data-business-button']
+    )
+  );
+  const item = (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
@@ -78,6 +93,11 @@ function DropdownMenuItem({
       )}
       {...props}
     />
+  );
+  return exposure ? (
+    <PostHogCaptureOnViewed {...exposure}>{item}</PostHogCaptureOnViewed>
+  ) : (
+    item
   );
 }
 

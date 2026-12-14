@@ -1,4 +1,5 @@
 import {
+  BadgePlus,
   Bell,
   BotMessageSquare,
   CircleHelp,
@@ -18,7 +19,8 @@ type NotificationTagIcon =
   | 'marketing'
   | 'changelog'
   | 'survey'
-  | 'reward';
+  | 'reward'
+  | 'entitlementGift';
 
 interface NotificationTagProps {
   item: NotificationItem;
@@ -42,6 +44,7 @@ const iconMap = {
   changelog: ScrollText,
   survey: CircleHelp,
   reward: Gift,
+  entitlementGift: BadgePlus,
 } satisfies Record<NotificationTagIcon, typeof BotMessageSquare>;
 
 const notificationTagIconKeyMap = {
@@ -50,6 +53,7 @@ const notificationTagIconKeyMap = {
   changelog: 'changelog',
   survey: 'survey',
   activity_reward: 'reward',
+  entitlement_gift: 'entitlementGift',
 } as const satisfies Record<string, NotificationTagIcon>;
 
 const notificationTagLabelKeyMap = {
@@ -60,6 +64,7 @@ const notificationTagLabelKeyMap = {
   changelog: 'notification_modal.tags.changelog',
   survey: 'notification_modal.tags.survey',
   activity_reward: 'notification_modal.tags.activity_reward',
+  entitlement_gift: 'notification_modal.tags.entitlement_gift',
 } as const;
 
 export function getNotificationTagLabel(

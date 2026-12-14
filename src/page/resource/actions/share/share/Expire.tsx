@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 
 export interface ExpireProps {
+  resourceId?: string;
   disabled?: boolean;
   expiresAt: Date | null;
   onNeverSelected: () => void;
@@ -132,6 +133,22 @@ export function Expire(props: ExpireProps) {
         </Button>
       </DialogTrigger>
       <DialogContent
+        data-product-dialog="share_expiry_dialog"
+        data-dialog-params={JSON.stringify({ resource_id: props.resourceId })}
+        data-dialog-values={JSON.stringify({
+          expiry_type: selectedType,
+          countdown_unit:
+            selectedType === 'countdown' ? selectedUnit : undefined,
+          countdown_value: selectedType === 'countdown' ? countdown : undefined,
+          expiry_date:
+            selectedType === 'date' && selectedDate
+              ? [
+                  selectedDate.getFullYear(),
+                  String(selectedDate.getMonth() + 1).padStart(2, '0'),
+                  String(selectedDate.getDate()).padStart(2, '0'),
+                ].join('-')
+              : undefined,
+        })}
         outsideCloseTrackName="resource_overlay_close"
         outsideCloseTarget="expire"
         className="w-[360px] gap-4"

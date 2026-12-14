@@ -209,6 +209,12 @@ function Sidebar({
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
+          data-product-dialog="mobile_sidebar_dialog"
+          data-dialog-params={JSON.stringify({
+            surface: location.pathname.startsWith('/s/')
+              ? 'share'
+              : 'workspace',
+          })}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"

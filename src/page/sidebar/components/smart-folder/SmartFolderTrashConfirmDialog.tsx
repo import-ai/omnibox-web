@@ -11,6 +11,7 @@ import {
 } from '@/components/omnibox/Dialog';
 
 interface SmartFolderTrashConfirmDialogProps {
+  resourceId?: string | null;
   open: boolean;
   retentionDays?: number;
   count?: number;
@@ -27,6 +28,8 @@ export function SmartFolderTrashConfirmDialog(
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        data-product-dialog="smart_folder_trash_dialog"
+        data-dialog-params={JSON.stringify({ resource_id: props.resourceId })}
         outsideCloseTrackName="sidebar_overlay_close"
         outsideCloseTarget="smart_folder"
         className="max-w-[520px] sm:max-w-[520px] [&>button]:hidden"

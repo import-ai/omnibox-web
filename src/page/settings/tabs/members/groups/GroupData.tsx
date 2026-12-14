@@ -218,7 +218,10 @@ export default function GroupData(props: GroupProps) {
                   </TooltipTrigger>
                   <TooltipContent side="top">{t('delete')}</TooltipContent>
                 </Tooltip>
-                <AlertDialogContent>
+                <AlertDialogContent
+                  data-product-dialog="member_group_delete_dialog"
+                  data-dialog-params={JSON.stringify({ group_id: id })}
+                >
                   <AlertDialogHeader>
                     <AlertDialogTitle>
                       {t('manage.remove_title')}

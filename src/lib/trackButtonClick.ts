@@ -1,5 +1,7 @@
 import { track } from '@/lib/sendTrackEvent';
 
+import { trackProductAction } from './buttonInteraction';
+
 /** Feature area. The first segment of a button click name. */
 const BUTTON_TRACK_MODULES = [
   'invite_referral',
@@ -80,6 +82,7 @@ export function trackButtonClick(name: string, props?: ButtonTrackProps) {
     );
   }
 
+  trackProductAction(name, props);
   void Promise.resolve(
     track('button_click', {
       ...props,

@@ -6,6 +6,10 @@ import { Button } from '@/components/Button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import { beginCommentActivation } from '@/lib/behaviorRequest';
 import { trackInputActivation } from '@/lib/behaviorTracking';
+import {
+  discardResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 
@@ -179,6 +183,9 @@ export function ResourceDocumentComments({
           }
         >
           <form
+            onInputCapture={() =>
+              startResourceDraft(controller.resourceId, 'document')
+            }
             onFocusCapture={event => {
               if (!event.currentTarget.contains(event.relatedTarget as Node)) {
                 beginCommentActivation(
@@ -211,7 +218,10 @@ export function ResourceDocumentComments({
                   variant={'outline'}
                   data-comment-cancel
                   disabled={controller.documentSubmitting}
-                  onClick={draft.clear}
+                  onClick={() => {
+                    discardResourceDraft(controller.resourceId, 'document');
+                    draft.clear();
+                  }}
                 >
                   {t('resource_comments.cancel')}
                 </Button>

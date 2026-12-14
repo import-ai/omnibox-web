@@ -143,6 +143,15 @@ describe('resource hash links', () => {
     expect(getResourceIdFromHash('#cite-1')).toBeUndefined();
     expect(getResourceIdFromHash('#0123456789abcde_')).toBeUndefined();
   });
+
+  it('keeps bare resource link targets for the anchor to resolve', () => {
+    expect(citationUrlTransform('resource-Abcd1234Efgh5678')).toBe(
+      'resource-Abcd1234Efgh5678'
+    );
+    expect(citationUrlTransform('./resource-Abcd1234Efgh5678')).toBe(
+      './resource-Abcd1234Efgh5678'
+    );
+  });
 });
 
 describe('citation marker replacement', () => {

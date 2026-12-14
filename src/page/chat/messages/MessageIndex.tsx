@@ -6,6 +6,8 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/HoverCard';
+import { captureHoverCardViewed } from '@/lib/hoverCardExposure';
+import { useChatRouteParams } from '@/page/chat/ChatRouteParamsContext';
 import type { MessageDetail } from '@/page/chat/core/types/conversation';
 
 import { buildMessageIndexItems } from './messageGroups';
@@ -16,6 +18,16 @@ export function MessageIndex({ messages }: { messages: MessageDetail[] }) {
     () => new Set()
   );
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const { conversationId } = useChatRouteParams();
+  const hoveredItem =
+    hoveredIndex === null || items.length < 3 ? undefined : items[hoveredIndex];
+
+  useEffect(() => {
+    if (!hoveredItem) return;
+    captureHoverCardViewed('message_index_hover_card', hoveredItem.id, {
+      chat_id: conversationId || undefined,
+    });
+  }, [hoveredItem, conversationId]);
 
   function scrollToMessage(messageId: string) {
     const target = document.getElementById(`message-${messageId}`);
@@ -93,6 +105,8 @@ export function MessageIndex({ messages }: { messages: MessageDetail[] }) {
             >
               <HoverCardTrigger asChild>
                 <a
+                  data-product-button="message_index"
+                  data-product-value={item.targetMessageId}
                   aria-label={item.query}
                   className="flex h-3 w-5 items-center justify-start"
                   href={`#message-${item.targetMessageId}`}

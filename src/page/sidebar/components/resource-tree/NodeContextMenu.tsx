@@ -116,6 +116,10 @@ export default function NodeContextMenu({
                   >
                     <ContextMenuItem
                       key={item.key}
+                      data-business-entry={
+                        item.key === 'batch_create' ? 'batch_folder' : item.key
+                      }
+                      data-business-placement="child_context_menu"
                       variant={item.destructive ? 'destructive' : 'default'}
                       className={cn(
                         menuItemClass,

@@ -34,7 +34,7 @@ export default function PaginationMain({
   const [currentPage, setCurrentPage] = useState(current);
   const totalPages = Math.ceil(total / pageSize);
   const handlePageChange = (page: number, direction: string) => {
-    if (trackName) trackButtonClick(trackName, { direction });
+    if (trackName) trackButtonClick(trackName, { direction, page });
     setCurrentPage(page);
     onChange && onChange(page, pageSize);
   };

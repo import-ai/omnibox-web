@@ -85,6 +85,7 @@ export function ChatMarkdownImage({
         />
       </button>
       <ImagePreviewDialog
+        entry="chat"
         alt={alt}
         items={gallery}
         initialItemId={group ? String(group.index) : undefined}

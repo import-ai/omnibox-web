@@ -17,6 +17,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RssFolderDefaultIcon } from '@/assets/icons/RssFolderDefaultIcon';
+import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
 
@@ -84,13 +85,16 @@ function trackSidebarMenuItems(
     if (item.separator) return item;
     const name = sidebarMenuTrackNames[item.key];
     if (!name) return item;
-    const track = () =>
-      trackButtonClick(name, {
+    const track = () => {
+      const props = {
         item: item.key,
         space_type: node?.spaceType,
         resource_type: node?.resourceType,
         entry: 'resource_menu',
-      });
+      };
+      trackProductAction(name, { ...props, id: node?.id });
+      trackButtonClick(name, props);
+    };
     return {
       ...item,
       onClick: item.onClick

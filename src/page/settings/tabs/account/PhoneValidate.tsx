@@ -27,6 +27,7 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import { http } from '@/lib/request';
 import { phoneSchema } from '@/lib/validationSchemas';
 import { OtpInput } from '@/page/user/components/OtpInput';
@@ -83,7 +84,14 @@ function PhoneInputStep({
         </div>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleSubmit)} className="w-full">
+          <form
+            onSubmit={dialogFormSubmit(
+              'submit',
+              form.handleSubmit,
+              handleSubmit
+            )}
+            className="w-full"
+          >
             <FormField
               control={form.control}
               name="phone"

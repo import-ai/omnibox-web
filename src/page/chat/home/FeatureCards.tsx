@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { ChevronRight, FileUp, Link, MessageCircle } from 'lucide-react';
+import { PostHogCaptureOnViewed } from 'posthog-js/react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -27,6 +28,7 @@ import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
+import { buttonExposureId, useWebExposure } from '@/lib/webExposures';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { getTime } from '@/page/resource/utils';
 
@@ -38,14 +40,39 @@ const importActionWidthLabel = 'Extension';
 function ImportActionButton({
   tooltip,
   tooltipDelay,
-  behaviorEntry,
+  entry,
   children,
   ...props
 }: React.ComponentProps<typeof Button> & {
   tooltip: React.ReactNode;
   tooltipDelay?: number;
-  behaviorEntry?: string;
+  entry?: string;
 }) {
+  const exposure = useWebExposure(buttonExposureId(entry, 'home'));
+  const action = (
+    <Tooltip delayDuration={tooltipDelay}>
+      <TooltipTrigger asChild>
+        <BehaviorExposure
+          target="resource_creation_entry"
+          active={!!entry}
+          props={{ entry: entry, location: 'home' }}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            {...props}
+            data-business-entry={entry}
+            data-business-placement="home"
+            className="absolute inset-0"
+          >
+            {children}
+          </Button>
+        </BehaviorExposure>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  );
   return (
     <div className="relative">
       <Button
@@ -59,26 +86,13 @@ function ImportActionButton({
         <ExtensionIcon />
         {importActionWidthLabel}
       </Button>
-      <Tooltip delayDuration={tooltipDelay}>
-        <TooltipTrigger asChild>
-          <BehaviorExposure
-            target="resource_creation_entry"
-            active={!!behaviorEntry}
-            props={{ entry: behaviorEntry, location: 'home' }}
-          >
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              {...props}
-              className="absolute inset-0"
-            >
-              {children}
-            </Button>
-          </BehaviorExposure>
-        </TooltipTrigger>
-        <TooltipContent>{tooltip}</TooltipContent>
-      </Tooltip>
+      {exposure ? (
+        <PostHogCaptureOnViewed {...exposure} className="absolute inset-0">
+          {action}
+        </PostHogCaptureOnViewed>
+      ) : (
+        action
+      )}
     </div>
   );
 }
@@ -261,7 +275,7 @@ export default function FeatureCards() {
               >
                 {uploading ? (
                   <ImportActionButton
-                    behaviorEntry="upload_file"
+                    entry="upload_file"
                     tooltip={progress || t('chat.home.upload.local_tooltip')}
                     tooltipDelay={0}
                     disabled
@@ -271,7 +285,7 @@ export default function FeatureCards() {
                   </ImportActionButton>
                 ) : (
                   <ImportActionButton
-                    behaviorEntry="upload_file"
+                    entry="upload_file"
                     tooltip={t('chat.home.upload.local_tooltip')}
                     trackName="chat_file_upload"
                     onClick={() => openFilePicker(fileInputRef.current)}
@@ -281,7 +295,7 @@ export default function FeatureCards() {
                   </ImportActionButton>
                 )}
                 <ImportActionButton
-                  behaviorEntry="add_link"
+                  entry="add_link"
                   tooltip={t('chat.home.upload.link_tooltip')}
                   trackName="chat_link_open"
                   onClick={() => setLinkMode(true)}
@@ -344,6 +358,8 @@ export default function FeatureCards() {
                 return (
                   <div
                     key={item.id}
+                    data-product-button="recent_resource"
+                    data-product-value={item.id}
                     className="group flex cursor-pointer items-center justify-between rounded-lg p-2 transition-colors hover:bg-accent/50"
                     onClick={() =>
                       navigateToResource(navigate, `/${namespaceId}/${item.id}`)

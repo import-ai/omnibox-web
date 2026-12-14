@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
 
 import { Button } from '@/components/Button';
+import PageView from '@/components/PageView';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 
 export default function ErrorPage() {
@@ -11,6 +12,7 @@ export default function ErrorPage() {
 
   return (
     <div className="flex min-h-svh items-center justify-center bg-background p-4 text-foreground">
+      <PageView page={notFound ? 'not_found_page' : 'route_error_page'} />
       <div className="w-full max-w-md space-y-6 text-center">
         <Alert variant="destructive">
           <AlertTitle>

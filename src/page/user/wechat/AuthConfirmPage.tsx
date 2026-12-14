@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { Spinner } from '@/components/ui/Spinner';
 import useApp from '@/hooks/useApp';
+import { captureRegistration } from '@/lib/businessEvents';
 import { http } from '@/lib/request';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
 import {
@@ -57,6 +58,7 @@ export default function AuthConfirmPage() {
           }
         } else if (res.source === 'h5' && res.h5_redirect) {
           setGlobalCredential(res.id, res.access_token);
+          captureRegistration(res, 'wechat');
           const invite = await registerInviteAfterLogin(
             res.is_new_user === true,
             res.id
@@ -67,7 +69,11 @@ export default function AuthConfirmPage() {
           const h5Url = `${res.h5_redirect}?token=${encodeURIComponent(res.access_token)}&uid=${encodeURIComponent(res.id)}`;
           window.location.href = h5Url;
         } else {
-          await completeAuthRedirect(res, res.redirectUrl || redirect);
+          await completeAuthRedirect(
+            res,
+            res.redirectUrl || redirect,
+            'wechat'
+          );
         }
       })
       .catch(() => {

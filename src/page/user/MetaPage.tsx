@@ -8,6 +8,7 @@ export default function MetaPage() {
     <div className="text-muted-foreground text-center text-xs text-balance">
       {t('login.agree_our_rule')}{' '}
       <Link
+        data-product-button="terms"
         to="https://www.omnibox.pro/s/w3A0gJXVUI"
         className="text-[#71717a] dark:text-[#a1a1aa] hover:underline underline-offset-2"
       >
@@ -15,6 +16,7 @@ export default function MetaPage() {
       </Link>{' '}
       {t('login.and')}{' '}
       <Link
+        data-product-button="privacy"
         to="https://www.omnibox.pro/s/qYdPydLfW7"
         className="text-[#71717a] dark:text-[#a1a1aa] hover:underline underline-offset-2"
       >

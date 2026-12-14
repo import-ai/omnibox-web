@@ -8,6 +8,8 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/HoverCard';
+import { captureHoverCardViewed } from '@/lib/hoverCardExposure';
+import { currentPageResourceId } from '@/lib/pageViews';
 
 import {
   hasMentionCard,
@@ -158,6 +160,13 @@ export function MentionHoverCard({
       clearCloseTimer();
     };
   }, [clearCloseTimer, containerRef, scheduleClose]);
+
+  useEffect(() => {
+    if (!active || !hasMentionCard(active.member)) return;
+    captureHoverCardViewed('mention_hover_card', active.id, {
+      resource_id: currentPageResourceId(),
+    });
+  }, [active]);
 
   useEffect(() => {
     if (!active) {

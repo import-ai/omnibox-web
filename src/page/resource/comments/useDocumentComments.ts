@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ResourceCommentThread } from '@/interface';
+import { forgetResourceDraft } from '@/lib/resourceBusinessEvents';
 import {
   createResourceCommentThread,
   uploadResourceCommentAttachment,
@@ -33,6 +34,10 @@ export function useDocumentComments({
     onThreads,
   });
   const [submitting, setSubmitting] = useState(false);
+  useEffect(
+    () => () => forgetResourceDraft(resourceId, 'document'),
+    [namespaceId, resourceId]
+  );
   const lifecycleKey = `${namespaceId}:${resourceId}`;
   const scopeRef = useRef({ key: lifecycleKey, generation: 0 });
   if (scopeRef.current.key !== lifecycleKey) {

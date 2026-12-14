@@ -163,7 +163,11 @@ for (const surface of ['home', 'conversation'] as const) {
       setMode: () => {},
     };
     await renderControl(<ChatAction {...props} />);
-    await click(container.querySelector('button')!);
+    const sendButton = container.querySelector('button')!;
+    expect(sendButton.getAttribute('data-ph-capture-attribute-button-id')).toBe(
+      'chat-composer-send'
+    );
+    await click(sendButton);
     expect(send).toHaveBeenCalledTimes(1);
     expect(tracked).toHaveBeenCalledWith(
       'chat_message_send',

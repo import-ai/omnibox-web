@@ -54,6 +54,13 @@ export default function GroupDataUser(props: GroupProps) {
               </span>
             </div>
             <PopConfirm
+              dialogAnalytics={{
+                'data-product-dialog': 'member_group_remove_person_dialog',
+                'data-dialog-params': JSON.stringify({
+                  group_id,
+                  member_id: item.id,
+                }),
+              }}
               title={t('manage.remove_member')}
               onOk={() => onRemove(item.id)}
               okText={t('ok')}

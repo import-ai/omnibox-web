@@ -4,6 +4,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { TooltipProvider } from '@/components/tooltip';
 import { Spinner } from '@/components/ui/Spinner';
+import {
+  type AuthTraceHeaders,
+  captureAuthButton,
+} from '@/lib/productAnalytics';
 import { isValidInviteCode } from '@/page/inviteReferral/registrationPolicy';
 import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
 
@@ -28,7 +32,7 @@ export type ContactMethod = 'email' | 'phone';
 export type AuthMethod = 'otp' | 'password';
 
 export default function LoginPage() {
-  const [scan, onScan] = useState(false);
+  const [scan, setScan] = useState<{ headers?: AuthTraceHeaders }>();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -88,7 +92,7 @@ export default function LoginPage() {
     >
       <WrapperPage layout="split" extra={<AgreementCheckbox />} showAppDownload>
         {scan ? (
-          <Scan onScan={onScan} />
+          <Scan headers={scan.headers} onScan={() => setScan(undefined)} />
         ) : (
           <LoginForm
             contactMethod={contactMethod}
@@ -110,19 +114,28 @@ export default function LoginPage() {
                       <div className="grid grid-cols-4 gap-2">
                         {contactMethod === 'phone' ? (
                           <Email
-                            onClick={() => setContactMethod('email')}
+                            onClick={() => {
+                              captureAuthButton('login', 'email');
+                              setContactMethod('email');
+                            }}
                             mode="login"
                             iconOnly
                           />
                         ) : (
                           <Phone
-                            onClick={() => setContactMethod('phone')}
+                            onClick={() => {
+                              captureAuthButton('login', 'phone');
+                              setContactMethod('phone');
+                            }}
                             mode="login"
                             iconOnly
                           />
                         )}
                         {!hideExternalOauth && available.wechat && (
-                          <WeChat onScan={onScan} iconOnly />
+                          <WeChat
+                            onScan={headers => setScan({ headers })}
+                            iconOnly
+                          />
                         )}
                         {!hideExternalOauth && available.google && (
                           <Google iconOnly />

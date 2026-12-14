@@ -1,4 +1,4 @@
-import { type MouseEvent, useState } from 'react';
+import { type MouseEvent, useRef, useState } from 'react';
 
 import { Button } from '@/components/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -7,6 +7,9 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/HoverCard';
+import { trackProductAction, trackProductLink } from '@/lib/buttonInteraction';
+import { captureHoverCardViewed, messageIdOf } from '@/lib/hoverCardExposure';
+import { safeParseURL } from '@/lib/utils';
 import { useChatRouteParams } from '@/page/chat/ChatRouteParamsContext';
 import type { Citation } from '@/page/chat/core/types/chatResponse';
 import {
@@ -33,12 +36,20 @@ export function CitationHoverIcon(props: CitationIconProps) {
   const { citation } = details;
   const { name, link } = formatCitation(citation);
   const lineNumber = getCitationLineNumber(citation.id);
-  const { namespaceId } = useChatRouteParams();
+  const { namespaceId, conversationId } = useChatRouteParams();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const { openResource } = useChatResourceNavigation();
   const [hoverCardOpen, setHoverCardOpen] = useState(false);
 
   const openCitation = (event: MouseEvent<HTMLElement>) => {
     const target = resolveCitationTarget(citation.link, namespaceId);
+    if (
+      target.kind === 'resource' ||
+      (target.kind === 'external' &&
+        (safeParseURL(target.href)?.origin === location.origin ||
+          /^\/(?!\/)/.test(target.href)))
+    )
+      trackProductAction('product:citation_source');
     if (
       target.kind === 'resource' &&
       namespaceId &&
@@ -47,6 +58,7 @@ export function CitationHoverIcon(props: CitationIconProps) {
       return;
     }
     if (target.kind !== 'unavailable' && link) {
+      if (target.kind === 'external') trackProductLink('citation_source', link);
       window.open(
         target.kind === 'resource' ? appendLineNumber(link, lineNumber) : link,
         '_blank',
@@ -59,11 +71,25 @@ export function CitationHoverIcon(props: CitationIconProps) {
       open={hoverCardOpen}
       onOpenChange={open => {
         setHoverCardOpen(open);
-        if (open) void details.load();
+        if (!open) return;
+        void details.load();
+        const target = resolveCitationTarget(citation.link, namespaceId);
+        const messageId = messageIdOf(triggerRef.current);
+        captureHoverCardViewed(
+          'citation_hover_card',
+          `${messageId}:${citation.id ?? index}`,
+          {
+            chat_id: conversationId || undefined,
+            message_id: messageId,
+            resource_id:
+              target.kind === 'resource' ? target.resourceId : undefined,
+          }
+        );
       }}
     >
       <HoverCardTrigger asChild>
         <Button
+          ref={triggerRef}
           trackName="chat_citation_open"
           variant="link"
           className="px-0 py-0 h-auto align-baseline hover:no-underline"

@@ -18,6 +18,8 @@ export function NamespaceList({
     <>
       {namespaces.map(item => (
         <Button
+          data-product-button="sidebar_namespace_select_button"
+          data-product-value={item.id}
           trackName="sidebar_namespace_select"
           key={item.id}
           size="default"

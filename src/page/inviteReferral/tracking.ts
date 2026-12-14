@@ -1,10 +1,10 @@
 import { track } from '@/lib/sendTrackEvent';
 
-const platform = 'web';
+import { inviteReferralPageEntry } from './pageEntry';
 
-export function inviteReferralPageEntry(entry: string | null) {
-  return entry === 'activation' ? 'activation' : 'direct';
-}
+export { inviteReferralPageEntry } from './pageEntry';
+
+const platform = 'web';
 
 export function inviteReferralTaskModule(audience: string | undefined) {
   return audience === 'activation' ? 'gift' : 'tasks';

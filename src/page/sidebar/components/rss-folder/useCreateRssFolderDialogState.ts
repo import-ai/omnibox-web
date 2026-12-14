@@ -4,6 +4,10 @@ import { useParams } from 'react-router-dom';
 
 import useRssFolderLimits from '@/hooks/useRssFolderLimits';
 import { NamespaceTier } from '@/interface';
+import {
+  discardResourceDraft,
+  startResourceDraft,
+} from '@/lib/resourceBusinessEvents';
 import { hasSiblingNameConflict } from '@/page/sidebar/components/smart-folder/createSmartFolderDialogHelpers';
 
 import type {
@@ -117,6 +121,8 @@ export function useCreateRssFolderDialogState({
   }, [open, initialValue]);
 
   const handleNameChange = (nextName: string) => {
+    if (currentResourceId && nextName !== name)
+      startResourceDraft(currentResourceId, 'edit');
     setName(nextName);
     setNameError(
       nextName.trim().length > MAX_RSS_FOLDER_NAME_LENGTH
@@ -271,6 +277,7 @@ export function useCreateRssFolderDialogState({
     getDialogSnapshot(name, rows) !== initialSnapshotRef.current;
 
   const closeDialog = () => {
+    if (currentResourceId) discardResourceDraft(currentResourceId, 'edit');
     setConfirmCloseOpen(false);
     onOpenChange(false);
   };

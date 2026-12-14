@@ -165,6 +165,8 @@ function ExecutionHistory({ devices }: { devices: LocalDevice[] }) {
         onOpenChange={open => !open && setSelectedId(undefined)}
       >
         <DialogContent
+          data-product-dialog="runtime_execution_detail_dialog"
+          data-dialog-params={JSON.stringify({ execution_id: selected?.id })}
           outsideCloseTrackName="local_runtime_overlay_close"
           outsideCloseTarget="execution"
           className="max-w-2xl sm:max-w-2xl"

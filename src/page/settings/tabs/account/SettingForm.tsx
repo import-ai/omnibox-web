@@ -40,6 +40,7 @@ import { Separator } from '@/components/ui/Separator';
 import { Spinner } from '@/components/ui/Spinner';
 import useNamespace from '@/hooks/useNamespace';
 import useNamespaces from '@/hooks/useNamespaces';
+import { dialogFormSubmit } from '@/lib/dialogForm';
 import { isEmoji } from '@/lib/emoji';
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
@@ -202,6 +203,8 @@ export default function SettingForm({
             }}
           >
             <DialogContent
+              data-product-dialog="workspace_rename_dialog"
+              data-dialog-params={JSON.stringify({ namespace_id: namespaceId })}
               closeDisabled={submiting}
               outsideCloseTrackName="settings_overlay_close"
               outsideCloseTarget="namespace"
@@ -215,7 +218,11 @@ export default function SettingForm({
               </DialogHeader>
               <Form {...form}>
                 <form
-                  onSubmit={form.handleSubmit(handleSubmit)}
+                  onSubmit={dialogFormSubmit(
+                    'save',
+                    form.handleSubmit,
+                    handleSubmit
+                  )}
                   className="space-y-4"
                 >
                   <FormField
@@ -308,7 +315,11 @@ export default function SettingForm({
       </div>
       {/* Leave Dialog */}
       <AlertDialog open={leaveDialogOpen} onOpenChange={setLeaveDialogOpen}>
-        <AlertDialogContent className="max-w-md sm:max-w-md">
+        <AlertDialogContent
+          data-product-dialog="workspace_leave_dialog"
+          data-dialog-params={JSON.stringify({ namespace_id: namespaceId })}
+          className="max-w-md sm:max-w-md"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t('namespace.leave.confirm_title')}
@@ -342,6 +353,10 @@ export default function SettingForm({
       </AlertDialog>
       {/* Delete Dialog */}
       <ConfirmInputDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'workspace_delete_dialog',
+          'data-dialog-params': JSON.stringify({ namespace_id: namespaceId }),
+        }}
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
         title={t('namespace.delete.confirm_title')}

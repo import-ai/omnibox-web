@@ -55,6 +55,7 @@ export default function Generate({ onCloseDropdown }: GenerateProps) {
         {t('namespace.add')}
       </Button>
       <DialogContent
+        data-product-dialog="workspace_create_dialog"
         outsideCloseTrackName="sidebar_overlay_close"
         outsideCloseTarget="namespace"
         className="w-[90%] max-w-7xl sm:max-w-7xl p-4 sm:w-1/2 sm:p-6"

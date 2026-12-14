@@ -46,6 +46,8 @@ export default function ShareAction(props: ShareActionProps) {
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        data-product-dialog="resource_share_dialog"
+        data-dialog-params={JSON.stringify({ resource_id: resourceId })}
         onPointerDownOutside={onOverlayClose('resource_overlay_close', 'share')}
         side="bottom"
         align={isMobile ? 'center' : 'end'}

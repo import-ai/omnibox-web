@@ -75,6 +75,13 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
   return (
     <>
       <ActionDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'smart_folder_form_dialog',
+          'data-dialog-params': JSON.stringify({
+            resource_id: props.currentResourceId,
+            mode: props.currentResourceId ? 'edit' : 'create',
+          }),
+        }}
         title={dialogTitle}
         open={open}
         onOpenChange={handleDialogOpenChange}
@@ -83,6 +90,14 @@ export function CreateSmartFolderDialog(props: CreateSmartFolderDialogProps) {
         closeClassName="size-6"
         closeWrapperClassName="right-5 top-5"
         contentProps={{
+          ...{
+            'data-dialog-values': JSON.stringify({
+              match_mode: matchMode,
+              condition_count: conditions.filter(c => c.field).length,
+              owner_scope: ownerScope,
+              root_scope: rootScope,
+            }),
+          },
           onContextMenu: event => event.stopPropagation(),
           closeDisabled: submitting,
           outsideCloseTrackName: state.hasUnsavedChanges

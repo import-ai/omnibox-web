@@ -18,6 +18,10 @@ import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 interface IProps {
+  dialogAnalytics?: {
+    'data-product-dialog': string;
+    'data-dialog-params'?: string;
+  };
   open: boolean;
   titleKey?: string;
   descriptionKey?: string;
@@ -118,7 +122,10 @@ export default function ConfirmDeleteDialog(props: IProps) {
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="w-[85%] max-w-sm sm:max-w-sm">
+      <AlertDialogContent
+        {...props.dialogAnalytics}
+        className="w-[85%] max-w-sm sm:max-w-sm"
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             <Trans i18nKey={titleKey || 'common.dialog.delete.title'} />

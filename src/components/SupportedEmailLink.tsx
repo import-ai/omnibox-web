@@ -13,6 +13,7 @@ export function SupportedEmailLink({ className }: SupportedEmailLinkProps) {
 
   return (
     <a
+      data-dialog-button="supported_email"
       href={getDocsLink(SUPPORTED_EMAIL_DOCS_LINK, i18n.language)}
       target="_blank"
       rel="noopener noreferrer"

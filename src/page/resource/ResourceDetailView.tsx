@@ -40,11 +40,13 @@ import {
   supportsResourceHistory,
   useResourceHistoryStore,
 } from './history/resourceHistoryStore';
+import { useQualifiedResourceRead } from './useQualifiedResourceRead';
 import Wrapper from './Wrapper';
 
 interface ResourceDetailViewProps extends IUseResource {
   error?: boolean;
   flush?: boolean;
+  citationPreview?: boolean;
   scrollToLine?: number;
 }
 
@@ -52,6 +54,7 @@ interface ResourceDetailViewProps extends IUseResource {
 function ResourceDetailContent({
   error = false,
   flush = false,
+  citationPreview = false,
   ...resourceProps
 }: ResourceDetailViewProps) {
   const { t } = useTranslation();
@@ -180,6 +183,21 @@ function ResourceDetailContent({
   const isFolderResource = isFolderLikeResourceType(
     currentResource?.resource_type
   );
+  useQualifiedResourceRead(
+    scrollContainerRef,
+    resourceId,
+    currentResource &&
+      !citationPreview &&
+      !editPage &&
+      !loading &&
+      !error &&
+      !forbidden &&
+      !notFound &&
+      !isFolderResource &&
+      currentResource.current_permission !== 'no_access'
+      ? currentResource.resource_type
+      : undefined
+  );
   const useFullWidth = shouldUseFullWidthResourcePane(
     currentResource?.resource_type
   );
@@ -254,6 +272,16 @@ function ResourceDetailContent({
       onResource={currentResourceProps.onResource}
     >
       <SidebarInset
+        data-resource-id={resourceId}
+        data-product-surface={
+          citationPreview
+            ? forbidden
+              ? 'resource_access_denied_page'
+              : notFound
+                ? 'resource_not_found_page'
+                : 'resource_detail_page'
+            : undefined
+        }
         className={cn(
           'h-full min-h-0 min-w-0 overflow-hidden rounded-[16px] bg-background md:h-[calc(100svh-16px)]',
           compactResourcePane && 'resource-detail-view--compact',
@@ -315,6 +343,13 @@ function ResourceDetailContent({
         </div>
       </SidebarInset>
       <ConfirmDialog
+        dialogAnalytics={{
+          'data-product-dialog': 'resource_version_restore_dialog',
+          'data-dialog-params': JSON.stringify({
+            resource_id: resourceId,
+            revision_id: selectedRevision?.id,
+          }),
+        }}
         open={restoreOpen}
         title={t('resource.history.restore_title')}
         description={t('resource.history.restore_description')}

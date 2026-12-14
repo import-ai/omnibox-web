@@ -104,6 +104,7 @@ export default function Header(props: IActionProps) {
             </Button>
             {onRestore ? (
               <Button
+                data-product-value={historyRevision.id}
                 trackName="resource_version_confirm"
                 disabled={restoring}
                 onClick={onRestore}

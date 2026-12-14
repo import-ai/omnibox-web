@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type App from '@/hooks/app.class';
 import type { Resource } from '@/interface';
 import { http } from '@/lib/request';
+import { discardResourceDraft } from '@/lib/resourceBusinessEvents';
 import type { ResourceCommentAnchorSync } from '@/page/resource/comments/commentAnchors';
 
 import { buildResourceUpdate } from './buildResourceUpdate';
@@ -89,6 +90,7 @@ export function useResourceEditorSave({
         anchorSync: contentHash ? getAnchorSync() : null,
       });
       if (!decision.changed) {
+        discardResourceDraft(resourceId, 'edit');
         finishEditing(onSuccess);
         return;
       }
