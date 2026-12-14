@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { http } from '@/lib/request';
 
 import AgentAuthorizePage from './AgentAuthorizePage';
+
 jest.mock('@/lib/request', () => ({ http: { post: jest.fn() } }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (k: string) => k }),
@@ -54,6 +55,18 @@ jest.mock('@/components/Button', () => ({
 }));
 jest.mock('@/components/Checkbox', () => ({ Checkbox: () => null }));
 jest.mock('@/components/ui/Spinner', () => ({ Spinner: () => null }));
+jest.mock('@/components/ui/Select', () => ({
+  Select: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SelectTrigger: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
+  SelectItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+
 it.each(['approved', 'denied', 'login', 'expired', 'processed', 'removed'])(
   'explicit agent decision: %s',
   async state => {
@@ -66,8 +79,8 @@ it.each(['approved', 'denied', 'login', 'expired', 'processed', 'removed'])(
       .mockReset()
       .mockResolvedValueOnce({ status: 'pending', confirm_code: 'ABCD-1234' })
       .mockResolvedValueOnce({ status: state });
-    const el = document.createElement('div'),
-      root = createRoot(el);
+    const el = document.createElement('div');
+    const root = createRoot(el);
     try {
       await act(async () => root.render(<AgentAuthorizePage />));
       if (state === 'login') {
@@ -108,3 +121,35 @@ it.each(['approved', 'denied', 'login', 'expired', 'processed', 'removed'])(
     }
   }
 );
+
+it('shows submit error without refetching info and allows retrying decide', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  mockSpaces = [{ name: 'Example', id: 'ns' }];
+  localStorage.setItem('uid', 'user');
+  const post = http.post as jest.Mock;
+  post
+    .mockReset()
+    .mockResolvedValueOnce({ status: 'pending', confirm_code: 'ABCD-1234' })
+    .mockRejectedValueOnce(new Error('network'))
+    .mockResolvedValueOnce({ status: 'approved' });
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  try {
+    await act(async () => root.render(<AgentAuthorizePage />));
+    await act(async () => el.querySelectorAll('button')[0].click());
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(
+      'agentSetup.failed'
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    await act(async () => el.querySelectorAll('button')[0].click());
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(post).toHaveBeenLastCalledWith(
+      '/agent-session/decide',
+      expect.objectContaining({ approve: true })
+    );
+    expect(el.textContent).toContain('agentSetup.approved');
+  } finally {
+    await act(async () => root.unmount());
+    localStorage.clear();
+  }
+});

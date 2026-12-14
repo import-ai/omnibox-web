@@ -1,12 +1,19 @@
 import { format } from 'date-fns';
 import { Ban, Bot, Check, Clock3 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
 import useConfig from '@/hooks/useConfig';
 import useNamespaceList from '@/hooks/useNamespaceList';
@@ -19,9 +26,14 @@ import {
 import WrapperPage from '@/page/user/WrapperPage';
 import { fetchRootResources } from '@/service/resource';
 
+const HEX_64 = /^[a-f0-9]{64}$/;
+
+type SessionStatus =
+  'loading' | 'pending' | 'approved' | 'denied' | 'expired' | 'processed';
+
 export default function AgentAuthorizePage() {
   const [params] = useSearchParams();
-  if (!localStorage.getItem('uid'))
+  if (!localStorage.getItem('uid')) {
     return (
       <Navigate
         replace
@@ -33,6 +45,7 @@ export default function AgentAuthorizePage() {
         }
       />
     );
+  }
   const code = params.get('auth_code') || '';
   return (
     <WrapperPage useCard={false}>
@@ -40,87 +53,100 @@ export default function AgentAuthorizePage() {
     </WrapperPage>
   );
 }
+
 function Authorization({ code }: { code: string }) {
   const { t } = useTranslation();
   const tr = (key: string) => t('agentSetup.' + key);
   const navigate = useNavigate();
-  const { config, loading } = useConfig();
-  const { data } = useNamespaceList(
+  const { config, loading: configLoading } = useConfig();
+  const { data: namespaces } = useNamespaceList(
     config.commercial ? 'pro-namespaces' : 'namespaces',
-    loading
+    configLoading
   );
-  const [chosen, choose] = useState('');
-  const ns = chosen || data[0]?.id || '';
-  const available = data.some(n => n.id === ns);
-  useEffect(() => {
-    if (!chosen && ns) choose(ns);
-  }, [chosen, ns]);
-  const [status, setStatus] = useState('loading');
-  const [confirm, setConfirm] = useState('');
+
+  const [selectedNs, setSelectedNs] = useState('');
+  const ns = selectedNs || namespaces[0]?.id || '';
+  const available = namespaces.some(n => n.id === ns);
+
+  const [status, setStatus] = useState<SessionStatus>(() =>
+    HEX_64.test(code) ? 'loading' : 'expired'
+  );
+  const [confirmCode, setConfirmCode] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const [personalRootId, setPersonalRootId] = useState('');
   const [scope, setScope] = useState<APIKeyScopeSelection>({
     root_resource_id: '',
   });
-  const [personal, setPersonal] = useState('');
-  const [note, setNote] = useState(
-    () => tr('local') + ' · ' + format(new Date(), 'yyyy-MM-dd')
-  );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const [disabled, setDisabled] = useState<string[]>(['resources:delete']);
-  const [retry, setRetry] = useState(0);
+  const [disabledPerms, setDisabledPerms] = useState<string[]>([
+    'resources:delete',
+  ]);
+  const [customNote, setCustomNote] = useState<string | null>(null);
+  const note =
+    customNote ?? tr('local') + ' · ' + format(new Date(), 'yyyy-MM-dd');
+
   useEffect(() => {
-    let active = true;
-    if (!/^[a-f0-9]{64}$/.test(code)) {
+    if (!selectedNs && ns) setSelectedNs(ns);
+  }, [selectedNs, ns]);
+
+  const loadSession = useCallback(async () => {
+    if (!HEX_64.test(code)) {
       setStatus('expired');
       return;
     }
-    http
-      .post('/agent-session/info', { auth_code: code })
-      .then(response => {
-        if (!active) return;
-        setConfirm(response.confirm_code);
-        setStatus(
-          ['pending', 'denied', 'expired'].includes(response.status)
-            ? response.status
-            : 'processed'
-        );
-      })
-      .catch(() => {
-        if (active) setError(true);
+    setLoadError(false);
+    try {
+      const response = await http.post('/agent-session/info', {
+        auth_code: code,
       });
-    return () => {
-      active = false;
-    };
-  }, [code, retry]);
+      setConfirmCode(response.confirm_code || '');
+      setStatus(
+        ['pending', 'denied', 'expired'].includes(response.status)
+          ? response.status
+          : 'processed'
+      );
+    } catch {
+      setLoadError(true);
+    }
+  }, [code]);
+
   useEffect(() => {
-    if (!ns || personal || status !== 'pending') return;
+    void loadSession();
+  }, [loadSession]);
+
+  useEffect(() => {
+    if (!ns || status !== 'pending') return;
     const controller = new AbortController();
     fetchRootResources(ns, { signal: controller.signal })
       .then(roots => {
         if (controller.signal.aborted) return;
         const id = roots.private?.id;
         if (!id) {
-          setError(true);
+          setSubmitError(true);
           return;
         }
-        setPersonal(id);
+        setPersonalRootId(id);
         setScope({ root_resource_id: id, resource_scope: 'resource' });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError(true);
+        if (!controller.signal.aborted) setSubmitError(true);
       });
     return () => controller.abort();
-  }, [ns, status, retry, personal]);
+  }, [ns, status]);
+
   const permissions = API_KEY_PERMISSION_MATRIX.map(({ target, actions }) => ({
     target,
     permissions: actions.filter(
-      action => !disabled.includes(target + ':' + action)
+      action => !disabledPerms.includes(target + ':' + action)
     ),
   })).filter(row => row.permissions.length);
+
   async function decide(approve: boolean) {
     if (busy || (approve && !available)) return;
     setBusy(true);
-    setError(false);
+    setSubmitError(false);
     try {
       const res = await http.post('/agent-session/decide', {
         auth_code: code,
@@ -136,24 +162,26 @@ function Authorization({ code }: { code: string }) {
             : 'processed'
       );
     } catch {
-      setError(true);
+      setSubmitError(true);
     } finally {
       setBusy(false);
     }
   }
-  const failure = (
-    <button
-      type="button"
-      className="text-destructive"
-      onClick={() => {
-        setError(false);
-        setRetry(n => n + 1);
-      }}
-    >
-      {tr('failed')}
-    </button>
-  );
-  if (status === 'loading') return error ? failure : <Spinner />;
+
+  if (status === 'loading') {
+    return loadError ? (
+      <button
+        type="button"
+        className="text-destructive"
+        onClick={() => void loadSession()}
+      >
+        {tr('failed')}
+      </button>
+    ) : (
+      <Spinner />
+    );
+  }
+
   const ok = status === 'approved';
   const Icon = ok
     ? Check
@@ -168,7 +196,8 @@ function Authorization({ code }: { code: string }) {
       {tr(status === 'pending' ? 'title' : status)}
     </h1>
   );
-  if (status !== 'pending')
+
+  if (status !== 'pending') {
     return (
       <div className="flex flex-col gap-4 text-center text-sm">
         {header}
@@ -176,11 +205,11 @@ function Authorization({ code }: { code: string }) {
         {ok && (
           <>
             <div className="rounded-lg border bg-background p-4">
-              {data.find(n => n.id === ns)?.name} ·{' '}
+              {namespaces.find(n => n.id === ns)?.name} ·{' '}
               {tr(
                 scope.resource_scope === 'personal_and_team'
                   ? 'team'
-                  : scope.root_resource_id === personal
+                  : scope.root_resource_id === personalRootId
                     ? 'personal'
                     : 'selected'
               )}
@@ -200,40 +229,41 @@ function Authorization({ code }: { code: string }) {
         )}
       </div>
     );
+  }
+
   return (
     <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4 text-sm">
       {header}
       <p className="text-center text-muted-foreground">{tr('verify')}</p>
       <div className="rounded-lg border bg-background p-3 text-center text-2xl font-semibold tracking-widest">
-        {confirm}
+        {confirmCode}
       </div>
-      <label>
-        {tr('namespace')}
-        <select
-          className="mt-1 h-9 w-full rounded-md border bg-background px-2"
-          value={ns}
-          onChange={e => {
-            setError(false);
+      <div className="space-y-1">
+        <span>{tr('namespace')}</span>
+        <Select
+          value={available ? ns : ''}
+          onValueChange={value => {
+            setSubmitError(false);
+            setPersonalRootId('');
             setScope({ root_resource_id: '' });
-            setPersonal('');
-            choose(e.target.value);
+            setSelectedNs(value);
           }}
         >
-          {!available && (
-            <option value={ns} disabled>
-              {tr('unavailable')}
-            </option>
-          )}
-          {data.map(n => (
-            <option key={n.id} value={n.id}>
-              {n.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          <SelectTrigger className="w-full bg-background">
+            <SelectValue placeholder={tr('unavailable')} />
+          </SelectTrigger>
+          <SelectContent>
+            {namespaces.map(n => (
+              <SelectItem key={n.id} value={n.id}>
+                {n.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <div className="space-y-1">
         {t('api_key.permission_scope')}
-        {personal && (
+        {personalRootId && (
           <APIKeyScopeSelect
             key={ns}
             namespaceId={ns}
@@ -247,7 +277,8 @@ function Authorization({ code }: { code: string }) {
         <summary className="cursor-pointer">
           {t('api_key.permissions')} ·{' '}
           {tr(
-            disabled.length === 1 && disabled[0] === 'resources:delete'
+            disabledPerms.length === 1 &&
+              disabledPerms[0] === 'resources:delete'
               ? 'recommended'
               : 'custom'
           )}
@@ -262,10 +293,12 @@ function Authorization({ code }: { code: string }) {
                   return (
                     <label className="flex items-center gap-1" key={key}>
                       <Checkbox
-                        checked={!disabled.includes(key)}
-                        onCheckedChange={v =>
-                          setDisabled(prev =>
-                            v ? prev.filter(k => k !== key) : [...prev, key]
+                        checked={!disabledPerms.includes(key)}
+                        onCheckedChange={checked =>
+                          setDisabledPerms(prev =>
+                            checked
+                              ? prev.filter(k => k !== key)
+                              : [...prev, key]
                           )
                         }
                       />
@@ -285,20 +318,24 @@ function Authorization({ code }: { code: string }) {
           className="mt-1 bg-background"
           maxLength={128}
           value={note}
-          onChange={e => setNote(e.target.value)}
+          onChange={e => setCustomNote(e.target.value)}
         />
       </label>
-      {error && failure}
+      {submitError && (
+        <p role="alert" className="text-center text-xs text-destructive">
+          {tr('failed')}
+        </p>
+      )}
       <Button
         trackName="agent_authorize"
         disabled={
           busy ||
           !available ||
-          !confirm ||
+          !confirmCode ||
           !scope.root_resource_id ||
           !permissions.length
         }
-        onClick={() => decide(true)}
+        onClick={() => void decide(true)}
       >
         {tr('approve')}
       </Button>
@@ -306,7 +343,7 @@ function Authorization({ code }: { code: string }) {
         trackName="agent_cancel"
         variant="outline"
         disabled={busy}
-        onClick={() => decide(false)}
+        onClick={() => void decide(false)}
       >
         {t('cancel')}
       </Button>

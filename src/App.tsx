@@ -172,7 +172,7 @@ const router = createBrowserRouter([
       },
       {
         path: 'agent/authorize',
-        element: <AgentAuthorizePage />,
+        element: trackedPage('agent_authorize_page', <AgentAuthorizePage />),
       },
       {
         path: 'oauth/authorize',

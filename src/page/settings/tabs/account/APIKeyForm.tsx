@@ -1,6 +1,6 @@
 import { format } from 'date-fns';
 import { Bot, Copy, Eye, EyeOff, Pencil, Trash } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
@@ -209,6 +209,15 @@ export function APIKeyForm() {
     useAPIKeys(uid!, namespaceId);
 
   const [copyState, setCopyState] = useState('copy');
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    []
+  );
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [visibleKeys, setVisibleKeys] = useState<Set<string>>(new Set());
@@ -728,7 +737,13 @@ export function APIKeyForm() {
             } catch {
               setCopyState('failed');
             }
-            setTimeout(() => setCopyState('copy'), 3000);
+            if (copyTimerRef.current !== null) {
+              window.clearTimeout(copyTimerRef.current);
+            }
+            copyTimerRef.current = window.setTimeout(() => {
+              copyTimerRef.current = null;
+              setCopyState('copy');
+            }, 3000);
           }}
         >
           <Copy size={16} />

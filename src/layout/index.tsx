@@ -316,7 +316,7 @@ export default function Layout() {
       if (!active || !result || isMiniProgramAuthPath(location.pathname))
         return;
       markInviteReferralLanding(result.requires_phone_binding);
-      if (location.pathname !== '/oauth/authorize') location.href = '/';
+      if (!isOAuthAuthorization) location.href = '/';
     });
 
     // Handle extension login - signal extension to close the tab
