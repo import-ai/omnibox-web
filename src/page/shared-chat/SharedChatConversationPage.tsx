@@ -37,6 +37,7 @@ import {
   MessageDetail,
 } from '@/page/chat/core/types/conversation';
 import { Messages } from '@/page/chat/messages';
+import { isLatestTurnGenerating } from '@/page/chat/messages/messageGroups';
 import { MessageIndex } from '@/page/chat/messages/MessageIndex';
 import { useShareContext } from '@/page/share';
 
@@ -402,6 +403,7 @@ export default function SharedChatConversationPage() {
   const mergedLoading =
     loading ||
     recovery.streamState === 'recovering' ||
+    (recovery.streamActive && isLatestTurnGenerating(messages)) ||
     !isTerminalMessageStatus(messages.at(-1)?.status);
 
   useEffect(() => {

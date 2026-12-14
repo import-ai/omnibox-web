@@ -1,7 +1,11 @@
 import { hasToolCalls } from '../conversation/conversationHistory';
 import { readAnswerTiming } from '../core/answerTiming';
 /** Groups chat messages for final-answer collapse and message index rendering. */
-import { MessageStatus, OpenAIMessageRole } from '../core/types/chatResponse';
+import {
+  isTerminalMessageStatus,
+  MessageStatus,
+  OpenAIMessageRole,
+} from '../core/types/chatResponse';
 import type { MessageAttrs, MessageDetail } from '../core/types/conversation';
 
 type MessageDisplayItem =
@@ -126,6 +130,34 @@ function splitTurns(messages: MessageDetail[]) {
   if (start < messages.length) turns.push(messages.slice(start));
 
   return turns;
+}
+
+/**
+ * The newest turn still reports live progress. A process row completes at
+ * every model-call boundary, so the last message's own status alone would
+ * drop the signal while the turn is still running.
+ */
+export function isLatestTurnGenerating(messages: MessageDetail[]) {
+  const turns = splitTurns(messages);
+  const turn = turns[turns.length - 1];
+  if (!turn) return false;
+  const last = turn[turn.length - 1];
+  if (!startsTurn(turn[0])) return !isTerminalMessageStatus(last.status);
+
+  // A pending approval pauses the turn until the user decides.
+  if ((last.attrs?.tool_call?.interrupts ?? []).length) return false;
+  if (last.status === MessageStatus.INTERRUPTED) return false;
+  // Any message still moving keeps the turn live, even past the answer row.
+  if (!isTerminalMessageStatus(last.status)) return true;
+
+  const newestFirst = [...turn].reverse();
+  const answer = turn.some(isPhasedMessage)
+    ? newestFirst.find(isAnswerPhase)
+    : newestFirst.find(isFinalAnswer);
+  if (answer && isTerminalMessageStatus(answer.status)) return false;
+  const lastResponse = newestFirst.find(isResponseMessage);
+  if (lastResponse && isStoppedMessage(lastResponse)) return false;
+  return !findTerminalFailure(turn, newestFirst, lastResponse);
 }
 
 function pushLegacyItems(

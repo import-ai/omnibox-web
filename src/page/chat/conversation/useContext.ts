@@ -69,6 +69,7 @@ import {
 } from '@/page/chat/core/types/chatResponse.ts';
 import { MessageDetail } from '@/page/chat/core/types/conversation';
 import { cacheMessageDisplayParts } from '@/page/chat/messages/messageDisplayPartsCache';
+import { isLatestTurnGenerating } from '@/page/chat/messages/messageGroups';
 import { getUserMessageImages } from '@/page/chat/messages/role/userMessageTokens';
 import useGlobalContext from '@/page/chat/useSelectedResources.ts';
 import {
@@ -851,6 +852,7 @@ export default function useContext() {
     loading ||
     recovery.streamState === 'recovering' ||
     (conversation.total === undefined && !conversation.current_node) ||
+    (recovery.streamActive && isLatestTurnGenerating(messages)) ||
     !isTerminalMessageStatus(messages.at(-1)?.status);
 
   useEffect(() => {

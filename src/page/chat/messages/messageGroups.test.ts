@@ -4,6 +4,7 @@ import {
   buildMessageDisplayItems,
   buildMessageIndexItems,
   getLegacyProcessDurationMs,
+  isLatestTurnGenerating,
 } from './messageGroups';
 
 function buildMessage(
@@ -1679,5 +1680,112 @@ describe('phase-aware message index', () => {
         answer: 'First answer.',
       },
     ]);
+  });
+});
+
+describe('isLatestTurnGenerating', () => {
+  it('stays live across a model-call boundary in a phased turn', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(toolCallAssistant('tool-call')),
+        phased(toolResult('tool-result')),
+      ])
+    ).toBe(true);
+  });
+
+  it('stays live while the phased answer streams', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(toolCallAssistant('tool-call')),
+        phased(toolResult('tool-result')),
+        phased(
+          answer('streaming', 'Writing', { status: MessageStatus.STREAMING }),
+          'answer'
+        ),
+      ])
+    ).toBe(true);
+  });
+
+  it('ends when the phased answer succeeds', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(toolCallAssistant('tool-call')),
+        phased(toolResult('tool-result')),
+        phased(answer('final', 'Done'), 'answer'),
+      ])
+    ).toBe(false);
+  });
+
+  it('stays live across a model-call boundary in a legacy turn', () => {
+    expect(
+      isLatestTurnGenerating([
+        basicUser(),
+        toolCallAssistant('tool-call'),
+        toolResult('tool-result'),
+      ])
+    ).toBe(true);
+  });
+
+  it('ends when the legacy final answer succeeds', () => {
+    expect(
+      isLatestTurnGenerating([
+        basicUser(),
+        toolCallAssistant('tool-call'),
+        toolResult('tool-result'),
+        answer('final', 'Done'),
+      ])
+    ).toBe(false);
+  });
+
+  it('ends at a pending approval instead of covering the decision UI', () => {
+    const pending = toolCallAssistant('tool-call', {
+      attrs: {
+        tool_call: {
+          status: 'success',
+          interrupts: [{ args: {}, name: 'web_search', decisions: [] }],
+        },
+      },
+    });
+    expect(isLatestTurnGenerating([phasedUser(), phased(pending)])).toBe(false);
+  });
+
+  it('ends when the turn failed before an answer', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(
+          toolCallAssistant('tool-call', {
+            status: MessageStatus.FAILED,
+            attrs: { error_message: 'Agent failed' },
+          })
+        ),
+      ])
+    ).toBe(false);
+  });
+
+  it('ends when the last response stopped', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(answer('stopped', '', { status: MessageStatus.STOPPED })),
+      ])
+    ).toBe(false);
+  });
+
+  it('treats a request without a reply as live until the caller excludes it', () => {
+    expect(isLatestTurnGenerating([proUser()])).toBe(true);
+  });
+
+  it('ignores an older completed turn under a new question', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser('user-1'),
+        phased(answer('answer-1', 'Done'), 'answer'),
+        phasedUser('user-2'),
+      ])
+    ).toBe(true);
   });
 });

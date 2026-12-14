@@ -102,6 +102,7 @@ export default function useChatStreamRecovery(
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const [streamState, setStreamState] = useState<StreamState>('connected');
+  const [streamActive, setStreamActive] = useState(false);
   const stateRef = useRef<StreamState>('connected');
   const cursorRef = useRef<string | undefined>(undefined);
   const activeStreamRef = useRef<RecoverableStream | undefined>(undefined);
@@ -118,6 +119,7 @@ export default function useChatStreamRecovery(
   }, []);
 
   const releaseStream = useCallback(() => {
+    setStreamActive(false);
     const current = optionsRef.current;
     const active = activeStreamRef.current;
     if (!active) return;
@@ -134,6 +136,7 @@ export default function useChatStreamRecovery(
   // later recovery can read its cursor and close the reader.
   const track = useCallback((stream: RecoverableStream, edit?: PendingEdit) => {
     activeStreamRef.current = stream;
+    setStreamActive(true);
     pendingEditRef.current = edit;
   }, []);
 
@@ -145,7 +148,9 @@ export default function useChatStreamRecovery(
   }, []);
 
   const untrack = useCallback((stream: RecoverableStream) => {
-    if (activeStreamRef.current === stream) activeStreamRef.current = undefined;
+    if (activeStreamRef.current !== stream) return;
+    activeStreamRef.current = undefined;
+    setStreamActive(false);
   }, []);
 
   const captureCursor = useCallback(() => {
@@ -255,6 +260,7 @@ export default function useChatStreamRecovery(
         ? current.createResumeStream(cursor, onOpen, onUserMessage, ownsDraft)
         : current.createResumeStream(cursor, onOpen, onUserMessage);
       activeStreamRef.current = stream;
+      setStreamActive(true);
       current.askAbortRef.current = stream.cancel ?? null;
       current.detachStreamRef.current = stream.destroy ?? null;
       try {
@@ -614,6 +620,7 @@ export default function useChatStreamRecovery(
   const hasPendingEdit = useCallback(() => Boolean(pendingEditRef.current), []);
   return {
     streamState,
+    streamActive,
     recover,
     reset,
     stop,
