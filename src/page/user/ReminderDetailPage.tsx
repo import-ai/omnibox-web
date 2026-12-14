@@ -30,7 +30,7 @@ function MessageRow({
         aria-hidden={avatarAlt ? undefined : true}
         className="size-9 shrink-0"
       />
-      <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-words rounded-[5px] bg-reminder-bubble px-3 py-2 text-sm leading-5 text-foreground dark:bg-muted before:absolute before:top-1/2 before:-left-[4.5px] before:-mt-[3px] before:h-0 before:w-0 before:border-t-[3px] before:border-b-[3px] before:border-r-[5.5px] before:border-t-transparent before:border-b-transparent before:border-r-reminder-bubble before:border-solid before:content-[''] dark:before:border-r-muted">
+      <div className="relative min-w-0 flex-1 whitespace-pre-wrap break-words rounded-[5px] bg-reminder-bubble px-3 py-2 text-sm leading-5 text-foreground dark:bg-muted before:absolute before:top-[18px] before:-left-[4.5px] before:-mt-[3px] before:h-0 before:w-0 before:border-t-[3px] before:border-b-[3px] before:border-r-[5.5px] before:border-t-transparent before:border-b-transparent before:border-r-reminder-bubble before:border-solid before:content-[''] dark:before:border-r-muted">
         {bubble}
       </div>
     </div>

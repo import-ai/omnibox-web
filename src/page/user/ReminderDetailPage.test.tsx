@@ -116,6 +116,15 @@ describe('ReminderDetailPage', () => {
     const avatars = Array.from(container.querySelectorAll('img'));
     expect(avatars).toHaveLength(2);
     expect(avatars.every(img => img.className.includes('size-9'))).toBe(true);
+    const bubbles = Array.from(container.querySelectorAll('img + div'));
+    expect(bubbles).toHaveLength(2);
+    expect(
+      bubbles.every(
+        bubble =>
+          bubble.className.includes('before:top-[18px]') &&
+          !bubble.className.includes('before:top-1/2')
+      )
+    ).toBe(true);
     expect(avatars[0].getAttribute('alt')).toBe('OmniBox Logo');
     expect(avatars[1].getAttribute('alt')).toBe('');
     expect(avatars[1].getAttribute('aria-hidden')).toBe('true');
