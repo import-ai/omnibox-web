@@ -60,6 +60,11 @@ export default function Setting() {
   useEffect(() => app.on('open_settings', openSettings), [app, openSettings]);
 
   useEffect(() => {
+    if (location.state?.agentKeys) {
+      openSettings({ tab: 'apikey' });
+      navigate(location.pathname, { replace: true, state: null });
+      return;
+    }
     const section = location.state?.giftUsageSection;
     if (section !== 'basic' && section !== 'premium' && section !== 'credits') {
       return;

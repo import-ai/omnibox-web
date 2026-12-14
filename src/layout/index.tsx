@@ -63,7 +63,10 @@ function clearUserWorkspaceState() {
 
 export default function Layout() {
   const loc = useLocation();
-  const isOAuthAuthorization = loc.pathname === '/oauth/authorize';
+  const isOAuthAuthorization = [
+    '/oauth/authorize',
+    '/agent/authorize',
+  ].includes(loc.pathname);
   const isMiniProgramAuth = isMiniProgramAuthPath(loc.pathname);
   useBehaviorSurface({ scope: 'global', target: 'app', exposure: false });
   const params = useParams();

@@ -1,0 +1,101 @@
+/** @jest-environment jsdom */
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import { http } from '@/lib/request';
+
+import AgentAuthorizePage from './AgentAuthorizePage';
+jest.mock('@/lib/request', () => ({ http: { post: jest.fn() } }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (k: string) => k }),
+}));
+jest.mock('react-router-dom', () => ({
+  useNavigate: () => jest.fn(),
+  useSearchParams: () => [new URLSearchParams({ auth_code: 'a'.repeat(64) })],
+  Navigate: ({ to }: { to: string }) => <span>{to}</span>,
+}));
+jest.mock('@/page/user/WrapperPage', () => ({
+  __esModule: true,
+  default: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+jest.mock('@/hooks/useConfig', () => () => ({
+  config: { commercial: true },
+  loading: false,
+}));
+jest.mock('@/hooks/useNamespaceList', () => () => ({
+  data: [{ name: 'Example', id: 'ns' }],
+}));
+jest.mock('@/service/resource', () => ({
+  fetchRootResources: async () => ({ private: { id: 'personal' } }),
+}));
+jest.mock('@/page/settings/tabs/account/APIKeyScopeSelect', () => ({
+  APIKeyScopeSelect: () => null,
+}));
+jest.mock('@/page/settings/tabs/account/APIKeyForm', () => ({
+  API_KEY_PERMISSION_MATRIX: [
+    { target: 'resources', actions: ['read', 'delete'] },
+  ],
+}));
+jest.mock('@/components/Button', () => ({
+  Button: ({
+    children,
+    onClick,
+    disabled,
+  }: {
+    children: ReactNode;
+    onClick: () => void;
+    disabled: boolean;
+  }) => (
+    <button disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  ),
+}));
+jest.mock('@/components/Checkbox', () => ({ Checkbox: () => null }));
+jest.mock('@/components/ui/Spinner', () => ({ Spinner: () => null }));
+it.each(['approved', 'denied', 'login'])(
+  'explicit agent decision: %s',
+  async state => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    localStorage.clear();
+    if (state !== 'login') localStorage.setItem('uid', 'user');
+    const post = http.post as jest.Mock;
+    post
+      .mockReset()
+      .mockResolvedValueOnce({ status: 'pending', confirm_code: 'ABCD-1234' })
+      .mockResolvedValueOnce({ status: state });
+    const el = document.createElement('div'),
+      root = createRoot(el);
+    try {
+      await act(async () => root.render(<AgentAuthorizePage />));
+      if (state === 'login') {
+        expect(post).not.toHaveBeenCalled();
+        expect(el.textContent).toContain(
+          encodeURIComponent('/agent/authorize?auth_code=')
+        );
+        return;
+      }
+      expect(el.textContent).toContain('ABCD-1234');
+      expect(post).toHaveBeenCalledTimes(1);
+      const approve = state === 'approved';
+      await act(async () =>
+        el.querySelectorAll('button')[approve ? 0 : 1].click()
+      );
+      expect(post).toHaveBeenLastCalledWith(
+        '/agent-session/decide',
+        expect.objectContaining({
+          approve,
+          namespace_id: 'ns',
+          attrs: expect.objectContaining({
+            root_resource_id: 'personal',
+            permissions: [{ target: 'resources', permissions: ['read'] }],
+          }),
+        })
+      );
+      expect(el.textContent).toContain('agentSetup.' + state);
+    } finally {
+      await act(async () => root.unmount());
+      localStorage.clear();
+    }
+  }
+);

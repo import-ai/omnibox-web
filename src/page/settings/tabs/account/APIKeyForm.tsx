@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { Eye, EyeOff, Pencil, Trash } from 'lucide-react';
+import { Bot, Copy, Eye, EyeOff, Pencil, Trash } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -74,7 +74,7 @@ function APIKeyInfoRow({
   );
 }
 
-const API_KEY_PERMISSION_MATRIX = [
+export const API_KEY_PERMISSION_MATRIX = [
   {
     target: APIKeyPermissionTarget.RESOURCES,
     actions: [
@@ -208,6 +208,7 @@ export function APIKeyForm() {
   const { apiKeys, loading, createAPIKey, patchAPIKey, deleteAPIKey } =
     useAPIKeys(uid!, namespaceId);
 
+  const [copyState, setCopyState] = useState('copy');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [visibleKeys, setVisibleKeys] = useState<Set<string>>(new Set());
@@ -704,13 +705,47 @@ export function APIKeyForm() {
         </Dialog>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4">
+        <div>
+          <h4 className="flex items-center gap-2 text-sm font-medium">
+            <Bot size={18} />
+            {t('agentSetup.connect')}
+          </h4>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t('agentSetup.intro')}
+          </p>
+        </div>
+        <Button
+          trackName="settings_agent_copy"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(
+                t('agentSetup.prompt', {
+                  url: window.location.origin + '/open/api/v1/install.md',
+                })
+              );
+              setCopyState('copied');
+            } catch {
+              setCopyState('failed');
+            }
+            setTimeout(() => setCopyState('copy'), 3000);
+          }}
+        >
+          <Copy size={16} />
+          {t('agentSetup.' + copyState)}
+        </Button>
+      </div>
       {apiKeys.length === 0 ? (
         <div className="rounded-md border border-border p-6 text-center">
           <p className="text-sm text-muted-foreground">{t('api_key.empty')}</p>
         </div>
       ) : (
         apiKeys.map(key => (
-          <div key={key.id} className="rounded-md border border-border p-5">
+          <div
+            key={key.id}
+            data-testid="api-key-card"
+            className="rounded-md border border-border p-5"
+          >
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-col gap-1">

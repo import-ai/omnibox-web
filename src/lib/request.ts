@@ -115,7 +115,8 @@ request.interceptors.request.use(
 function handleTokenError(redirect: boolean) {
   const returnTo = window.location.href;
   const preserveRedirect =
-    redirect || window.location.pathname === '/oauth/authorize';
+    redirect ||
+    ['/oauth/authorize', '/agent/authorize'].includes(window.location.pathname);
   const target = preserveRedirect
     ? `/user/login?redirect=${encodeURIComponent(returnTo)}`
     : '/user/login';
