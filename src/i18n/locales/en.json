@@ -1,5 +1,6 @@
 {
   "agentSetup": {
+    "unavailable": "Namespace unavailable. Choose another.",
     "connect": "Connect a local Agent",
     "intro": "Send the instructions to your local Agent to get started.",
     "copy": "Copy instructions",

@@ -1,5 +1,6 @@
 {
   "agentSetup": {
+    "unavailable": "暂无可用空间，请选择其他空间",
     "connect": "连接本地 Agent",
     "intro": "将接入指令发给本地 Agent，按提示完成授权。",
     "copy": "复制接入指令",

@@ -22,8 +22,9 @@ jest.mock('@/hooks/useConfig', () => () => ({
   config: { commercial: true },
   loading: false,
 }));
+let mockSpaces = [{ name: 'Example', id: 'ns' }];
 jest.mock('@/hooks/useNamespaceList', () => () => ({
-  data: [{ name: 'Example', id: 'ns' }],
+  data: mockSpaces,
 }));
 jest.mock('@/service/resource', () => ({
   fetchRootResources: async () => ({ private: { id: 'personal' } }),
@@ -53,10 +54,11 @@ jest.mock('@/components/Button', () => ({
 }));
 jest.mock('@/components/Checkbox', () => ({ Checkbox: () => null }));
 jest.mock('@/components/ui/Spinner', () => ({ Spinner: () => null }));
-it.each(['approved', 'denied', 'login'])(
+it.each(['approved', 'denied', 'login', 'expired', 'processed', 'removed'])(
   'explicit agent decision: %s',
   async state => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    mockSpaces = [{ name: 'Example', id: 'ns' }];
     localStorage.clear();
     if (state !== 'login') localStorage.setItem('uid', 'user');
     const post = http.post as jest.Mock;
@@ -77,7 +79,14 @@ it.each(['approved', 'denied', 'login'])(
       }
       expect(el.textContent).toContain('ABCD-1234');
       expect(post).toHaveBeenCalledTimes(1);
-      const approve = state === 'approved';
+      if (state === 'removed') {
+        mockSpaces = [{ name: 'Other', id: 'other' }];
+        await act(async () => root.render(<AgentAuthorizePage />));
+        expect(el.querySelector('button')?.disabled).toBe(true);
+        expect(post).toHaveBeenCalledTimes(1);
+        return;
+      }
+      const approve = state !== 'denied';
       await act(async () =>
         el.querySelectorAll('button')[approve ? 0 : 1].click()
       );

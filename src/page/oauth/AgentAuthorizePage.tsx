@@ -51,6 +51,10 @@ function Authorization({ code }: { code: string }) {
   );
   const [chosen, choose] = useState('');
   const ns = chosen || data[0]?.id || '';
+  const available = data.some(n => n.id === ns);
+  useEffect(() => {
+    if (!chosen && ns) choose(ns);
+  }, [chosen, ns]);
   const [status, setStatus] = useState('loading');
   const [confirm, setConfirm] = useState('');
   const [scope, setScope] = useState<APIKeyScopeSelection>({
@@ -89,7 +93,7 @@ function Authorization({ code }: { code: string }) {
     };
   }, [code, retry]);
   useEffect(() => {
-    if (!ns || status !== 'pending') return;
+    if (!ns || personal || status !== 'pending') return;
     const controller = new AbortController();
     fetchRootResources(ns, { signal: controller.signal })
       .then(roots => {
@@ -106,7 +110,7 @@ function Authorization({ code }: { code: string }) {
         if (!controller.signal.aborted) setError(true);
       });
     return () => controller.abort();
-  }, [ns, status, retry]);
+  }, [ns, status, retry, personal]);
   const permissions = API_KEY_PERMISSION_MATRIX.map(({ target, actions }) => ({
     target,
     permissions: actions.filter(
@@ -114,6 +118,7 @@ function Authorization({ code }: { code: string }) {
     ),
   })).filter(row => row.permissions.length);
   async function decide(approve: boolean) {
+    if (busy || (approve && !available)) return;
     setBusy(true);
     setError(false);
     try {
@@ -208,11 +213,17 @@ function Authorization({ code }: { code: string }) {
           className="mt-1 h-9 w-full rounded-md border bg-background px-2"
           value={ns}
           onChange={e => {
+            setError(false);
             setScope({ root_resource_id: '' });
             setPersonal('');
             choose(e.target.value);
           }}
         >
+          {!available && (
+            <option value={ns} disabled>
+              {tr('unavailable')}
+            </option>
+          )}
           {data.map(n => (
             <option key={n.id} value={n.id}>
               {n.name}
@@ -281,7 +292,11 @@ function Authorization({ code }: { code: string }) {
       <Button
         trackName="agent_authorize"
         disabled={
-          busy || !confirm || !scope.root_resource_id || !permissions.length
+          busy ||
+          !available ||
+          !confirm ||
+          !scope.root_resource_id ||
+          !permissions.length
         }
         onClick={() => decide(true)}
       >
