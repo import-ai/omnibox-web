@@ -4,6 +4,7 @@ import {
   buildMessageDisplayItems,
   buildMessageIndexItems,
   getLegacyProcessDurationMs,
+  isConversationGenerating,
   isLatestTurnGenerating,
 } from './messageGroups';
 
@@ -1787,5 +1788,110 @@ describe('isLatestTurnGenerating', () => {
         phasedUser('user-2'),
       ])
     ).toBe(true);
+  });
+});
+
+describe('isLatestTurnGenerating around answer rows', () => {
+  it('stays live when the answer call emitted another tool round', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(toolCallAssistant('call-1')),
+        phased(toolResult('tool-1')),
+        phased(answer('first-answer', 'Let me check.'), 'answer'),
+        phased(toolCallAssistant('call-2')),
+        phased(toolResult('tool-2')),
+      ])
+    ).toBe(true);
+  });
+
+  it('stays live in a legacy turn whose draft answer precedes a tool round', () => {
+    expect(
+      isLatestTurnGenerating([
+        basicUser(),
+        toolCallAssistant('call-1'),
+        toolResult('tool-1'),
+        answer('draft', 'Let me check.'),
+        toolCallAssistant('call-2'),
+        toolResult('tool-2'),
+      ])
+    ).toBe(true);
+  });
+
+  it('ignores a compact divider after the terminal answer', () => {
+    expect(
+      isLatestTurnGenerating([
+        phasedUser(),
+        phased(answer('final', 'Done'), 'answer'),
+        buildMessage({
+          id: 'compact',
+          message: { role: OpenAIMessageRole.ASSISTANT },
+          attrs: { compact: { status: 'compacted' } },
+        }),
+      ])
+    ).toBe(false);
+  });
+});
+
+describe('isConversationGenerating', () => {
+  const boundary = [
+    phasedUser(),
+    phased(toolCallAssistant('tool-call')),
+    phased(toolResult('tool-result')),
+  ];
+
+  it('stays generating across a boundary while the stream is active', () => {
+    expect(
+      isConversationGenerating({ streamActive: true, messages: boundary })
+    ).toBe(true);
+  });
+
+  it('does not infer generation from idle history alone', () => {
+    expect(
+      isConversationGenerating({ streamActive: false, messages: boundary })
+    ).toBe(false);
+  });
+
+  it('ends when the terminal answer arrives, even with the stream attached', () => {
+    expect(
+      isConversationGenerating({
+        streamActive: true,
+        messages: [...boundary, phased(answer('final', 'Done'), 'answer')],
+      })
+    ).toBe(false);
+  });
+
+  it('keeps a streaming last message generating without an active stream', () => {
+    expect(
+      isConversationGenerating({
+        streamActive: false,
+        messages: [
+          phasedUser(),
+          phased(
+            answer('streaming', 'Writing', { status: MessageStatus.STREAMING }),
+            'answer'
+          ),
+        ],
+      })
+    ).toBe(true);
+  });
+
+  it('does not cover a pending approval', () => {
+    const pending = phased(
+      toolCallAssistant('tool-call', {
+        attrs: {
+          tool_call: {
+            status: 'success',
+            interrupts: [{ args: {}, name: 'web_search', decisions: [] }],
+          },
+        },
+      })
+    );
+    expect(
+      isConversationGenerating({
+        streamActive: true,
+        messages: [phasedUser(), pending],
+      })
+    ).toBe(false);
   });
 });

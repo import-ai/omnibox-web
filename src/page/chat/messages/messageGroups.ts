@@ -154,10 +154,35 @@ export function isLatestTurnGenerating(messages: MessageDetail[]) {
   const answer = turn.some(isPhasedMessage)
     ? newestFirst.find(isAnswerPhase)
     : newestFirst.find(isFinalAnswer);
-  if (answer && isTerminalMessageStatus(answer.status)) return false;
+  if (answer && isTerminalMessageStatus(answer.status)) {
+    // The answer call keeps its tools defined, so it can still emit a tool
+    // call; the answer row is final only when nothing newer is in flight.
+    const laterProcess = turn
+      .slice(turn.indexOf(answer) + 1)
+      .some(message => isResponseMessage(message) && !message.attrs?.compact);
+    if (!laterProcess) return false;
+  }
   const lastResponse = newestFirst.find(isResponseMessage);
   if (lastResponse && isStoppedMessage(lastResponse)) return false;
   return !findTerminalFailure(turn, newestFirst, lastResponse);
+}
+
+/**
+ * The message-derived part of the chat loading signal: a live transport whose
+ * newest turn is unfinished, plus a last message that is still moving. Callers
+ * OR in their own send/recovery/initial-load states.
+ */
+export function isConversationGenerating({
+  streamActive,
+  messages,
+}: {
+  streamActive: boolean;
+  messages: MessageDetail[];
+}) {
+  return (
+    (streamActive && isLatestTurnGenerating(messages)) ||
+    !isTerminalMessageStatus(messages.at(-1)?.status)
+  );
 }
 
 function pushLegacyItems(
