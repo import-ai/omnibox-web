@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
+import { rewardSettings } from '@/components/notification/utils';
 import {
   Dialog,
   DialogContent,
@@ -61,11 +62,18 @@ export default function Setting() {
 
   useEffect(() => {
     const section = location.state?.giftUsageSection;
-    if (section !== 'basic' && section !== 'premium' && section !== 'credits') {
+    const action = location.state?.inviteRewardAction;
+    if (action === 'usage' || action === 'bind_wechat') {
+      openSettings(rewardSettings(action));
+    } else if (
+      section === 'basic' ||
+      section === 'premium' ||
+      section === 'credits'
+    ) {
+      openSettings({ tab: 'usage', usageSection: section });
+    } else {
       return;
     }
-
-    openSettings({ tab: 'usage', usageSection: section });
     navigate(
       {
         pathname: location.pathname,
@@ -74,7 +82,11 @@ export default function Setting() {
       },
       {
         replace: true,
-        state: { ...location.state, giftUsageSection: undefined },
+        state: {
+          ...location.state,
+          giftUsageSection: undefined,
+          inviteRewardAction: undefined,
+        },
       }
     );
   }, [location, navigate, openSettings]);

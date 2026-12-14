@@ -26,7 +26,12 @@ import type {
   NotificationFilter,
   NotificationItem,
 } from './types';
-import { isCampaignRewardNotification, mergeNotificationDetail } from './utils';
+import {
+  isCampaignRewardNotification,
+  mergeNotificationDetail,
+  type RewardAction,
+  rewardSettings,
+} from './utils';
 
 function Notification({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
@@ -155,24 +160,26 @@ function Notification({ onClose }: { onClose?: () => void }) {
     ]
   );
 
-  const openGiftTarget = async () => {
+  const pendingTarget = useRef<number | null>(null);
+  const openTarget = async (action?: RewardAction) => {
     const target = detail?.target;
-    if (
-      target?.type !== 'entitlement_gift' ||
-      !target.namespace_id ||
-      !target.section
-    )
-      return;
+    if (!target?.namespace_id) return;
     const { namespace_id: targetSpace, section } = target;
-    if (
-      section !== 'home' &&
-      section !== 'basic' &&
-      section !== 'premium' &&
-      section !== 'credits'
+    if (action) {
+      if (target.type !== 'usage') return;
+    } else if (
+      target.type !== 'entitlement_gift' ||
+      (section !== 'home' &&
+        section !== 'basic' &&
+        section !== 'premium' &&
+        section !== 'credits')
     ) {
       return;
     }
+
     const requestId = detailRequest.current;
+    if (pendingTarget.current === requestId) return;
+    pendingTarget.current = requestId;
     try {
       await http.get('/namespaces/' + encodeURIComponent(targetSpace) + '/me', {
         mute: true,
@@ -182,6 +189,8 @@ function Notification({ onClose }: { onClose?: () => void }) {
         toast.error(t('notification_modal.gift_space_unavailable'));
       }
       return;
+    } finally {
+      if (pendingTarget.current === requestId) pendingTarget.current = null;
     }
     if (requestId !== detailRequest.current) return;
     handleDetailOpenChange(false);
@@ -190,7 +199,11 @@ function Notification({ onClose }: { onClose?: () => void }) {
       resetChatForNamespaceSwitch(namespaceId);
     }
     onClose?.();
-    if (section === 'home') {
+    if (action) {
+      if (targetSpace === namespaceId)
+        app.fire('open_settings', rewardSettings(action));
+      else navigate(targetHome, { state: { inviteRewardAction: action } });
+    } else if (section === 'home') {
       navigate(targetHome);
     } else if (targetSpace === namespaceId) {
       app.fire('open_settings', { tab: 'usage', usageSection: section });
@@ -250,7 +263,8 @@ function Notification({ onClose }: { onClose?: () => void }) {
       (detail && isCampaignRewardNotification(detail)) ? (
         <SystemNotificationDetailDialog
           detail={detail}
-          onGiftTarget={() => void openGiftTarget()}
+          onGiftTarget={() => void openTarget()}
+          onRewardTarget={action => void openTarget(action)}
           open={detailOpen}
           onOpenChange={handleDetailOpenChange}
         />
