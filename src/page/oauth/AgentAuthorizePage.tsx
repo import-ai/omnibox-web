@@ -326,7 +326,7 @@ function Authorization({ code }: { code: string }) {
       </label>
       {submitError && (
         <p role="alert" className="text-center text-xs text-destructive">
-          {tr('failed')}
+          {tr(personalRootId ? 'failed' : 'refresh')}
         </p>
       )}
       <Button

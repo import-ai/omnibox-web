@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { http } from '@/lib/request';
 import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
+import { fetchRootResources } from '@/service/resource';
 
 import AgentAuthorizePage from './AgentAuthorizePage';
 
@@ -29,7 +30,9 @@ jest.mock('@/hooks/useNamespaceList', () => () => ({
   data: mockSpaces,
 }));
 jest.mock('@/service/resource', () => ({
-  fetchRootResources: async () => ({ private: { id: 'personal' } }),
+  fetchRootResources: jest
+    .fn()
+    .mockResolvedValue({ private: { id: 'personal' } }),
 }));
 jest.mock('@/page/settings/tabs/account/APIKeyScopeSelect', () => ({
   APIKeyScopeSelect: () => null,
@@ -170,4 +173,34 @@ it('preserves /agent/authorize across post-login redirect without namespace chec
   );
   expect(target).toBe('/agent/authorize?auth_code=' + 'b'.repeat(64));
   expect(resolver).not.toHaveBeenCalled();
+});
+
+it('suggests a refresh when root loading fails and still allows cancel', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  localStorage.setItem('uid', 'user');
+  mockSpaces = [{ name: 'Example', id: 'ns' }];
+  (fetchRootResources as jest.Mock).mockRejectedValueOnce(new Error('network'));
+  const post = http.post as jest.Mock;
+  post
+    .mockReset()
+    .mockResolvedValueOnce({ status: 'pending', confirm_code: 'ABCD-1234' })
+    .mockResolvedValueOnce({ status: 'denied' });
+  const el = document.createElement('div'),
+    root = createRoot(el);
+  try {
+    await act(async () => root.render(<AgentAuthorizePage />));
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(
+      'agentSetup.refresh'
+    );
+    const buttons = el.querySelectorAll('button');
+    expect(buttons[0].disabled).toBe(true);
+    await act(async () => buttons[1].click());
+    expect(post).toHaveBeenLastCalledWith('/agent-session/decide', {
+      auth_code: 'a'.repeat(64),
+      approve: false,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    localStorage.clear();
+  }
 });
