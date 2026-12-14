@@ -122,6 +122,7 @@ describe('message failure feedback', () => {
           <I18nextProvider i18n={i18n}>
             <TooltipProvider>
               <Messages
+                isGenerating={false}
                 conversation={{ id: 'c', mapping: { pending: message } }}
                 messages={[message]}
                 messageOperator={
