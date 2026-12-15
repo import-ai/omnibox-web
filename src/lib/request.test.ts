@@ -174,6 +174,26 @@ describe('muteWhen', () => {
     jest.runAllTimers();
     expect(toast.error).not.toHaveBeenCalled();
     expect(removeGlobalCredential).toHaveBeenCalled();
-    expect(window.location.href).toContain('/user/login?redirect=');
+    // The login page owns its navigation; the interceptor must not reload it.
+    expect(window.location.href).toBe('https://test.omnibox.pro/user/login');
   });
+});
+
+describe('onboarding auth paths', () => {
+  it.each([
+    '/user/login',
+    '/user/sign-up',
+    '/user/verify-otp',
+    '/user/auth/wechat-oa/complete',
+  ])(
+    'clears the credential but leaves %s in control of its own navigation',
+    async pathname => {
+      const href = `https://test.omnibox.pro${pathname}?lng=zh-CN&from=wechat-mp`;
+      Object.assign(window.location, { pathname, href });
+      await rejectRequest('/user/option/list', 401, 'INVALID_TOKEN');
+      jest.runAllTimers();
+      expect(removeGlobalCredential).toHaveBeenCalled();
+      expect(window.location.href).toBe(href);
+    }
+  );
 });
