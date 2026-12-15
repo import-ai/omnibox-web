@@ -44,7 +44,6 @@ import {
   removeGlobalCredential,
 } from '@/page/user/util';
 import ClipAccountSwitchToast from '@/page/user/wechat/ClipAccountSwitchToast';
-import ClipReopenButton from '@/page/user/wechat/ClipReopenButton';
 import { WECHAT_OA_COMPLETE_PATH } from '@/page/user/wechatOaPaths';
 
 import {
@@ -507,7 +506,6 @@ export default function Layout() {
   return (
     <DndProvider backend={isMobile ? TouchBackend : HTML5Backend}>
       <Toaster />
-      {!isMiniProgramAuth && <ClipReopenButton />}
       <ClipAccountSwitchToast pathname={loc.pathname} userId={uid} />
       <Suspense fallback={<Loading />}>
         {isInviteAuth && !inviteSessionChecked ? <Loading /> : <Outlet />}

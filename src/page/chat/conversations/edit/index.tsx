@@ -29,9 +29,9 @@ export default function editHistory(props: IProps) {
   return (
     <Dialog open={data.open} onOpenChange={onOpenChange}>
       <DialogContent
-        data-product-dialog="conversation_rename_dialog"
+        data-product-dialog="chat_rename_dialog"
         data-dialog-params={JSON.stringify({
-          conversation_id: data.id,
+          chat_id: data.id,
           entry: 'history',
         })}
         outsideCloseTrackName="chat_overlay_close"

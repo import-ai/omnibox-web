@@ -45,7 +45,7 @@ test('captures conversation exits once without emitting foreground duration even
         .mocked(posthog.capture)
         .mock.calls.map(([name, props]) => [
           name,
-          props?.conversation_id,
+          props?.chat_id,
           props?.surface,
           props?.leave_reason,
         ])

@@ -533,8 +533,6 @@
     }
   },
   "login": {
-    "clip_reopen": "重新打开",
-    "clip_reopen_failed": "暂时无法重新打开，请返回服务号后再试。",
     "clip_login_failed": "此链接已失效或无法验证微信身份。你仍可使用原账号进入小黑。",
     "clip_account_switched": "已切换至『{{nickname}}』",
     "product_name": "小黑",
@@ -1071,6 +1069,7 @@
           "minutes": "{{count}} 分",
           "seconds": "{{count}} 秒"
         },
+        "running": "处理中…",
         "stopped": "已停止"
       },
       "user_context": {
@@ -2036,6 +2035,11 @@
     "too_frequent": "操作太频繁，请稍后再试",
     "failed": "打开失败，请回到公众号「小黑 OmniBox」重新点击链接",
     "go_pricing": "前往开通页"
+  },
+  "reminder_detail": {
+    "bubble": "⏰「{{item}}」时间到啦！",
+    "not_found": "提醒不存在或无权查看",
+    "open_failed": "请回到公众号「小黑 OmniBox」重新打开链接"
   },
   "billing_rules": {
     "title": "猫粮计费规则",

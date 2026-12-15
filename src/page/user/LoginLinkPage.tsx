@@ -14,7 +14,9 @@ import {
   type LoginLinkFailure,
   PRICING_PATH,
   safeRedirect,
+  saveLoginRedirect,
   saveOAuthState,
+  takeLoginRedirect,
   takeOAuthCallback,
   takeSavedDeliveryToken,
 } from './loginLink';
@@ -71,7 +73,7 @@ export default function LoginLinkPage() {
         )
         .then((result: WechatOaLogin) => {
           setGlobalCredential(result.id, result.access_token);
-          leaveTo(safeRedirect(result.redirect));
+          leaveTo(takeLoginRedirect() ?? safeRedirect(result.redirect));
         })
         .catch(error => setFailure(failureKind(error)));
       return;
@@ -84,6 +86,7 @@ export default function LoginLinkPage() {
     http
       .get('/wechat-oa/login/authorize', { mute: true })
       .then((result: WechatOaAuthorize) => {
+        saveLoginRedirect();
         saveOAuthState(result.state);
         leaveTo(result.auth_url);
       })

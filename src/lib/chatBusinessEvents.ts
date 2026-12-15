@@ -64,7 +64,7 @@ export function beginChat(
   store(attempts);
   captureBusiness('ai_conversation_started', {
     ...fields,
-    conversation_id: conversation || undefined,
+    chat_id: conversation || undefined,
   });
 }
 
@@ -93,10 +93,10 @@ export function finishChat(
   if (!attempt) return;
   delete attempts[id];
   store(attempts);
-  captureBusiness('ai_conversation_result', {
+  captureBusiness(`ai_conversation_${status}`, {
     ...attempt.fields,
     status,
-    conversation_id: attempt.conversation || undefined,
+    chat_id: attempt.conversation || undefined,
     message_id: attempt.assistantMessage ?? attempt.userMessage,
     error_code,
   });

@@ -21,7 +21,7 @@ let enabled = false;
 let usernameRevision = 0;
 const authButtonLabels = {
   login: {
-    submit: '使用密码登录',
+    submit: '登录',
     send_code: '获取登录验证码',
     email: '使用邮箱登录',
     phone: '使用手机号登录',
@@ -29,7 +29,7 @@ const authButtonLabels = {
     google: '使用 Google 登录',
     apple: '使用 Apple 登录',
     invite_code: '填写邀请码',
-    register: '注册',
+    register: '去注册',
     password_mode: '使用密码登录',
     otp_mode: '使用验证码登录',
   },
@@ -41,7 +41,7 @@ const authButtonLabels = {
     google: '使用 Google 注册',
     apple: '使用 Apple 注册',
     invite_code: '填写邀请码',
-    login: '登录',
+    login: '去登录',
   },
 } as const;
 

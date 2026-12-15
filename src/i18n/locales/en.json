@@ -532,8 +532,6 @@
     }
   },
   "login": {
-    "clip_reopen": "Reopen",
-    "clip_reopen_failed": "Could not reopen. Return to the official account and try again.",
     "clip_login_failed": "This link has expired or your WeChat identity could not be verified. You can still use your original account.",
     "clip_account_switched": "Switched to “{{nickname}}”",
     "product_name": "OmniBox",
@@ -1070,6 +1068,7 @@
           "minutes": "{{count}}m",
           "seconds": "{{count}}s"
         },
+        "running": "Processing…",
         "stopped": "Stopped"
       },
       "user_context": {
@@ -2034,6 +2033,11 @@
     "too_frequent": "Too many attempts. Please try again later.",
     "failed": "Could not open the page. Go back to the OmniBox official account and tap the link again.",
     "go_pricing": "Go to pricing"
+  },
+  "reminder_detail": {
+    "bubble": "⏰「{{item}}」Time's up!",
+    "not_found": "This reminder does not exist or you do not have access to it.",
+    "open_failed": "Please reopen the link from the OmniBox official account."
   },
   "billing_rules": {
     "title": "Kibble billing rules",

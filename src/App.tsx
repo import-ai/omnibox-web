@@ -43,6 +43,7 @@ const WechatMiniProgramAuthPage = lazy(
   () => import('@/page/user/wechat/MiniProgramAuthPage')
 );
 const LoginLinkPage = lazy(() => import('@/page/user/LoginLinkPage'));
+const ReminderDetailPage = lazy(() => import('@/page/user/ReminderDetailPage'));
 const WechatOaCompletePage = lazy(
   () => import('@/page/user/WechatOaCompletePage')
 );
@@ -149,8 +150,15 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: 'user/reminder/:token',
+        element: <ReminderDetailPage />,
+      },
+      {
         path: 'user/auth/wechat-oa/complete',
-        element: <WechatOaCompletePage />,
+        element: trackedPage(
+          'wechat_oa_complete_page',
+          <WechatOaCompletePage />
+        ),
       },
       {
         path: 'user/auth/confirm/google',
@@ -165,7 +173,7 @@ const router = createBrowserRouter([
       },
       {
         path: 'welcome',
-        element: trackedPage('welcome_page', <WelcomePage />),
+        element: trackedPage('namespace_welcome_page', <WelcomePage />),
       },
       {
         path: 'user/sign-up',

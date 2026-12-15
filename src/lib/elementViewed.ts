@@ -16,6 +16,9 @@ const elements = {
   paywall: ['付费墙', 'dialog'],
   referral_entry: ['邀请有礼入口', 'entry'],
   assistant_surface: ['助手管理界面', 'surface'],
+  citation_hover_card: ['引用来源悬浮卡', 'hover_card'],
+  mention_hover_card: ['提及资源悬浮卡', 'hover_card'],
+  message_index_hover_card: ['消息目录悬浮卡', 'hover_card'],
 } as const;
 
 export type ElementId = keyof typeof elements;

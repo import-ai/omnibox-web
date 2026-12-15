@@ -62,6 +62,7 @@ export function AddGroupInvitationForm(props: IProps) {
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(handleSubmit)}
+        data-dialog-values={JSON.stringify({ group_id: form.watch('groupId') })}
         className="space-y-4 px-px"
       >
         <FormField

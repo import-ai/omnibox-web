@@ -94,8 +94,9 @@ describe('ResourcePage', () => {
         {
           page_id: 'resource_detail_page',
           page_name: '资源详情页',
-          id: 'resource-a',
-          type: 'github',
+          resource_id: 'resource-a',
+          resource_type: 'link',
+          content_type: 'github',
         },
       ],
       [
@@ -103,7 +104,7 @@ describe('ResourcePage', () => {
         {
           page_id: 'resource_access_denied_page',
           page_name: '资源无权限页',
-          id: 'resource-a',
+          resource_id: 'resource-a',
         },
       ],
       [
@@ -111,7 +112,7 @@ describe('ResourcePage', () => {
         {
           page_id: 'resource_not_found_page',
           page_name: '资源不存在页',
-          id: 'resource-a',
+          resource_id: 'resource-a',
         },
       ],
     ]);

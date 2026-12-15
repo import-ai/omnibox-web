@@ -37,7 +37,7 @@ export default function BatchDeleteDialog({
       dialogAnalytics={{
         'data-product-dialog': 'resource_batch_delete_dialog',
         'data-dialog-params': JSON.stringify({
-          count: selection.selectedCount,
+          selected_count: selection.selectedCount,
         }),
       }}
       open={open}

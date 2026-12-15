@@ -29,7 +29,7 @@ import { hasToolCalls } from '../conversation/conversationHistory';
 import { ProcessDetails } from '../conversation/ProcessDetails';
 import { formatAnswerDuration } from './answerTiming';
 import { resolveDecisionTurn } from './decisionTurn';
-import { buildMessageDisplayItems } from './messageGroups';
+import { buildMessageDisplayItems, isStoppedMessage } from './messageGroups';
 
 export interface DecisionBusy {
   id: string;
@@ -44,6 +44,8 @@ interface IProps {
   onEdit: EditUserMessage;
   regeneratingParentId?: string | null;
   onShareMessage?: (messageId: string) => void;
+  /** The conversation's ask stream is in flight (whole turn, including tool gaps). */
+  isGenerating: boolean;
   decisionBusy?: DecisionBusy | null;
   onRetryDecision?: (messageId: string) => void;
   shareSelection?: {
@@ -140,6 +142,7 @@ function renderMessage(
   regeneratingParentId: string | null,
   hideActions: boolean,
   expandProcessDetails: boolean,
+  suppressProcessUi: boolean,
   onShareMessage?: (messageId: string) => void,
   decisionBusy?: DecisionBusy | null,
   onRetryDecision?: (messageId: string) => void,
@@ -189,6 +192,7 @@ function renderMessage(
         regenerating={regeneratingParentId === parentId}
         stoppedAnswer={stoppedAnswer}
         hideActions={hideActions}
+        suppressProcessUi={suppressProcessUi}
         expandProcessDetails={expandProcessDetails}
         onShare={onShareMessage}
         busyDecisionId={decisionBusy?.id}
@@ -276,6 +280,7 @@ export function Messages(props: IProps) {
     onEdit,
     regeneratingParentId = null,
     onShareMessage,
+    isGenerating,
     decisionBusy,
     onRetryDecision,
     shareSelection,
@@ -354,6 +359,8 @@ export function Messages(props: IProps) {
     message => message.message.role !== OpenAIMessageRole.SYSTEM
   );
   const displayItems = buildMessageDisplayItems(filteredMessages);
+  // The last assistant row owns the actions, including phased outcome rows
+  // rendered outside the process disclosure.
   const lastAssistantId = filteredMessages.reduce((lastId, message) => {
     return message.message.role === OpenAIMessageRole.ASSISTANT
       ? message.id
@@ -368,6 +375,8 @@ export function Messages(props: IProps) {
       expandProcessDetails = false,
       stoppedAnswer = false,
       hideProcessActions = false,
+      suppressProcessUi = false,
+      processCopy = false,
     } = {}
   ) {
     if (!stoppedAnswer && !hasVisibleMessageContent(message, chatOnly)) {
@@ -378,11 +387,12 @@ export function Messages(props: IProps) {
       message.message.role === OpenAIMessageRole.ASSISTANT &&
       message.id === lastAssistantId;
     const isCompacting = message.attrs?.compact?.status === 'compacting';
-    const shouldRenderMessage = !(isCompacting && !message.message.content);
+    const shouldRenderMessage =
+      !(isCompacting && !message.message.content) || stoppedAnswer;
     return (
       <div
         key={message.clientKey}
-        id={`${isFinalReasoning ? 'process-message' : 'message'}-${message.id}`}
+        id={`${isFinalReasoning || processCopy ? 'process-message' : 'message'}-${message.id}`}
         className="scroll-mt-4"
       >
         {message.attrs?.compact && (
@@ -402,6 +412,7 @@ export function Messages(props: IProps) {
               regeneratingParentId,
               hideProcessActions || Boolean(shareSelection?.isSelecting),
               expandProcessDetails,
+              suppressProcessUi,
               onShareMessage,
               decisionBusy,
               onRetryDecision,
@@ -420,7 +431,8 @@ export function Messages(props: IProps) {
               </ConversationShareMessageRow>
             );
           })()}
-        {message.status === MessageStatus.FAILED && (
+        {(message.status === MessageStatus.FAILED ||
+          Boolean(message.attrs?.error_message)) && (
           <div
             role="alert"
             className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive"
@@ -469,20 +481,29 @@ export function Messages(props: IProps) {
           const visibleProcessMessages = item.messages.filter(message =>
             hasVisibleMessageContent(message, chatOnly)
           );
+          // Turn-level in-flight signal: stays true through tool-call gaps and
+          // the final answer streaming, so the summary never flickers.
+          const stopped = Boolean(
+            item.stopped || isStoppedMessage(item.finalMessage)
+          );
+          const running = Boolean(!stopped && item.latestTurn && isGenerating);
 
           return (
             <ProcessDetails
               key={`process_${item.messages[0].id}`}
               ids={item.messages.map(message => message.id)}
               title={
-                item.stopped
+                stopped
                   ? t('chat.messages.process.stopped')
-                  : (formatAnswerDuration(
-                      item.finalMessage,
-                      t,
-                      item.messages
-                    ) ?? t('chat.messages.process.details'))
+                  : running
+                    ? t('chat.messages.process.running')
+                    : (formatAnswerDuration(
+                        item.finalMessage,
+                        t,
+                        item.messages
+                      ) ?? t('chat.messages.process.details'))
               }
+              running={running}
             >
               {() =>
                 visibleProcessMessages.map((message, processIndex) =>
@@ -493,6 +514,9 @@ export function Messages(props: IProps) {
                       isFinalReasoning: message.id === item.finalMessage.id,
                       expandProcessDetails: true,
                       hideProcessActions: item.stopped,
+                      processCopy: Boolean(
+                        item.processCopyIds?.includes(message.id)
+                      ),
                     }
                   )
                 )
@@ -504,7 +528,10 @@ export function Messages(props: IProps) {
         return renderMessageBlock(
           item.message,
           index === displayItems.length - 1,
-          { stoppedAnswer: item.stoppedAnswer }
+          {
+            stoppedAnswer: item.stoppedAnswer,
+            suppressProcessUi: item.suppressProcessUi,
+          }
         );
       })}
     </div>

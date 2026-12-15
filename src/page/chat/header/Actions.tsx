@@ -314,9 +314,9 @@ export default function Actions(props: IProps) {
       )}
       <ConfirmDeleteDialog
         dialogAnalytics={{
-          'data-product-dialog': 'conversation_delete_dialog',
+          'data-product-dialog': 'chat_delete_dialog',
           'data-dialog-params': JSON.stringify({
-            conversation_id: conversationId,
+            chat_id: conversationId,
             entry: 'header',
           }),
         }}

@@ -64,6 +64,8 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
     name: '工作空间设置弹窗',
     params: ['initial_tab'],
     buttons: {
+      billing_rules: ['工作空间设置弹窗_查看计费规则', [], []],
+      credit_activity_retry: ['工作空间设置弹窗_重新加载积分流水', [], []],
       close: [
         '工作空间设置弹窗_关闭',
         ['settings_dialog_close', 'sidebar_settings_dialog_close_button'],
@@ -82,7 +84,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       task_resource: [
         '工作空间设置弹窗_查看任务资源',
         ['settings_task_resource', 'sidebar_settings_task_resource_button'],
-        ['id'],
+        ['resource_id'],
       ],
       task_pagination: [
         '工作空间设置弹窗_切换任务分页',
@@ -365,7 +367,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       open_authorized_resource: [
         '工作空间设置弹窗_打开密钥授权资源',
         ['settings_api_resource', 'sidebar_settings_api_resource_button'],
-        ['id'],
+        ['resource_id'],
       ],
     },
   },
@@ -394,7 +396,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'sidebar_search_result_button',
           'search_result_select',
         ],
-        ['id'],
+        ['resource_id'],
       ],
       add_filter: [
         '资源搜索弹窗_添加搜索条件',
@@ -445,7 +447,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'sidebar_conversation_result_button',
           'chat_conversation_select',
         ],
-        ['id'],
+        ['chat_id'],
       ],
     },
   },
@@ -487,7 +489,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'sidebar_notification_item_button',
           'notification_item_open',
         ],
-        ['id'],
+        ['notification_id'],
       ],
       close: [
         '通知中心弹窗_关闭',
@@ -607,7 +609,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'sidebar_trash_delete_button',
           'trash_item_delete',
         ],
-        ['id'],
+        ['resource_id'],
       ],
       open_clear: [
         '回收站浮窗_清空回收站',
@@ -625,7 +627,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'sidebar_trash_restore_button',
           'trash_restore_confirm',
         ],
-        ['id'],
+        ['resource_id'],
       ],
     },
   },
@@ -713,7 +715,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
   },
   resource_batch_delete_dialog: {
     name: '批量删除资源确认弹窗',
-    params: ['count'],
+    params: ['selected_count'],
     buttons: {
       cancel: [
         '批量删除资源确认弹窗_取消',
@@ -729,7 +731,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
   },
   resource_move_dialog: {
     name: '移动资源位置弹窗',
-    params: ['mode', 'count'],
+    params: ['mode', 'selected_count'],
     buttons: {
       confirm: [
         '移动资源位置弹窗_确认目标位置',
@@ -740,7 +742,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
   },
   resource_move_confirm_dialog: {
     name: '移动资源确认弹窗',
-    params: ['count', 'target_id'],
+    params: ['selected_count', 'target_id'],
     buttons: {
       cancel: [
         '移动资源确认弹窗_取消移动',
@@ -814,7 +816,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       confirm: [
         '删除智能文件夹确认弹窗_确认删除',
         ['sidebar_folder_delete', 'sidebar_folder_delete_button'],
-        ['id'],
+        ['resource_id'],
       ],
       cancel: [
         '删除智能文件夹确认弹窗_取消',
@@ -865,25 +867,25 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       ],
     },
   },
-  conversation_rename_dialog: {
+  chat_rename_dialog: {
     name: '重命名对话弹窗',
-    params: ['conversation_id', 'entry'],
+    params: ['chat_id', 'entry'],
     buttons: {
       save: [
         '重命名对话弹窗_保存对话名称',
         ['rename_save', 'chat_title_save', 'chat_conversation_save'],
-        ['id', 'has_value'],
+        ['chat_id', 'has_value'],
       ],
     },
   },
-  conversation_delete_dialog: {
+  chat_delete_dialog: {
     name: '删除对话确认弹窗',
-    params: ['conversation_id', 'entry'],
+    params: ['chat_id', 'entry'],
     buttons: {
       confirm: [
         '删除对话确认弹窗_确认删除对话',
         ['delete_confirm', 'chat_conversation_confirm', 'chat_history_confirm'],
-        ['id'],
+        ['chat_id'],
       ],
     },
   },
@@ -916,8 +918,12 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       ],
       upload_image: ['对话侧栏浮窗_添加图片', [], []],
       remove_image: ['对话侧栏浮窗_移除待发送图片', [], []],
-      remove_context: ['对话侧栏浮窗_移除上下文资源', [], ['id']],
-      open_context: ['对话侧栏浮窗_查看上下文资源', ['context_open'], ['id']],
+      remove_context: ['对话侧栏浮窗_移除上下文资源', [], ['resource_id']],
+      open_context: [
+        '对话侧栏浮窗_查看上下文资源',
+        ['context_open'],
+        ['resource_id'],
+      ],
       open_tools: ['对话侧栏浮窗_打开工具菜单', ['tool_menu'], []],
       toggle_tool: ['对话侧栏浮窗_切换工具', ['tool_toggle'], ['tool']],
       open_approval: ['对话侧栏浮窗_打开审批模式', ['approval_mode'], []],
@@ -997,14 +1003,14 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       new_chat: ['对话侧栏浮窗_新建对话', [], []],
       open_history: ['对话侧栏浮窗_打开对话历史', ['history'], []],
       search: ['对话侧栏浮窗_搜索对话', [], []],
-      open_conversation: ['对话侧栏浮窗_打开对话', [], ['id']],
-      open_rename: ['对话侧栏浮窗_重命名对话', ['rename'], ['id']],
-      open_delete: ['对话侧栏浮窗_删除对话', ['delete'], ['id']],
+      open_conversation: ['对话侧栏浮窗_打开对话', [], ['chat_id']],
+      open_rename: ['对话侧栏浮窗_重命名对话', ['rename'], ['chat_id']],
+      open_delete: ['对话侧栏浮窗_删除对话', ['delete'], ['chat_id']],
       message_index: ['对话侧栏浮窗_定位到消息', [], ['message_id']],
       open_message_resource: [
         '对话侧栏浮窗_查看消息引用的资源',
         ['resource'],
-        ['id'],
+        ['resource_id'],
       ],
       open_message_content: [
         '对话侧栏浮窗_打开消息正文站内链接',
@@ -1012,7 +1018,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
         [],
       ],
       pagination: ['对话侧栏浮窗_切换对话分页', [], ['page']],
-      more: ['对话侧栏浮窗_更多对话操作', [], ['id']],
+      more: ['对话侧栏浮窗_更多对话操作', [], ['chat_id']],
       next_question: ['对话侧栏浮窗_切换推荐问题', ['recommendation_next'], []],
       select_question: [
         '对话侧栏浮窗_选择推荐问题',
@@ -1064,7 +1070,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       workspace_chat_item: [
         '移动端侧边栏抽屉_打开对话',
         ['sidebar_chat_item', 'sidebar_chat_item_button'],
-        ['id'],
+        ['chat_id'],
       ],
       workspace_chat_new: [
         '移动端侧边栏抽屉_新建对话',
@@ -1097,7 +1103,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
         [],
       ],
       workspace_collapse: [
-        '移动端侧边栏抽屉_展开或收起侧边栏',
+        '移动端侧边栏抽屉_展开或收起工作空间侧边栏',
         ['sidebar_collapse', 'sidebar_collapse_button'],
         [],
       ],
@@ -1137,7 +1143,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
         [],
       ],
       share_collapse: [
-        '移动端侧边栏抽屉_展开或收起侧边栏',
+        '移动端侧边栏抽屉_展开或收起分享侧边栏',
         ['share_sidebar_collapse', 'share_sidebar_collapse_button'],
         [],
       ],
@@ -1149,22 +1155,22 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       share_resource: [
         '移动端侧边栏抽屉_打开分享资源',
         ['share_sidebar_resource', 'share_sidebar_resource_button'],
-        ['id'],
+        ['resource_id'],
       ],
       share_node_toggle: [
         '移动端侧边栏抽屉_展开或收起文件夹',
         ['share_sidebar_node_toggle', 'share_sidebar_node_toggle_button'],
-        ['id'],
+        ['resource_id'],
       ],
       share_section_toggle: [
-        '移动端侧边栏抽屉_展开或收起资源分区',
+        '移动端侧边栏抽屉_展开或收起分享资源分区',
         ['share_sidebar_section_toggle', 'share_sidebar_section_toggle_button'],
         [],
       ],
       share_context_add: [
         '移动端侧边栏抽屉_添加资源到对话上下文',
         ['share_sidebar_context_add', 'share_sidebar_context_add_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_search: [
         '移动端侧边栏抽屉_搜索资源',
@@ -1189,16 +1195,16 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       workspace_namespace_select: [
         '移动端侧边栏抽屉_切换到指定空间',
         ['sidebar_namespace_select', 'sidebar_namespace_select_button'],
-        ['id'],
+        ['namespace_id'],
       ],
       workspace_upgrade: [
         '移动端侧边栏抽屉_升级空间套餐',
         ['sidebar_upgrade', 'sidebar_upgrade_button'],
         [],
       ],
-      workspace_section_expand: [
-        '移动端侧边栏抽屉_展开或收起资源分区',
-        ['sidebar_section_expand', 'sidebar_section_expand_button'],
+      workspace_section_toggle: [
+        '移动端侧边栏抽屉_展开或收起工作空间资源分区',
+        ['sidebar_section_expand', 'sidebar_section_toggle_button'],
         [],
       ],
       workspace_section_menu: [
@@ -1206,10 +1212,10 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
         ['sidebar_section_menu', 'sidebar_section_menu_button'],
         [],
       ],
-      workspace_node_expand: [
+      workspace_node_toggle: [
         '移动端侧边栏抽屉_展开或收起资源节点',
-        ['sidebar_node_expand', 'sidebar_node_expand_button'],
-        ['id'],
+        ['sidebar_node_expand', 'sidebar_node_toggle_button'],
+        ['resource_id'],
       ],
       workspace_folder_create: [
         '移动端侧边栏抽屉_新建文件夹',
@@ -1229,12 +1235,12 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       workspace_resource_rename: [
         '移动端侧边栏抽屉_编辑资源',
         ['sidebar_resource_rename', 'sidebar_resource_rename_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_resource_delete: [
         '移动端侧边栏抽屉_删除资源',
         ['sidebar_resource_delete', 'sidebar_resource_delete_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_smart_folder_create: [
         '移动端侧边栏抽屉_创建智能文件夹',
@@ -1264,7 +1270,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       workspace_selection_select: [
         '移动端侧边栏抽屉_选中资源项',
         ['sidebar_selection_select', 'sidebar_selection_select_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_selection_cancel: [
         '移动端侧边栏抽屉_退出多选',
@@ -1304,22 +1310,22 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       workspace_resource_edit: [
         '移动端侧边栏抽屉_进入资源编辑',
         ['sidebar_resource_edit', 'sidebar_resource_edit_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_locate_source: [
         '移动端侧边栏抽屉_定位原资源',
         ['sidebar_locate_source', 'sidebar_locate_source_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_context_add: [
         '移动端侧边栏抽屉_将资源加入对话',
         ['sidebar_context_add', 'sidebar_context_add_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_context_add_all: [
         '移动端侧边栏抽屉_将全部子项加入对话',
         ['sidebar_context_add_all', 'sidebar_context_add_all_button'],
-        ['id'],
+        ['resource_id'],
       ],
       workspace_batch_context_add: [
         '移动端侧边栏抽屉_将所选项加入对话',
@@ -1334,7 +1340,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       share_resource_menu: [
         '移动端侧边栏抽屉_打开资源操作菜单',
         ['share_sidebar_resource_menu', 'share_sidebar_resource_menu_button'],
-        ['id'],
+        ['resource_id'],
       ],
       share_context_add_all: [
         '移动端侧边栏抽屉_将所有子资源加入对话',
@@ -1342,7 +1348,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'share_sidebar_context_add_all',
           'share_sidebar_context_add_all_button',
         ],
-        ['id'],
+        ['resource_id'],
       ],
     },
   },
@@ -1353,12 +1359,12 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       select_resource: [
         '对话上下文资源选择弹窗_选择资源',
         ['picker_item', 'resource_picker_select'],
-        ['id'],
+        ['resource_id'],
       ],
       toggle_folder: [
         '对话上下文资源选择弹窗_展开或收起文件夹',
         ['picker_folder', 'resource_picker_toggle'],
-        ['id'],
+        ['resource_id'],
       ],
     },
   },
@@ -1400,12 +1406,12 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       select_destination: [
         '链接导入位置选择弹窗_选择导入位置',
         ['picker_item', 'resource_picker_select'],
-        ['id'],
+        ['resource_id'],
       ],
       toggle_folder: [
         '链接导入位置选择弹窗_展开或收起文件夹',
         ['picker_folder', 'resource_picker_toggle'],
-        ['id'],
+        ['resource_id'],
       ],
     },
   },
@@ -1507,7 +1513,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       select_type: [
         '资源分享设置浮窗_选择分享类型',
         ['share_type', 'resource_share_select'],
-        ['type'],
+        ['share_type'],
       ],
       open_expiry: [
         '资源分享设置浮窗_打开有效期设置',
@@ -1570,7 +1576,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
     name: '分享有效期弹窗',
     params: ['resource_id'],
     buttons: {
-      select_expiry: [
+      select: [
         '分享有效期弹窗_选择有效期',
         ['share_expiry_pick', 'resource_expire_select'],
         [],
@@ -1624,7 +1630,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
           'resource_version_confirm',
           'resource_history_confirm',
         ],
-        ['id'],
+        ['resource_id'],
       ],
     },
   },
@@ -1917,7 +1923,22 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       ],
     },
   },
-  billing_rules_dialog: { name: '计费规则说明弹窗', params: [], buttons: {} },
+  billing_rules_dialog: {
+    name: '计费规则说明弹窗',
+    params: [],
+    buttons: { confirm: ['计费规则说明弹窗_知道了', [], []] },
+  },
+  group_invitation_create_dialog: {
+    name: '新建成员组邀请链接弹窗',
+    params: [],
+    buttons: {
+      submit: [
+        '新建成员组邀请链接弹窗_创建邀请链接',
+        ['settings_invitation_submit'],
+        ['group_id'],
+      ],
+    },
+  },
   auto_renewal_cancel_dialog: {
     name: '取消自动续费确认弹窗',
     params: [],
@@ -2194,7 +2215,7 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       select_version: [
         '资源版本历史浮窗_选择历史版本',
         ['version_select'],
-        ['id'],
+        ['resource_id'],
       ],
       retry: ['资源版本历史浮窗_重新加载版本列表', ['version_retry'], []],
     },

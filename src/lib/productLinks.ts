@@ -26,10 +26,24 @@ const sidebar: PageId[] = [
 
 const definitions: Record<
   string,
-  { name: string; pages: PageId[]; dialog?: string }
+  {
+    name: string;
+    pages: PageId[];
+    dialog?: string;
+    // Names for pages whose catalog entry differs from the shared name.
+    pageNames?: Partial<Record<PageId, string>>;
+  }
 > = {
-  terms: { name: '服务协议（外链）', pages: auth },
-  privacy: { name: '隐私政策（外链）', pages: auth },
+  terms: {
+    name: '服务协议（外链）',
+    pages: auth,
+    pageNames: { register_page: '阅读用户协议', login_page: '阅读用户协议' },
+  },
+  privacy: {
+    name: '隐私政策（外链）',
+    pages: auth,
+    pageNames: { register_page: '阅读隐私政策', login_page: '阅读隐私政策' },
+  },
   return_to_app: { name: '打开桌面客户端', pages: ['oauth_authorize_page'] },
   message_content: { name: '消息正文链接（外链）', pages: chats },
   citation_source: { name: '引用来源（外链）', pages: chats },
@@ -117,10 +131,12 @@ export function resolveProductLink(
     link_id: (dialog ? action : owner + '_' + action) + '_link',
     link_name: dialog
       ? definition.name
-      : pageNames[owner] + '_' + definition.name,
+      : pageNames[owner] +
+        '_' +
+        (definition.pageNames?.[owner] ?? definition.name),
     ...(action === 'notification_center_dialog_open_notification' &&
     notificationId
-      ? { id: notificationId }
+      ? { notification_id: notificationId }
       : {}),
   };
 }

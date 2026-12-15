@@ -27,7 +27,10 @@ export function MoveConfirmDialog({
     <ConfirmDialog
       dialogAnalytics={{
         'data-product-dialog': 'resource_move_confirm_dialog',
-        'data-dialog-params': JSON.stringify({ count, target_id: targetId }),
+        'data-dialog-params': JSON.stringify({
+          selected_count: count,
+          target_id: targetId,
+        }),
       }}
       open={open}
       title={t('batch.move_confirm_title', {

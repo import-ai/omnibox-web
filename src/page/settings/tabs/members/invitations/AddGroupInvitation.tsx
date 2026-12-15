@@ -35,6 +35,7 @@ export function AddGroupInvitation(props: IProps) {
       </SettingPageButton>
       <Dialog open={open} onOpenChange={onOpen}>
         <DialogContent
+          data-product-dialog="group_invitation_create_dialog"
           outsideCloseTrackName="settings_overlay_close"
           outsideCloseTarget="invitation"
           className="w-[90%] max-w-7xl sm:max-w-7xl p-4 sm:w-1/2 sm:p-6"

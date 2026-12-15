@@ -108,7 +108,7 @@ it('includes only the modal presentation of a responsive panel and preserves the
 
 it('associates the submitter with the same click after async form validation', async () => {
   document.body.innerHTML =
-    '<section data-product-dialog="conversation_rename_dialog"><form><input value="new name"><button type="submit" data-dialog-button="save">save</button></form></section>';
+    '<section data-product-dialog="chat_rename_dialog"><form><input value="new name"><button type="submit" data-dialog-button="save">save</button></form></section>';
   const form = document.querySelector('form')!;
   let actualHeader: string | undefined;
   form.onsubmit = event => {
@@ -125,7 +125,7 @@ it('associates the submitter with the same click after async form validation', a
   expect(clicks).toHaveBeenCalledTimes(1);
   expect(actualHeader).toMatch(/^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/);
   expect(clicks.mock.calls[0][0]).toMatchObject({
-    button_id: 'conversation_rename_dialog_save_button',
+    button_id: 'chat_rename_dialog_save_button',
     trace_id: actualHeader?.split('-')[1],
     has_value: true,
   });

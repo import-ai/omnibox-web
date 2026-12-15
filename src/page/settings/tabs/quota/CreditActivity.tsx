@@ -165,6 +165,7 @@ export function CreditActivity({ namespaceId }: { namespaceId: string }) {
                     {t('quota.ledger_failed')}
                   </p>
                   <Button
+                    data-dialog-button="credit_activity_retry"
                     variant="outline"
                     size="sm"
                     onClick={() => setRefresh(value => value + 1)}

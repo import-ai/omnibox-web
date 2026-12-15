@@ -21,6 +21,7 @@ describe('nginx routes', () => {
       '/user/auth/confirm',
       '/user/auth/miniprogram',
       '/user/auth/login-link',
+      '/user/reminder/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
       '/user/auth/wechat-oa/complete',
       '/user/auth/confirm/google',
       '/user/sign-up',
@@ -90,6 +91,13 @@ describe('nginx routes', () => {
       expect(uriMap).toContain(`~^${path} $uri;`);
     }
     expect(uriMap).toContain('default $request_uri;');
+    // The reminder page and detail API carry their capability in the path, so
+    // the whole segment is replaced; the login link drops the redirect query.
+    expect(uriMap).toContain('~^/user/auth/login-link $uri;');
+    expect(uriMap).toContain('~^/user/reminder/ "/user/reminder/[redacted]";');
+    expect(uriMap).toContain(
+      '~^/api/v1/wechat-oa/reminders/deliveries/ "/api/v1/wechat-oa/reminders/deliveries/[redacted]";'
+    );
     const refererMap = mapBlock('$http_referer $log_referer');
     expect(refererMap).toContain(
       '~/user/auth/wechat-oa/complete "[redacted]";'
@@ -98,6 +106,13 @@ describe('nginx routes', () => {
       '~*%2fuser%2fauth%2fwechat-oa%2fcomplete "[redacted]";'
     );
     expect(refererMap).toContain('~*handoff%3d "[redacted]";');
+    expect(refererMap).toContain(
+      '~*/user/reminder/[A-Za-z0-9_-]+ "[redacted]";'
+    );
+    expect(refererMap).toContain('~*%2fuser%2freminder%2f "[redacted]";');
+    expect(refererMap).toContain(
+      '~*/api/v1/wechat-oa/reminders/deliveries/ "[redacted]";'
+    );
 
     // A login/sign-up URL percent-encodes the completion redirect in its
     // Referer; the literal pattern does not match it.
@@ -110,6 +125,16 @@ describe('nginx routes', () => {
     expect(refererPatterns.some(pattern => pattern.test(encodedReferer))).toBe(
       true
     );
+
+    const token = 'a'.repeat(32);
+    const reminderReferers = [
+      `https://www.omnibox.pro/user/reminder/${token}`,
+      `https://www.omnibox.pro/user/auth/login-link?redirect=%2Fuser%2Freminder%2F${token}`,
+      `https://www.omnibox.pro/api/v1/wechat-oa/reminders/deliveries/${token}`,
+    ];
+    for (const referer of reminderReferers) {
+      expect(refererPatterns.some(pattern => pattern.test(referer))).toBe(true);
+    }
   });
 
   it('falls back to the browser language when storage is unavailable', () => {
