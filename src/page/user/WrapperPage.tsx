@@ -22,7 +22,8 @@ const AppDownload = lazy(() => import('./components/appDownload/AppDownload'));
 interface WrapperPageProps {
   showAppDownload?: boolean;
   useCard?: boolean;
-  layout?: 'card' | 'split';
+  /** `bare` renders only the full-screen scroll container with no header or toggles. */
+  layout?: 'card' | 'split' | 'bare';
   contentClassName?: string;
   /** The card layout's brand link (logo + product name). */
   showLogo?: boolean;
@@ -102,6 +103,17 @@ export default function WrapperPage(props: WrapperPageProps) {
       );
     };
   }, []);
+
+  if (layout === 'bare') {
+    return (
+      <div
+        ref={scrollerRef}
+        className="absolute inset-0 overflow-y-auto bg-background"
+      >
+        {children}
+      </div>
+    );
+  }
 
   if (layout === 'split') {
     return (
