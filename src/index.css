@@ -71,6 +71,8 @@
   );
   --color-comment-success-surface: #e7f3ef;
   --color-comment-success-foreground: #28715b;
+  --color-reminder-bubble: var(--reminder-bubble);
+  --color-reminder-pill-border: var(--reminder-pill-border);
   --spacing-sidebar-tab-label-inset: 0.57775rem;
   --spacing-sidebar-tabs: 12.5rem;
   --spacing-sidebar-tab: 54.622%;
@@ -156,6 +158,8 @@
 }
 
 :root {
+  --reminder-bubble: #ededf0;
+  --reminder-pill-border: #f5f5f5;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);

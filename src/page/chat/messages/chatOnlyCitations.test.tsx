@@ -74,6 +74,7 @@ describe('citations on a chat-only share', () => {
       root.render(
         <ShareChatOnlyProvider chatOnly={chatOnly}>
           <Messages
+            isGenerating={false}
             conversation={{} as never}
             messages={[toolMessage]}
             messageOperator={{} as never}

@@ -54,6 +54,23 @@ describe('WrapperPage', () => {
     expect(container.querySelector('.justify-center')).not.toBeNull();
   });
 
+  it('renders only the full-screen scroll container for the bare layout', async () => {
+    await render(
+      <WrapperPage layout="bare">
+        <p>content</p>
+      </WrapperPage>
+    );
+
+    expect(container.textContent).toBe('content');
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('.justify-center')).toBeNull();
+    const scroller = container.firstElementChild;
+    expect(scroller?.className).toContain('absolute');
+    expect(scroller?.className).toContain('inset-0');
+    expect(scroller?.className).toContain('overflow-y-auto');
+    expect(scroller?.className).toContain('bg-background');
+  });
+
   it('can hide the brand and toggles and align content to the top', async () => {
     await render(
       <WrapperPage

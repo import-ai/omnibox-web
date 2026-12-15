@@ -1,5 +1,6 @@
 import type { SetStateAction } from 'react';
 
+import { buildMessageDisplayItems } from '../messages/messageGroups';
 import { createMessageOperator } from './messageOperator';
 import { messageProcessor } from './messageProcessor';
 import { MessageStatus, OpenAIMessageRole } from './types/chatResponse';
@@ -625,4 +626,62 @@ test('replaying a saved user snapshot keeps its exact content and leaves the pre
   expect(before.mapping.a.message.content).toBeUndefined();
   op.update(fragment, 'a');
   expect(conversation.mapping.a.message.content).toBe('66');
+});
+
+test('promotes a process-streamed message when an attrs-only delta flips it to answer', () => {
+  let conversation: ConversationDetail = {
+    id: 'conv',
+    current_node: 'user',
+    mapping: {
+      user: {
+        id: 'user',
+        clientKey: 0,
+        parent_id: '',
+        children: ['assistant'],
+        message: { role: OpenAIMessageRole.USER, content: 'Question?' },
+        status: MessageStatus.SUCCESS,
+        attrs: { edition: 'pro' },
+      },
+    },
+  };
+  const operator = createMessageOperator(conversation, updater => {
+    conversation = updateConversation(conversation, updater);
+  });
+
+  operator.add({
+    response_type: 'bos',
+    id: 'assistant',
+    parentId: 'user',
+    role: OpenAIMessageRole.ASSISTANT,
+    attrs: { answer_phase: 'process' },
+  });
+  operator.update(
+    {
+      response_type: 'delta',
+      message: { content: 'Answer.' },
+      attrs: { answer_phase: 'process' },
+    },
+    'assistant'
+  );
+  operator.update(
+    { response_type: 'delta', message: {}, attrs: { answer_phase: 'answer' } },
+    'assistant'
+  );
+  operator.done('assistant');
+
+  expect(conversation.mapping.assistant.attrs?.answer_phase).toBe('answer');
+  expect(conversation.mapping.assistant.message.content).toBe('Answer.');
+
+  const items = buildMessageDisplayItems([
+    conversation.mapping.user,
+    conversation.mapping.assistant,
+  ]);
+  expect(
+    items.map(item =>
+      item.type === 'message'
+        ? `message:${item.message.id}`
+        : `process:${item.messages.map(message => message.id).join(',')}`
+    )
+  ).toEqual(['message:user', 'message:assistant']);
+  expect(items.some(item => item.type === 'collapsed_process')).toBe(false);
 });

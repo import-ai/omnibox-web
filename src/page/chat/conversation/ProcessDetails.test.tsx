@@ -75,6 +75,7 @@ test('an expanded history process opens both detail panels and resets them on re
       root.render(
         <MessageDetailsContext.Provider value={load}>
           <Messages
+            isGenerating={false}
             conversation={{ id: 'chat', mapping: { process, answer } }}
             messages={[process, answer]}
             messageOperator={messageOperator}

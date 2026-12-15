@@ -1069,6 +1069,7 @@
           "minutes": "{{count}} 分",
           "seconds": "{{count}} 秒"
         },
+        "running": "处理中…",
         "stopped": "已停止"
       },
       "user_context": {
@@ -2036,7 +2037,9 @@
     "go_pricing": "前往开通页"
   },
   "reminder_detail": {
+    "title": "详情",
     "bubble": "⏰「{{item}}」时间到啦！",
+    "reply_hint": "回复小黑一句，咪才能发对话消息！",
     "not_found": "提醒不存在或无权查看",
     "open_failed": "请回到公众号「小黑 OmniBox」重新打开链接"
   },
