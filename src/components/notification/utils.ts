@@ -102,3 +102,39 @@ export function startResettableNotificationPolling(
     stop: clearTimer,
   };
 }
+
+export type RewardAction = 'usage' | 'bind_wechat';
+
+type RewardPart = { text: string; action?: RewardAction };
+
+export function inviteRewardParts(
+  detail: NotificationDetail | null
+): RewardPart[] | null {
+  const parts = detail?.attrs?.invite_reward_parts;
+  if (
+    detail?.notification_type !== 'activity' ||
+    !detail.tags.includes('activity_reward') ||
+    detail.target?.type !== 'usage' ||
+    !detail.target.namespace_id ||
+    !Array.isArray(parts) ||
+    !parts.every(
+      part =>
+        typeof part?.text === 'string' &&
+        (part.action === undefined ||
+          part.action === 'usage' ||
+          part.action === 'bind_wechat')
+    ) ||
+    parts.map(part => part.text).join('') !== detail.content
+  )
+    return null;
+  return parts;
+}
+
+export function rewardSettings(action: RewardAction) {
+  return action === 'bind_wechat'
+    ? {
+        tab: 'applications',
+        autoAction: { type: 'bind' as const, appId: 'wechat_oa_bot' },
+      }
+    : { tab: 'usage' };
+}

@@ -19,7 +19,11 @@ import {
 } from './NotificationTag';
 import { SystemNotificationContent } from './SystemNotificationContent';
 import type { NotificationDetail } from './types';
-import { notificationDialogContentClassName } from './utils';
+import {
+  inviteRewardParts,
+  notificationDialogContentClassName,
+  type RewardAction,
+} from './utils';
 
 const MAX_VISIBLE_TAGS = 3;
 
@@ -27,6 +31,7 @@ interface SystemNotificationDetailDialogProps {
   detail: NotificationDetail | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onRewardTarget?: (action: RewardAction) => void;
   onGiftTarget?: () => void;
 }
 
@@ -35,9 +40,11 @@ export function SystemNotificationDetailDialog({
   open,
   onOpenChange,
   onGiftTarget,
+  onRewardTarget,
 }: SystemNotificationDetailDialogProps) {
   const { t } = useTranslation();
   const [isTagsExpanded, setIsTagsExpanded] = useState(false);
+  const rewardParts = inviteRewardParts(detail);
   const tags = detail?.tags ?? [];
   const visibleTags = isTagsExpanded ? tags : tags.slice(0, MAX_VISIBLE_TAGS);
   const hiddenTagCount = Math.max(tags.length - MAX_VISIBLE_TAGS, 0);
@@ -134,7 +141,24 @@ export function SystemNotificationDetailDialog({
                   </time>
                 </div>
               </div>
-              {detail.notification_type === 'entitlement_gift' ? (
+              {rewardParts ? (
+                <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+                  {rewardParts.map(({ text, action }, index) =>
+                    action ? (
+                      <button
+                        key={index}
+                        type="button"
+                        className="text-blue-600 no-underline dark:text-blue-400"
+                        onClick={() => onRewardTarget?.(action)}
+                      >
+                        {text}
+                      </button>
+                    ) : (
+                      text
+                    )
+                  )}
+                </p>
+              ) : detail.notification_type === 'entitlement_gift' ? (
                 <div className="space-y-3 text-sm text-foreground">
                   <p className="whitespace-pre-wrap break-words">
                     {detail.content}

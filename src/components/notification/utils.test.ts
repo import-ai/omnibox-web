@@ -1,5 +1,9 @@
 import type { NotificationDetail, NotificationItem } from './types';
-import { isCampaignRewardNotification, mergeNotificationDetail } from './utils';
+import {
+  inviteRewardParts,
+  isCampaignRewardNotification,
+  mergeNotificationDetail,
+} from './utils';
 
 describe('mergeNotificationDetail', () => {
   it('keeps the system type from the selected list item', () => {
@@ -43,4 +47,31 @@ describe('isCampaignRewardNotification', () => {
       })
     ).toBe(false);
   });
+});
+
+describe('invite reward compatibility', () => {
+  const detail = {
+    notification_type: 'activity',
+    tags: ['activity_reward'],
+    target: { type: 'usage', namespace_id: 'space-a' },
+    content: '查看用量',
+  } as NotificationDetail;
+  it.each([
+    { attrs: {} },
+    {
+      attrs: {
+        invite_reward_parts: [{ text: '查看用量', action: 'external' }],
+      },
+    },
+    { attrs: { invite_reward_parts: [{ text: 'other', action: 'usage' }] } },
+    {
+      attrs: { invite_reward_parts: [{ text: '查看用量', action: 'usage' }] },
+      tags: ['marketing'],
+    },
+  ])(
+    'keeps the original renderer for historical or unrelated content %#',
+    overrides => {
+      expect(inviteRewardParts({ ...detail, ...overrides })).toBeNull();
+    }
+  );
 });
