@@ -50,6 +50,7 @@ import { cn } from '@/lib/utils';
 import { useSettingsToast } from '@/page/settings/SettingsToastProvider';
 import { fetchRootResources } from '@/service/resource';
 
+import { agentInstallUrl } from './agentInstallUrl';
 import {
   APIKeyPermissionScope,
   type APIKeyPermissionScopeData,
@@ -730,7 +731,7 @@ export function APIKeyForm() {
             try {
               await navigator.clipboard.writeText(
                 t('agentSetup.prompt', {
-                  url: window.location.origin + '/open/api/v1/install.md',
+                  url: agentInstallUrl(window.location.origin),
                 })
               );
               setCopyState('copied');
