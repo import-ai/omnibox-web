@@ -20,7 +20,7 @@ import { Available } from '../available';
 import Email from '../email';
 import Google from '../google';
 import Phone from '../phone';
-import { removeGlobalCredential } from '../util';
+import { hasLocalCredential, removeGlobalCredential } from '../util';
 import WeChat from '../wechat';
 import { useH5WechatAuthPoll } from '../wechat/h5WechatAuthSync';
 import Scan from '../wechat/Scan';
@@ -39,12 +39,12 @@ export default function LoginPage() {
   const hideExternalOauth = isMiniProgramOnboardingRedirect(
     params.get('redirect')
   );
-  const [hasStoredUid] = useState(() => {
+  const [hasStoredCredential] = useState(() => {
     if (params.get('switch') === '1') removeGlobalCredential();
-    return Boolean(localStorage.getItem('uid'));
+    return hasLocalCredential();
   });
   const hasExistingSession =
-    hasStoredUid && !isValidInviteCode(params.get('invite_code') ?? '');
+    hasStoredCredential && !isValidInviteCode(params.get('invite_code') ?? '');
   const modeParam = params.get('mode');
 
   const getInitialContactMethod = (): ContactMethod => {

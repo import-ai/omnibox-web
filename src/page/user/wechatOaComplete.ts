@@ -147,6 +147,7 @@ export function isHandoffRedeemed(code: string): boolean {
 /** The handoff code's DTO cap on the server. */
 export const MAX_HANDOFF_LENGTH = 128;
 const HISTORY_HANDOFF_KEY = 'wechatOaHandoff';
+const HANDOFF_CURRENT_KEY = 'wechat_oa_handoff_current';
 
 /**
  * The code the page dropped from the address bar, kept in this tab's history
@@ -158,6 +159,44 @@ export function readHandoffFromHistory(): string | null {
   )?.[HISTORY_HANDOFF_KEY];
   if (typeof value !== 'string' || value.length === 0) return null;
   return value.length <= MAX_HANDOFF_LENGTH ? value : null;
+}
+
+/**
+ * The code this tab's completion page is working on. The login round-trip
+ * replaces the history entry and the completion URL may have dropped the code
+ * already, so this per-tab pointer is the only place it survives; the next
+ * code overwrites it and it is never cleared while the tab lives.
+ */
+export function rememberCurrentHandoff(code: string): void {
+  try {
+    sessionStorage.setItem(HANDOFF_CURRENT_KEY, code);
+  } catch {
+    // Restricted web-views can block sessionStorage; the URL and the history
+    // state still carry the code for this load.
+  }
+}
+
+/** The per-tab pointer, validated like the history-state reader. */
+export function readCurrentHandoff(): string | null {
+  try {
+    const value = sessionStorage.getItem(HANDOFF_CURRENT_KEY);
+    if (!value || value.length > MAX_HANDOFF_LENGTH) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The pointer only recovers a code whose session token is cached. An
+ * abandoned, never-redeemed code from an earlier load is therefore never
+ * consumed by accident, and a consumed code whose token is gone is not
+ * redeemed again just to show the expired copy.
+ */
+export function readRecoverableHandoff(): string | null {
+  const code = readCurrentHandoff();
+  if (!code) return null;
+  return readHandoffToken(code) ? code : null;
 }
 
 /**
@@ -231,6 +270,7 @@ export function switchAccountToOnboarding(
   handoff: string
 ): void {
   storeHandoffToken(handoff, nextToken);
+  rememberCurrentHandoff(handoff);
   removeGlobalCredential();
   const language = new URLSearchParams(window.location.search).get('lng');
   const completion = `/user/auth/wechat-oa/complete?handoff=${encodeURIComponent(handoff)}&mp=1${
