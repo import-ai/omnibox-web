@@ -196,6 +196,69 @@ describe('useChatStreamRecovery', () => {
     expect(probe.get().streamState).toBe('connected');
   });
 
+  it('reports an active stream from attach to settle', async () => {
+    let finish!: () => void;
+    const loadSnapshot = jest
+      .fn()
+      .mockResolvedValueOnce(conversation(MessageStatus.STREAMING))
+      .mockResolvedValueOnce(conversation(MessageStatus.SUCCESS));
+    const createResumeStream = jest.fn(() => ({
+      start: () =>
+        new Promise<void>(done => {
+          finish = done;
+        }),
+      cancel: jest.fn().mockResolvedValue(undefined),
+      destroy: jest.fn(),
+      getLastEventId: () => '1-9',
+    }));
+    const probe = await renderRecovery(conversation(MessageStatus.STREAMING), {
+      loadSnapshot,
+      createResumeStream,
+      messageOperator: operator(),
+    });
+
+    expect(probe.get().streamActive).toBe(false);
+    await showPage();
+    expect(probe.get().streamActive).toBe(true);
+
+    await act(async () => {
+      finish();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(probe.get().streamActive).toBe(false);
+  });
+
+  it('drops the active stream when the turn is reset', async () => {
+    let finish!: () => void;
+    const loadSnapshot = jest
+      .fn()
+      .mockResolvedValue(conversation(MessageStatus.STREAMING));
+    const createResumeStream = jest.fn(() => ({
+      start: () =>
+        new Promise<void>(done => {
+          finish = done;
+        }),
+      cancel: jest.fn().mockResolvedValue(undefined),
+      destroy: jest.fn(),
+      getLastEventId: () => '1-9',
+    }));
+    const probe = await renderRecovery(conversation(MessageStatus.STREAMING), {
+      loadSnapshot,
+      createResumeStream,
+      messageOperator: operator(),
+    });
+
+    await showPage();
+    expect(probe.get().streamActive).toBe(true);
+
+    await act(async () => {
+      probe.get().reset();
+      finish();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(probe.get().streamActive).toBe(false);
+  });
+
   it('reports an interruption when a resume ends without a terminal event', async () => {
     const messageOperator = operator();
     const loadSnapshot = jest
