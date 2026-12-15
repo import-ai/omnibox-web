@@ -2035,7 +2035,9 @@
     "go_pricing": "Go to pricing"
   },
   "reminder_detail": {
+    "title": "Details",
     "bubble": "⏰「{{item}}」Time's up!",
+    "reply_hint": "Reply to OmniBox so I can send you chat messages!",
     "not_found": "This reminder does not exist or you do not have access to it.",
     "open_failed": "Please reopen the link from the OmniBox official account."
   },
