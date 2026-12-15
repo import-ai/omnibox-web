@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { Bot, Copy, Eye, EyeOff, Pencil, Trash } from 'lucide-react';
+import { Bot, Check, Copy, Eye, EyeOff, Pencil, Trash } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -727,6 +727,7 @@ export function APIKeyForm() {
         </div>
         <Button
           trackName="settings_agent_copy"
+          className="min-w-32"
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(
@@ -747,8 +748,8 @@ export function APIKeyForm() {
             }, 3000);
           }}
         >
-          <Copy size={16} />
-          {t('agentSetup.' + copyState)}
+          {copyState === 'copied' ? <Check size={16} /> : <Copy size={16} />}
+          <span aria-live="polite">{t('agentSetup.' + copyState)}</span>
         </Button>
       </div>
       {apiKeys.length === 0 ? (

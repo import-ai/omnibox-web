@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import { Ban, Bot, Check, Clock3 } from 'lucide-react';
+import { Ban, Bot, Check, ChevronDown, Clock3 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
@@ -48,7 +48,12 @@ export default function AgentAuthorizePage() {
   }
   const code = params.get('auth_code') || '';
   return (
-    <WrapperPage useCard={false}>
+    <WrapperPage
+      contentAlign="golden"
+      useCard={false}
+      contentClassName="max-w-[352px]"
+      mobileLanguageOnly
+    >
       <Authorization key={code} code={code} />
     </WrapperPage>
   );
@@ -193,9 +198,14 @@ function Authorization({ code }: { code: string }) {
       : status === 'expired'
         ? Clock3
         : Ban;
+  const isDefault =
+    disabledPerms.length === 1 && disabledPerms[0] === 'resources:delete';
   const header = (
     <h1 className="flex items-center justify-center gap-2 text-2xl font-medium">
-      <Icon size={24} />
+      <Icon
+        size={24}
+        className={status === 'pending' ? 'text-muted-foreground' : undefined}
+      />
       {tr(status === 'pending' ? 'title' : status)}
     </h1>
   );
@@ -204,19 +214,39 @@ function Authorization({ code }: { code: string }) {
     return (
       <div className="flex flex-col gap-4 text-center text-sm">
         {header}
-        <p className="text-muted-foreground">{tr(ok ? 'next' : 'restart')}</p>
+        <p className="text-muted-foreground">
+          {ok
+            ? tr('returnToAgent')
+            : status === 'denied'
+              ? tr('notGranted')
+              : status === 'expired'
+                ? tr('invalidLink')
+                : null}
+          {status !== 'processed' && <br />}
+          {tr(ok ? 'next' : 'restart')}
+        </p>
         {ok && (
           <>
-            <div className="rounded-lg border bg-background p-4">
-              {namespaces.find(n => n.id === ns)?.name} ·{' '}
-              {tr(
-                scope.resource_scope === 'personal_and_team'
-                  ? 'team'
-                  : scope.root_resource_id === personalRootId
-                    ? 'personal'
-                    : 'selected'
-              )}
-            </div>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border bg-background p-4 text-right">
+              <dt className="text-left text-muted-foreground">
+                {tr('namespace')}
+              </dt>
+              <dd className="wrap-anywhere">
+                {namespaces.find(n => n.id === ns)?.name}
+              </dd>
+              <dt className="text-left text-muted-foreground">
+                {tr('access')}
+              </dt>
+              <dd>
+                {tr(
+                  scope.resource_scope === 'personal_and_team'
+                    ? 'team'
+                    : scope.root_resource_id === personalRootId
+                      ? 'personal'
+                      : 'selected'
+                )}
+              </dd>
+            </dl>
             <Button
               trackName="agent_manage_keys"
               onClick={() =>
@@ -255,7 +285,7 @@ function Authorization({ code }: { code: string }) {
           <SelectTrigger className="w-full bg-background">
             <SelectValue placeholder={tr('unavailable')} />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent position="popper" align="start" sideOffset={4}>
             {namespaces.map(n => (
               <SelectItem key={n.id} value={n.id}>
                 {n.name}
@@ -265,9 +295,10 @@ function Authorization({ code }: { code: string }) {
         </Select>
       </div>
       <div className="space-y-1">
-        {t('api_key.permission_scope')}
+        {tr('scope')}
         {personalRootId && (
           <APIKeyScopeSelect
+            className="bg-background"
             key={ns}
             namespaceId={ns}
             value={scope}
@@ -276,26 +307,41 @@ function Authorization({ code }: { code: string }) {
           />
         )}
       </div>
-      <details>
-        <summary className="cursor-pointer">
-          {t('api_key.permissions')} ·{' '}
-          {tr(
-            disabledPerms.length === 1 &&
-              disabledPerms[0] === 'resources:delete'
-              ? 'recommended'
-              : 'custom'
-          )}
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+          {tr('operations')}
+          <span className="flex items-center gap-1 text-muted-foreground">
+            {tr(
+              isDefault
+                ? 'defaultScope'
+                : disabledPerms.includes('resources:delete')
+                  ? 'custom'
+                  : 'deletionEnabled'
+            )}
+            <ChevronDown size={16} className="group-open:rotate-180" />
+          </span>
         </summary>
-        <div className="mt-2 space-y-3 rounded-md border bg-background p-3">
+        <div className="mt-2 space-y-4 rounded-md border bg-background p-4">
           {API_KEY_PERMISSION_MATRIX.map(({ target, actions }) => (
-            <div key={target}>
+            <div
+              key={target}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2"
+            >
               <div>{t('api_key.permission_sections.' + target)}</div>
-              <div className="mt-1 flex flex-wrap gap-3">
+              <div className="flex flex-wrap gap-4">
                 {actions.map(action => {
                   const key = target + ':' + action;
                   return (
-                    <label className="flex items-center gap-1" key={key}>
+                    <label
+                      className={
+                        action === 'delete'
+                          ? 'flex items-center gap-1.5 text-destructive'
+                          : 'flex items-center gap-1.5'
+                      }
+                      key={key}
+                    >
                       <Checkbox
+                        className="data-[state=checked]:border-primary data-[state=checked]:bg-primary text-primary-foreground"
                         checked={!disabledPerms.includes(key)}
                         onCheckedChange={checked =>
                           setDisabledPerms(prev =>
@@ -316,7 +362,7 @@ function Authorization({ code }: { code: string }) {
         </div>
       </details>
       <label>
-        {t('api_key.note')}
+        {tr('keyName')}
         <Input
           className="mt-1 bg-background"
           maxLength={128}
