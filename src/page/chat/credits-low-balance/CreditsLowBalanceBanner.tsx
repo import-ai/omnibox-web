@@ -2,9 +2,9 @@ import { PawPrint, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { usePricing } from '@/components/pricing/pricingContext';
 import { NamespaceTier } from '@/interface';
 import { track } from '@/lib/sendTrackEvent';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
 
 import {
@@ -29,7 +29,8 @@ export function CreditsLowBalanceBanner({
   thresholdCredits,
   variant,
 }: CreditsLowBalanceBannerProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { showPricing } = usePricing();
   const viewTrackedRef = useRef(false);
   const analyticsProps = creditsLowBalanceAnalyticsProps({
     namespaceId,
@@ -72,11 +73,12 @@ export function CreditsLowBalanceBanner({
       action: 'pricing',
     }).catch(() => undefined);
     onDismiss();
-    window.open(
-      getUpgradeLink(i18n, namespaceId, 'paywall_credits_low_banner'),
-      '_blank',
-      'noopener,noreferrer'
-    );
+    showPricing({
+      namespaceId,
+      tab: 'addon',
+      entry: 'paywall_credits_low_banner',
+      initialAddons: { credits: 1 },
+    });
   };
 
   return (

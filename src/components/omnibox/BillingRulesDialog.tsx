@@ -11,7 +11,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
-export function BillingRulesDialog() {
+export function BillingRulesDialog({
+  buttonClassName,
+  iconClassName = 'size-4',
+}: {
+  buttonClassName?: string;
+  iconClassName?: string;
+} = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const sections = t('billing_rules.sections', { returnObjects: true }) as {
@@ -33,10 +39,11 @@ export function BillingRulesDialog() {
         size="xs"
         tone="muted"
         label={t('billing_rules.title')}
+        className={buttonClassName}
         data-dialog-button="billing_rules"
         onClick={() => setOpen(true)}
       >
-        <CircleQuestionMark className="size-4" />
+        <CircleQuestionMark className={iconClassName} />
       </IconButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent

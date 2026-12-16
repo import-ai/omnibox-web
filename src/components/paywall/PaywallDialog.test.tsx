@@ -29,6 +29,7 @@ jest.mock('@/components/omnibox/Dialog', () => ({
 }));
 
 const mockHidePaywall = jest.fn();
+const mockShowPricing = jest.fn();
 const mockRequest: {
   current: {
     id: number;
@@ -59,6 +60,12 @@ jest.mock('./paywallContext', () => ({
   usePaywall: () => ({
     request: mockRequest.current,
     hidePaywall: mockHidePaywall,
+  }),
+}));
+
+jest.mock('@/components/pricing/pricingContext', () => ({
+  usePricing: () => ({
+    showPricing: mockShowPricing,
   }),
 }));
 
@@ -97,7 +104,7 @@ describe('PaywallDialog', () => {
       namespaceId: 'namespace-a',
       trigger: 'chat_thinking_pro',
     };
-    jest.spyOn(window, 'open').mockImplementation(() => null);
+    mockShowPricing.mockClear();
   });
 
   afterEach(async () => {
@@ -124,11 +131,11 @@ describe('PaywallDialog', () => {
     await act(async () => cta?.click());
 
     expect(mockHidePaywall).toHaveBeenCalledWith('navigate');
-    expect(window.open).toHaveBeenCalledWith(
-      '/zh-cn/pricing?namespace=namespace-a&entry=paywall_credits_limit',
-      '_blank',
-      'noopener,noreferrer'
-    );
+    expect(mockShowPricing).toHaveBeenCalledWith({
+      namespaceId: 'namespace-a',
+      entry: 'paywall_credits_limit',
+      tab: 'upgrade',
+    });
   });
 
   it('uses the new request role and tier instead of the previous namespace', async () => {
@@ -177,7 +184,7 @@ describe('PaywallDialog', () => {
     await act(async () => cta?.click());
 
     expect(mockHidePaywall).toHaveBeenCalledWith('acknowledge');
-    expect(window.open).not.toHaveBeenCalled();
+    expect(mockShowPricing).not.toHaveBeenCalled();
   });
 
   it('uses the low-balance copy and modal pricing entry', async () => {
@@ -202,11 +209,11 @@ describe('PaywallDialog', () => {
     );
     await act(async () => cta?.click());
 
-    expect(window.open).toHaveBeenCalledWith(
-      '/zh-cn/pricing?namespace=namespace-a&entry=paywall_credits_low_modal',
-      '_blank',
-      'noopener,noreferrer'
-    );
+    expect(mockShowPricing).toHaveBeenCalledWith({
+      namespaceId: 'namespace-a',
+      entry: 'paywall_credits_low_modal',
+      tab: 'upgrade',
+    });
   });
 
   it('uses the single low-balance line for non-owners', async () => {

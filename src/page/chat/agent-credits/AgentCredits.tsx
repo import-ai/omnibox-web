@@ -77,6 +77,7 @@ export function AgentCredits({
         labelKey={labelKey}
         trackName="chat_plan_upgrade"
         entry="chat_agent_credits"
+        addonSku={tier === NamespaceTier.PREMIUM ? 'credits' : undefined}
       />
     </div>
   );
