@@ -1,7 +1,36 @@
 import {
   getAuthChangeRedirectPath,
+  isOnboardingAuthPath,
   shouldSyncUserOptions,
 } from './authStorage';
+
+describe('isOnboardingAuthPath', () => {
+  it.each([
+    '/user/login',
+    '/user/sign-up',
+    '/user/verify-otp',
+    '/user/auth/wechat-oa/complete',
+  ])('treats %s as an onboarding auth path', pathname => {
+    expect(isOnboardingAuthPath(pathname)).toBe(true);
+  });
+
+  it.each(['/user/login/', '/USER/LOGIN', '/User/Auth/WeChat-OA/Complete/'])(
+    'normalizes trailing slashes and case for %s',
+    pathname => {
+      expect(isOnboardingAuthPath(pathname)).toBe(true);
+    }
+  );
+
+  it.each([
+    '/user/loginX',
+    '/user/login/foo',
+    '/oauth/authorize',
+    '/s/share-1',
+    '/user/auth/miniprogram',
+  ])('does not treat %s as an onboarding auth path', pathname => {
+    expect(isOnboardingAuthPath(pathname)).toBe(false);
+  });
+});
 
 describe('shouldSyncUserOptions', () => {
   it('syncs options for an authenticated app route', () => {

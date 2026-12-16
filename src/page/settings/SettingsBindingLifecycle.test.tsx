@@ -66,8 +66,16 @@ jest.mock('@/page/settings/SettingsSidebar', () => ({
   ),
 }));
 jest.mock('@/page/settings/tabs/applications', () => ({
-  ApplicationsForm: ({ active }: { active: boolean }) => (
-    <output data-active={String(active)}>Applications content</output>
+  ApplicationsForm: ({
+    active,
+    autoAction,
+  }: {
+    active: boolean;
+    autoAction?: { appId: string };
+  }) => (
+    <output data-bind={autoAction?.appId} data-active={String(active)}>
+      Applications content
+    </output>
   ),
 }));
 jest.mock('@/page/localRuntime/DeviceSettings', () => ({
@@ -129,7 +137,9 @@ function Workspace() {
   return (
     <>
       <aside>{namespace_id}</aside>
-      <p data-route-state>{state?.giftUsageSection}</p>
+      <p data-route-state>
+        {state?.giftUsageSection ?? state?.inviteRewardAction}
+      </p>
       <button
         onClick={() =>
           navigate('/gift-space/chat', {
@@ -138,6 +148,15 @@ function Workspace() {
         }
       >
         Open gift usage
+      </button>
+      <button
+        onClick={() =>
+          navigate('/reward-space/chat', {
+            state: { inviteRewardAction: 'bind_wechat' },
+          })
+        }
+      >
+        Bind assistant
       </button>
       <button onClick={() => navigate(-1)}>Back</button>
       <button onClick={() => navigate(1)}>Forward</button>
@@ -245,6 +264,15 @@ describe('settings binding page lifecycle', () => {
     );
 
     expect(content.scrollTop).toBe(0);
+  });
+
+  it('consumes the reward binding action after reaching the reward space', async () => {
+    await click('Bind assistant');
+    expect(container.querySelector('aside')?.textContent).toBe('reward-space');
+    expect(container.querySelector('output')?.dataset.bind).toBe(
+      'wechat_oa_bot'
+    );
+    expect(container.querySelector('[data-route-state]')?.textContent).toBe('');
   });
 
   it('opens usage only after reaching the new workspace and consumes the navigation state', async () => {

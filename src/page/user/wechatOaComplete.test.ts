@@ -16,11 +16,14 @@ import {
   isUnauthorized,
   markHandoffRedeemed,
   prepareWechatCloseWindow,
+  readCurrentHandoff,
   readHandoffFromHistory,
   readHandoffToken,
+  readRecoverableHandoff,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
   redirectToLogin,
+  rememberCurrentHandoff,
   restartWechatOaOnboarding,
   storeHandoffToken,
   switchAccountToOnboarding,
@@ -313,6 +316,46 @@ describe('handoff URL cleanup', () => {
   });
 });
 
+describe('current handoff pointer', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it('round-trips the current code with the shared length validation', () => {
+    expect(readCurrentHandoff()).toBeNull();
+
+    rememberCurrentHandoff('code-1');
+    expect(readCurrentHandoff()).toBe('code-1');
+    rememberCurrentHandoff('code-2');
+    expect(readCurrentHandoff()).toBe('code-2');
+
+    sessionStorage.setItem('wechat_oa_handoff_current', '');
+    expect(readCurrentHandoff()).toBeNull();
+
+    sessionStorage.setItem('wechat_oa_handoff_current', 'x'.repeat(129));
+    expect(readCurrentHandoff()).toBeNull();
+
+    sessionStorage.setItem('wechat_oa_handoff_current', 'x'.repeat(128));
+    expect(readCurrentHandoff()).toBe('x'.repeat(128));
+  });
+
+  it('recovers only a code whose session token is cached', () => {
+    rememberCurrentHandoff('code-1');
+    expect(readRecoverableHandoff()).toBeNull();
+
+    // A consumed code without its token is not redeemed again just to fail.
+    markHandoffRedeemed('code-1');
+    expect(readRecoverableHandoff()).toBeNull();
+
+    storeHandoffToken('code-1', 'token-1');
+    expect(readRecoverableHandoff()).toBe('code-1');
+
+    sessionStorage.removeItem('wechat_oa_handoff:code-1');
+    expect(readRecoverableHandoff()).toBeNull();
+    expect(readCurrentHandoff()).toBe('code-1');
+  });
+});
+
 describe('account switching', () => {
   it('posts the restart request with the session token', async () => {
     post.mockResolvedValue({
@@ -344,6 +387,7 @@ describe('account switching', () => {
 
     expect(removeGlobalCredential).toHaveBeenCalled();
     expect(readHandoffToken('new-code')).toBe('new-token');
+    expect(readCurrentHandoff()).toBe('new-code');
     expect(window.location.href).toBe(
       `/user/login?redirect=${encodeURIComponent(
         '/user/auth/wechat-oa/complete?handoff=new-code&mp=1&lng=zh-CN'
