@@ -49,10 +49,11 @@ export default function GroupData(props: GroupProps) {
   const [fold, onFold] = useState(false);
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { groupUserData, onRemove, groupUserRefetch } = useGroupUser({
-    group_id: id,
-    namespace_id,
-  });
+  const { groupUserData, groupUsersReady, onRemove, groupUserRefetch } =
+    useGroupUser({
+      group_id: id,
+      namespace_id,
+    });
 
   const handleCopyLink = () => {
     if (!invitation_id) return;
@@ -256,14 +257,16 @@ export default function GroupData(props: GroupProps) {
         <CollapsibleContent asChild>
           <TableRow>
             <TableCell colSpan={4}>
-              <DataGroupUser
-                group_id={id}
-                member={member}
-                onRemove={onRemove}
-                groupUserData={groupUserData}
-                groupUserRefetch={groupUserRefetch}
-                namespace_id={namespace_id}
-              />
+              {groupUsersReady && (
+                <DataGroupUser
+                  group_id={id}
+                  member={member}
+                  onRemove={onRemove}
+                  groupUserData={groupUserData}
+                  groupUserRefetch={groupUserRefetch}
+                  namespace_id={namespace_id}
+                />
+              )}
             </TableCell>
           </TableRow>
         </CollapsibleContent>

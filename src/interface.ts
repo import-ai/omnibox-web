@@ -215,6 +215,7 @@ export interface IResourceData extends Resource {
 export type Role = 'owner' | 'admin' | 'member';
 
 export interface Member {
+  joined_at?: string;
   id: string;
   user_id: string;
   username: string;
