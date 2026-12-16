@@ -96,7 +96,7 @@ it('shows the generic copy tooltip when hovering over an API key copy button', a
       )
     );
     const copyButton = container
-      .querySelector('svg.lucide-copy')
+      .querySelector('[data-testid="api-key-card"] svg.lucide-copy')
       ?.closest('button');
     expect(copyButton).toBeTruthy();
     const hover = new MouseEvent('pointermove', { bubbles: true });

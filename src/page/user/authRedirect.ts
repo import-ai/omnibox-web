@@ -1,6 +1,12 @@
 const FALLBACK_AUTH_REDIRECT = '/';
 const NON_NAMESPACE_EXACT_PATHS = new Set(['/', '/welcome']);
-const NON_NAMESPACE_PATH_PREFIXES = ['/s/', '/user/', '/oauth/', '/invite/'];
+const NON_NAMESPACE_PATH_PREFIXES = [
+  '/s/',
+  '/user/',
+  '/oauth/',
+  '/agent/',
+  '/invite/',
+];
 
 interface AuthRedirectOptions {
   origin?: string;

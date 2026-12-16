@@ -17,6 +17,7 @@ describe('nginx routes', () => {
       '/welcome',
       '/captcha',
       '/oauth/authorize',
+      '/agent/authorize',
       '/user/login',
       '/user/auth/confirm',
       '/user/auth/miniprogram',

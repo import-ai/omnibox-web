@@ -50,6 +50,9 @@ const WechatOaCompletePage = lazy(
 const GoogleAuthConfirmPage = lazy(
   () => import('@/page/user/google/AuthConfirmPage')
 );
+const AgentAuthorizePage = lazy(
+  () => import('@/page/oauth/AgentAuthorizePage')
+);
 const OAuthAuthorizePage = lazy(
   () => import('@/page/oauth/OAuthAuthorizePage')
 );
@@ -166,6 +169,10 @@ const router = createBrowserRouter([
           'google_auth_callback_page',
           <GoogleAuthConfirmPage />
         ),
+      },
+      {
+        path: 'agent/authorize',
+        element: trackedPage('agent_authorize_page', <AgentAuthorizePage />),
       },
       {
         path: 'oauth/authorize',
