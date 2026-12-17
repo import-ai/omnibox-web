@@ -13,8 +13,8 @@ import {
 
 import {
   capturePageView,
-  resourcePageType,
   leaveProductForCaptcha,
+  resourcePageType,
 } from './pageViews';
 import {
   captureAuthButton,
