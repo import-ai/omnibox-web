@@ -22,7 +22,9 @@ export interface UseGroupUser {
 export default function useGroupUser(props: UseGroupUser) {
   const { group_id, namespace_id } = props;
   const [groupUserData, onData] = useState<GroupUser[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const groupUserRefetch = () => {
+    setLoadError(false);
     const source = axios.CancelToken.source();
     http
       .get<GroupUser[]>(
@@ -33,7 +35,10 @@ export default function useGroupUser(props: UseGroupUser) {
       )
       .then((users: GroupUser[]) =>
         onData(orderMembers(users, localStorage.getItem('uid')))
-      );
+      )
+      .catch(error => {
+        if (!axios.isCancel(error)) setLoadError(true);
+      });
     return () => {
       source.cancel();
     };
@@ -47,6 +52,7 @@ export default function useGroupUser(props: UseGroupUser) {
   useEffect(groupUserRefetch, []);
 
   return {
+    loadError,
     onRemove,
     groupUserData: groupUserData ?? [],
     groupUsersReady: groupUserData !== null,

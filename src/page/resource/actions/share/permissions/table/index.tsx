@@ -27,7 +27,10 @@ export default function Wrapper(props: UserFormProps) {
     }
     setMembers(null);
     http
-      .get<Member[]>(`namespaces/${namespace_id}/members`, { mute: true })
+      .get<Member[]>(`namespaces/${namespace_id}/members`, {
+        mute: true,
+        timeout: 3000,
+      })
       .then(result => {
         if (active) {
           setMembers(Array.isArray(result) ? result : []);
