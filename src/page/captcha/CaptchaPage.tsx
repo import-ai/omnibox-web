@@ -17,11 +17,21 @@ const THEMES = {
 } as const;
 
 type CaptchaMessage =
+  | { type: 'captcha_ready' }
   | { type: 'captcha'; captchaVerifyParam: string }
   | { type: 'captcha_error'; message: string };
 
 function postToApp(message: CaptchaMessage) {
-  window.ReactNativeWebView?.postMessage(JSON.stringify(message));
+  const id = (window as Window & { __captchaRequestId?: string })
+    .__captchaRequestId;
+  const payload = id
+    ? { ...message, version: 1, captcha_request_id: id }
+    : message;
+  window.ReactNativeWebView?.postMessage(JSON.stringify(payload));
+}
+
+function reportReady() {
+  postToApp({ type: 'captcha_ready' });
 }
 
 /**
@@ -66,6 +76,7 @@ export default function CaptchaPage() {
   const captcha = useCaptcha({
     scene: 'app',
     mode: 'embed',
+    onInstanceReady: reportReady,
     slideStyle,
     onVerify,
   });
