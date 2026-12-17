@@ -2,6 +2,7 @@ import { configureBehaviorTracking } from '@/lib/behaviorTracking';
 import { track } from '@/lib/sendTrackEvent';
 import { startWebAnalytics } from '@/lib/startWebAnalytics';
 
+import { onRouteChange } from './App';
 import { mountApp } from './Bootstrap';
 
 configureBehaviorTracking(
@@ -10,6 +11,7 @@ configureBehaviorTracking(
 );
 
 startWebAnalytics();
+onRouteChange(startWebAnalytics);
 
 mountApp(document.getElementById('root')!);
 
