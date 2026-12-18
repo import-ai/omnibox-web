@@ -16,10 +16,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { establishServerSession } from './session';
 import { CREDENTIAL_CHANGED_EVENT } from './util';
 import {
-  buildNativeResultKey,
-  buildNativeResultPath,
   clearCredentialAndRequireLogin,
-  clearNativeResultRedirectKey,
   closeWechatWindow,
   completePageError,
   completeWechatOaOnboarding,
@@ -28,20 +25,15 @@ import {
   hasStoredCredential,
   isHandoffRedeemed,
   isMiniProgramEnvironment,
-  isNativeSuccessResult,
   isUnauthorized,
   markHandoffRedeemed,
-  markNativeResultRedirectKey,
-  normalizeResultLanguage,
   prepareMiniProgramReturn,
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
-  readNativeResultRedirectKey,
   readRecoverableHandoff,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
-  redirectToMiniProgramResult,
   rememberCurrentHandoff,
   restartWechatOaOnboarding,
   returnToWechatChat,
@@ -142,7 +134,7 @@ function InlineAction({
  * closes the WebView.
  */
 export default function WechatOaCompletePage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [params] = useSearchParams();
   const urlError = completePageError(params.get('error'));
   // The one-time handoff code: the session token and the mini program proof
@@ -156,7 +148,6 @@ export default function WechatOaCompletePage() {
     readRecoverableHandoff() ??
     undefined;
   const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
-  const language = normalizeResultLanguage(i18n?.language ?? params.get('lng'));
   const [token, setToken] = useState<string | null>(null);
   const [result, setResult] = useState<WechatOaCompleteResult | null>(null);
   const [failure, setFailure] = useState<PageFailure | null>(urlError);
@@ -173,17 +164,6 @@ export default function WechatOaCompletePage() {
   const mountedRef = useRef(false);
   const returningRef = useRef(false);
   const returnCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const nativeResultAttemptedRef = useRef<string | null>(null);
-  const nativeBoundResult =
-    miniProgram && !failure && result && isNativeSuccessResult(result)
-      ? result
-      : null;
-  const nativeResultPath = nativeBoundResult
-    ? buildNativeResultPath(nativeBoundResult, language)
-    : null;
-  const nativeResultKey = nativeBoundResult
-    ? buildNativeResultKey(nativeBoundResult, handoff, language)
-    : null;
 
   const complete = useCallback(() => {
     if (!token) return Promise.resolve();
@@ -242,73 +222,10 @@ export default function WechatOaCompletePage() {
       });
   }, [token, switching]);
 
-  const attemptMiniProgramRedirect = useCallback(
-    (
-      run: (onFail: () => void) => Promise<boolean>,
-      onFail?: () => void
-    ): boolean => {
-      if (returningRef.current) return false;
-      returningRef.current = true;
-      let failed = false;
-      const release = () => {
-        if (returnCooldownRef.current !== null) {
-          clearTimeout(returnCooldownRef.current);
-          returnCooldownRef.current = null;
-        }
-        returningRef.current = false;
-      };
-      void run(() => {
-        failed = true;
-        release();
-        onFail?.();
-      })
-        .catch(() => false)
-        .then(invoked => {
-          if (!mountedRef.current) return;
-          if (!invoked) {
-            release();
-            return;
-          }
-          if (failed) return;
-          returnCooldownRef.current = setTimeout(() => {
-            returnCooldownRef.current = null;
-            if (!mountedRef.current) return;
-            returningRef.current = false;
-          }, RETURN_REDIRECT_COOLDOWN_MS);
-        });
-      return true;
-    },
-    []
-  );
-
   useEffect(() => {
     if (miniProgram) void prepareMiniProgramReturn();
     else void prepareWechatCloseWindow();
   }, [miniProgram]);
-
-  useEffect(() => {
-    if (!nativeBoundResult || !nativeResultPath || !nativeResultKey) return;
-    if (nativeResultAttemptedRef.current === nativeResultKey) return;
-    if (readNativeResultRedirectKey() === nativeResultKey) return;
-    nativeResultAttemptedRef.current = nativeResultKey;
-    markNativeResultRedirectKey(nativeResultKey);
-    attemptMiniProgramRedirect(
-      onFail =>
-        redirectToMiniProgramResult(nativeBoundResult, language, { onFail }),
-      () => {
-        clearNativeResultRedirectKey(nativeResultKey);
-        if (nativeResultAttemptedRef.current === nativeResultKey) {
-          nativeResultAttemptedRef.current = null;
-        }
-      }
-    );
-  }, [
-    attemptMiniProgramRedirect,
-    language,
-    nativeBoundResult,
-    nativeResultKey,
-    nativeResultPath,
-  ]);
 
   const begin = useCallback(async () => {
     if (!mountedRef.current) return;
@@ -663,22 +580,22 @@ export default function WechatOaCompletePage() {
       closeWechatWindow();
       return;
     }
-    if (nativeBoundResult && nativeResultPath && nativeResultKey) {
-      nativeResultAttemptedRef.current = nativeResultKey;
-      markNativeResultRedirectKey(nativeResultKey);
-      attemptMiniProgramRedirect(
-        onFail =>
-          redirectToMiniProgramResult(nativeBoundResult, language, { onFail }),
-        () => {
-          clearNativeResultRedirectKey(nativeResultKey);
-          if (nativeResultAttemptedRef.current === nativeResultKey) {
-            nativeResultAttemptedRef.current = null;
-          }
+    if (returningRef.current) return;
+    returningRef.current = true;
+    void returnToWechatChat()
+      .catch(() => false)
+      .then(invoked => {
+        if (!mountedRef.current) return;
+        if (!invoked) {
+          returningRef.current = false;
+          return;
         }
-      );
-      return;
-    }
-    attemptMiniProgramRedirect(() => returnToWechatChat());
+        returnCooldownRef.current = setTimeout(() => {
+          returnCooldownRef.current = null;
+          if (!mountedRef.current) return;
+          returningRef.current = false;
+        }, RETURN_REDIRECT_COOLDOWN_MS);
+      });
   };
 
   const showCard = Boolean(result || failure);
