@@ -937,13 +937,19 @@ export default function useContext() {
         id: params.businessRequestId ?? uuidv4(),
         scope: submissionUrl,
         body: content,
-        // Freeze the behavior action before the first POST so a retry with the
-        // same client_request_id does not start a second, never-completed
-        // action.
-        behavior: captureBehaviorCorrelation(submissionUrl + '/messages'),
       };
     const retry = submissionRetry.current;
-    beginChat(retry.id, conversationId, analyticsSurface, params.traceparent);
+    const action = beginChat(
+      retry.id,
+      conversationId,
+      analyticsSurface,
+      params.traceparent
+    );
+    // Keep the same identity when retrying a queued send.
+    retry.behavior ??= captureBehaviorCorrelation(
+      submissionUrl + '/messages',
+      action
+    );
     try {
       retry.images ??= await resolveConversationImages(
         namespaceId,

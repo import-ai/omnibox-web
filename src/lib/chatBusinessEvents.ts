@@ -1,15 +1,19 @@
 import posthog from 'posthog-js';
-import { v4 as uuid } from 'uuid';
+import { v4 as uuid, validate as isUUID } from 'uuid';
 
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
+import {
+  type ActionIdentity,
+  behaviorUser,
+  migrationFields,
+} from './behaviorMigration';
 import { captureBusiness } from './businessEvents';
 
 interface Attempt {
   conversation: string;
-  fields: {
-    action_id: string;
-    action_started_at: string;
+  fields: ActionIdentity & {
+    migration_group?: string;
     surface: string;
     channel: string;
     trace_id?: string;
@@ -19,16 +23,36 @@ interface Attempt {
 }
 // Only IDs and timing survive a reload. Keep pending turns scoped to this tab and account.
 function storageKey() {
-  return 'posthog:pending-chat:' + (localStorage.getItem('uid') ?? 'anonymous');
+  return 'posthog:pending-chat:' + (behaviorUser() || 'anonymous');
 }
+let unsaved: { key: string; attempts: Record<string, Attempt> } | undefined;
 function pending(): Record<string, Attempt> {
   if (!posthog.__loaded) return {};
-  return JSON.parse(sessionStorage.getItem(storageKey()) ?? '{}');
+  const key = storageKey();
+  if (unsaved?.key === key) return unsaved.attempts;
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(key) ?? '{}');
+    return stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? stored
+      : {};
+  } catch {
+    return {};
+  }
 }
 function store(attempts: Record<string, Attempt>) {
-  if (Object.keys(attempts).length)
-    sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
-  else sessionStorage.removeItem(storageKey());
+  const key = storageKey();
+  try {
+    if (Object.keys(attempts).length)
+      sessionStorage.setItem(key, JSON.stringify(attempts));
+    else sessionStorage.removeItem(key);
+    unsaved = undefined;
+  } catch {
+    // Keep retries paired even when storage is blocked or full.
+    unsaved = {
+      key,
+      attempts: Object.fromEntries(Object.entries(attempts).slice(-100)),
+    };
+  }
 }
 
 export function beginHomeChat(surface: string, traceparent?: string) {
@@ -42,18 +66,28 @@ export function beginChat(
   conversation: string,
   surface: string,
   traceparent?: string
-) {
+): ActionIdentity | undefined {
   if (!posthog.__loaded) return;
   const attempts = pending();
   const existing = attempts[id];
-  if (existing) {
+  if (existing?.fields) {
     if (conversation && existing.conversation !== conversation) {
       existing.conversation = conversation;
       store(attempts);
     }
+    // Do not allow broken session data to become request headers.
+    const { action_id, action_started_at, migration_group } = existing.fields;
+    if (
+      migration_group === 'shadow' &&
+      isUUID(action_id) &&
+      Number.isFinite(Date.parse(action_started_at))
+    )
+      return { action_id, action_started_at };
     return;
   }
   const fields = {
+    ...migrationFields(),
+    action_type: 'ai_conversation',
     action_id: uuid(),
     action_started_at: new Date().toISOString(),
     channel: 'web',
@@ -64,8 +98,10 @@ export function beginChat(
   store(attempts);
   captureBusiness('ai_conversation_started', {
     ...fields,
+    occurred_at: fields.action_started_at,
     chat_id: conversation || undefined,
   });
+  return fields.migration_group === 'shadow' ? fields : undefined;
 }
 
 export function bindChatMessage(
@@ -95,6 +131,8 @@ export function finishChat(
   store(attempts);
   captureBusiness(`ai_conversation_${status}`, {
     ...attempt.fields,
+    occurred_at: new Date().toISOString(),
+    result_source: 'client',
     status,
     chat_id: attempt.conversation || undefined,
     message_id: attempt.assistantMessage ?? attempt.userMessage,

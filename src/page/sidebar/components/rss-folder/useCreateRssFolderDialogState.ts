@@ -122,7 +122,7 @@ export function useCreateRssFolderDialogState({
 
   const handleNameChange = (nextName: string) => {
     if (currentResourceId && nextName !== name)
-      startResourceDraft(currentResourceId, 'edit');
+      startResourceDraft(currentResourceId, 'folder_config');
     setName(nextName);
     setNameError(
       nextName.trim().length > MAX_RSS_FOLDER_NAME_LENGTH

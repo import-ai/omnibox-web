@@ -48,6 +48,7 @@ const ALLOWED_FIELDS = new Set([
   'action_id',
   'action_type',
   'action_started_at',
+  'pairing_excluded',
   'origin_platform',
   'status',
   'result_source',
@@ -64,7 +65,6 @@ const ALLOWED_FIELDS = new Set([
   'page',
   'scene',
   'state',
-  'failure_reason',
   'attempt_id',
   'has_input',
   'conversation_id',
@@ -142,10 +142,11 @@ export class BehaviorTracker {
   startAction(
     actionType: CoreActionType,
     props: BehaviorProps = {},
-    at = this.dependencies.now()
+    at = this.dependencies.now(),
+    actionId = this.dependencies.id()
   ): BehaviorAction {
     const action = {
-      action_id: this.dependencies.id(),
+      action_id: actionId,
       action_type: actionType,
       action_started_at: new Date(at).toISOString(),
     };

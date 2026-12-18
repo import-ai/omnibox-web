@@ -137,11 +137,14 @@ function getBehaviorOutbox() {
         const props = { ...queued };
         delete props.behavior_event;
         delete props.dedupe_key;
-        const finger = await getVisitorId().catch(() => undefined);
+        if (props.contract_version === 1) {
+          delete props.finger;
+          delete props.failure_reason;
+        } else props.finger = await getVisitorId().catch(() => undefined);
         if (chatScope() !== scope) throw new Error('Trace scope changed');
         await http.post(
           '/trace',
-          { events: [{ name, props: { ...props, finger, platform: 'web' } }] },
+          { events: [{ name, props: { ...props, platform: 'web' } }] },
           {
             mute: true,
             skipAuthRedirect: true,

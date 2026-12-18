@@ -1,3 +1,5 @@
+import { type ActionIdentity, behaviorUser } from './behaviorMigration';
+import { beginEditorInput, claimEditorAction } from './behaviorRequest';
 import {
   beginBusinessAction,
   failAction,
@@ -7,19 +9,32 @@ import {
 type CommentKind = 'document' | 'annotation';
 const drafts = new Map<string, FinishAction>();
 function draftKey(id: string, kind: string, thread?: string) {
-  return JSON.stringify([localStorage.getItem('uid'), id, kind, thread]);
+  return JSON.stringify([behaviorUser(), id, kind, thread]);
 }
+export function recordEditorInput(id: string) {
+  beginEditorInput(id, drafts.get(draftKey(id, 'edit'))?.action);
+}
+
 export function startResourceDraft(
   id: string,
-  kind: 'edit' | CommentKind,
+  kind: 'edit' | 'folder_config' | CommentKind,
   thread?: string
 ) {
-  const key = draftKey(id, kind, thread);
+  const key = draftKey(id, kind === 'folder_config' ? 'edit' : kind, thread);
   let finish = drafts.get(key);
   if (!finish) {
+    const edit = kind === 'edit' ? claimEditorAction(id) : undefined;
     finish =
-      kind === 'edit'
-        ? beginBusinessAction('resource_edit', { resource_id: id })
+      kind === 'edit' || kind === 'folder_config'
+        ? beginBusinessAction(
+            'resource_edit',
+            {
+              resource_id: id,
+              pairing_excluded:
+                kind === 'folder_config' || edit?.pairing_excluded,
+            },
+            edit?.action
+          )
         : beginBusinessAction('comment', {
             resource_id: id,
             comment_type: kind,
@@ -121,19 +136,21 @@ export function resourceWrite(
       const resource_id =
         res?.resource?.id ?? res?.resource_id ?? res?.resourceId ?? res?.id;
       if (resource_id) finish('success', { resource_id });
+      // A completed batch with no created folder is a terminal rejection.
+      else if (path === 'resources/batch-folder') finish('failed');
     },
   };
 }
 
 export async function trackFileAddition<T extends { id: string }>(
-  upload: () => Promise<T>
+  upload: (action?: ActionIdentity) => Promise<T>
 ) {
   const finish = beginBusinessAction('resource_add', {
     resource_type: 'file',
     entry: 'upload_file',
   });
   try {
-    const result = await upload();
+    const result = await upload(finish.action);
     finish('success', { resource_id: result.id });
     return result;
   } catch (error) {

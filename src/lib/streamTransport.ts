@@ -1,6 +1,7 @@
 import { behaviorRequestHeaders } from '@/lib/behaviorRequest';
 import { chatErrorDetails, isChatCancellation } from '@/lib/chatErrors';
 
+import type { ActionIdentity } from './behaviorMigration';
 import { buttonTraceHeaders } from './buttonInteraction';
 
 function networkFailure(error: unknown, code: string) {
@@ -59,10 +60,10 @@ export function createStreamTransport(
   };
 
   return {
-    start: async () => {
+    start: async (action?: ActionIdentity) => {
       try {
         if (isAborted) return;
-        behaviorHeaders ??= behaviorRequestHeaders('POST', url, body);
+        behaviorHeaders ??= behaviorRequestHeaders('POST', url, body, action);
         const token = localStorage.getItem('token') || '';
         controller = new AbortController();
         const requestId =

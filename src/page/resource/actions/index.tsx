@@ -376,6 +376,7 @@ export default function Actions(props: IActionProps) {
       onLoading(id);
       const finish = beginBusinessAction('resource_add', {
         entry: 'duplicate',
+        pairing_excluded: true,
         resource_type: resource.resource_type,
       });
       http

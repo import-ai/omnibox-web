@@ -58,3 +58,36 @@ it('keeps original ISO event time/IDs in offline behavior delivery and retries o
     events: [{ name: 'ui_exposure', props }],
   });
 });
+
+it('retries migrated payloads without regenerating IDs or adding fingerprints', async () => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  localStorage.setItem('uid', 'migrated');
+  jest
+    .mocked(http.post)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(undefined as never);
+  const props = {
+    contract_version: 1,
+    occurred_at: '2026-12-18T16:01:00.000Z',
+    event_id: 'id',
+    segment_id: 'segment',
+    duration_ms: 2000,
+  };
+  await track('active_duration', {
+    ...props,
+    failure_reason: 'secret',
+    finger: 'secret',
+  });
+  await settle();
+  jest.advanceTimersByTime(10_000);
+  await settle();
+  expect(http.post).toHaveBeenCalledTimes(2);
+  for (const [, body] of jest.mocked(http.post).mock.calls)
+    expect(body).toEqual({
+      events: [
+        { name: 'active_duration', props: { ...props, platform: 'web' } },
+      ],
+    });
+  expect(FingerprintJS.load).not.toHaveBeenCalled();
+});

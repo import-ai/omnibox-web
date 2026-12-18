@@ -492,15 +492,16 @@ export function ask(
       finishChat(analyticsId, 'cancelled');
     },
     start: async () => {
-      if (analyticsId)
-        beginChat(
-          analyticsId,
-          conversationId,
-          options.analyticsSurface ?? 'conversation',
-          options.traceparent
-        );
+      const action = analyticsId
+        ? beginChat(
+            analyticsId,
+            conversationId,
+            options.analyticsSurface ?? 'conversation',
+            options.traceparent
+          )
+        : undefined;
       try {
-        await transport.start();
+        await transport.start(action);
         if (
           !transport.isDetached?.() &&
           !streamError &&

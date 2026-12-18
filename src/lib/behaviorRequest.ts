@@ -1,3 +1,6 @@
+import { behaviorDay, type BehaviorProps } from './behaviorEngine';
+import { type ActionIdentity, inMigrationGroup } from './behaviorMigration';
+
 export type RequestActionType =
   | 'resource_add'
   | 'resource_edit'
@@ -8,8 +11,11 @@ type Headers = Record<string, string>;
 let scope = () => '';
 let markEditorInput: ((resourceId: string) => void) | undefined;
 const uploads = new Map<string, { scope: string; headers: Headers }>();
-const edits = new Map<string, { scope: string; headers: Headers }>();
-const actions = new Map<string, string>();
+const edits = new Map<
+  string,
+  { scope: string; headers: Headers; paired: boolean }
+>();
+const actions = new Map<string, BehaviorCorrelation>();
 const comments = new Map<
   string,
   { scope: string; day: number; headers: Headers }
@@ -17,7 +23,8 @@ const comments = new Map<
 let begin:
   | ((
       type: RequestActionType,
-      props: Record<string, string>
+      props: BehaviorProps,
+      action?: ActionIdentity
     ) => Record<string, string>)
   | undefined;
 export function registerBehaviorRequestStarter(
@@ -34,19 +41,68 @@ function bounded<T>(map: Map<string, T>, key: string, value: T) {
   map.set(key, value);
   if (map.size > 100) map.delete(map.keys().next().value!);
 }
-export function beginEditorInput(resourceId: string) {
-  markEditorInput?.(resourceId);
-  const existing = edits.get(resourceId);
+function editScope() {
+  return scope() + ':' + behaviorDay(Date.now());
+}
+
+function currentEdit(resourceId: string) {
+  const edit = edits.get(resourceId);
+  return edit?.scope === editScope() ? edit : undefined;
+}
+
+// Legacy saves reuse one input per resource and day. Only the first draft
+// can claim it. Subsequent PostHog attempts still count independently.
+export function claimEditorAction(resourceId: string) {
+  if (!inMigrationGroup()) return;
+  const edit = currentEdit(resourceId);
+  if (!edit?.headers['x-omnibox-action-id']) return;
+  if (edit.paired) return { pairing_excluded: true };
+  edit.paired = true;
+  return {
+    action: {
+      action_id: edit.headers['x-omnibox-action-id'],
+      action_started_at: edit.headers['x-omnibox-action-started-at'],
+    },
+  };
+}
+
+function startRequest(
+  type: RequestActionType,
+  props: BehaviorProps,
+  action?: ActionIdentity
+) {
+  if (!begin) return {};
+  // An open draft can span midnight. Keep the legacy daily boundary without
+  // counting the continuation as a second PostHog editing attempt.
   if (
-    existing?.scope ===
-    scope() + ':' + Math.floor((Date.now() + 28_800_000) / 86_400_000)
-  )
-    return;
-  const headers = begin?.('resource_edit', { resource_id: resourceId }) || {};
-  bounded(edits, resourceId, {
-    scope: scope() + ':' + Math.floor((Date.now() + 28_800_000) / 86_400_000),
-    headers,
-  });
+    type === 'resource_edit' &&
+    action &&
+    behaviorDay(Date.parse(action.action_started_at)) !==
+      behaviorDay(Date.now())
+  ) {
+    action = undefined;
+    props = { ...props, pairing_excluded: true };
+  }
+  const previous = action && actions.get(action.action_id);
+  if (previous?.scope === scope()) return previous.headers;
+  const headers = begin(type, props, action);
+  if (headers['x-omnibox-action-id'])
+    bounded(actions, headers['x-omnibox-action-id'], {
+      scope: scope(),
+      headers,
+    });
+  return headers;
+}
+
+export function beginEditorInput(resourceId: string, action?: ActionIdentity) {
+  markEditorInput?.(resourceId);
+  if (currentEdit(resourceId)) return;
+  const headers = startRequest(
+    'resource_edit',
+    { resource_id: resourceId },
+    action
+  );
+  bounded(edits, resourceId, { scope: editScope(), headers, paired: !!action });
 }
 export function beginCommentActivation(
   resourceId: string,
@@ -70,7 +126,7 @@ export function rememberBehaviorUpload(
     url.split('?')[0].endsWith('/resources/files') &&
     id &&
     action &&
-    actions.get(action) === scope()
+    actions.get(action)?.scope === scope()
   )
     bounded(uploads, id, {
       scope: scope(),
@@ -146,7 +202,8 @@ export function behaviorRequestKind(
 export function behaviorRequestHeaders(
   method: string,
   url: string,
-  body?: unknown
+  body?: unknown,
+  action?: ActionIdentity
 ) {
   const type = behaviorRequestKind(method, url, body);
   if (!type || !begin) return {};
@@ -168,16 +225,21 @@ export function behaviorRequestHeaders(
       return comment.headers;
   }
   const resourceId = url.split('?')[0].split('/').pop() || '';
-  const edit = type === 'resource_edit' ? edits.get(resourceId) : undefined;
-  if (
-    edit?.scope ===
-    scope() + ':' + Math.floor((Date.now() + 28_800_000) / 86_400_000)
-  )
-    return edit.headers;
-  const headers = begin(type, {});
-  if (headers['x-omnibox-action-id'])
-    bounded(actions, headers['x-omnibox-action-id'], scope());
-  return headers;
+  const edit = type === 'resource_edit' ? currentEdit(resourceId) : undefined;
+  if (edit) return edit.headers;
+  // The request classifier includes tool approvals and automatic RSS items.
+  // Neither is a user-initiated PostHog action.
+  const decisions = (data.tool_call as { decisions?: unknown })?.decisions;
+  const legacyOnly =
+    (type === 'ai_conversation' &&
+      ((Array.isArray(decisions) && decisions.length > 0) ||
+        (typeof data.query === 'string' && !data.query.trim()))) ||
+    (type === 'resource_add' && data.resourceType === 'rss_item');
+  return startRequest(
+    type,
+    legacyOnly ? { pairing_excluded: true } : {},
+    action
+  );
 }
 
 export interface BehaviorCorrelation {
@@ -186,8 +248,14 @@ export interface BehaviorCorrelation {
 }
 
 /** Freeze the action headers of a request that may be retried later. */
-export function captureBehaviorCorrelation(url: string): BehaviorCorrelation {
-  return { scope: scope(), headers: behaviorRequestHeaders('POST', url) };
+export function captureBehaviorCorrelation(
+  url: string,
+  action?: ActionIdentity
+): BehaviorCorrelation {
+  return {
+    scope: scope(),
+    headers: behaviorRequestHeaders('POST', url, undefined, action),
+  };
 }
 
 /** Reuse the frozen headers; another account or a missing id is untracked. */
