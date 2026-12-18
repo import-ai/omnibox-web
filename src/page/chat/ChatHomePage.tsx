@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import useConfig from '@/hooks/useConfig';
 import useUser from '@/hooks/useUser';
@@ -76,6 +76,18 @@ export default function ChatHomePage() {
   const [filledRecommendedQuestion, setFilledRecommendedQuestion] = useState<
     string | undefined
   >();
+  const location = useLocation();
+  useEffect(() => {
+    if (!location.state?.focusInviteComposer) return;
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLTextAreaElement>(
+          'textarea[data-business-target="ai_composer"]:not([readonly])'
+        )
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.key, location.state]);
   const chatHomeDraftScope = getChatHomeDraftScope(namespaceId);
 
   useEffect(() => {

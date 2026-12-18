@@ -12,8 +12,11 @@ import { Button } from '@/components/Button';
 import { SidebarTriggerButton } from '@/components/SidebarTriggerButton';
 import { useSidebar } from '@/components/ui/Sidebar';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import useApp from '@/hooks/useApp';
+import { openFilePicker } from '@/lib/openFilePicker';
 import { trackButtonClick } from '@/lib/trackButtonClick';
+import { usePrivateUpload } from '@/page/chat/home/usePrivateUpload';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import {
   fetchInviteOverview,
@@ -34,6 +37,7 @@ import {
   hasInvitePhoneBinding,
   isActivationEntry,
 } from './registration';
+import { overviewUpdated, publishOverview } from './settlement';
 import { trackInviteReferralPageView } from './tracking';
 import { useInviteSinglePage } from './useInviteSinglePage';
 
@@ -48,7 +52,7 @@ export function InviteReferralContent() {
   const { namespace_id: namespaceId = '' } = useParams();
   const [overview, setOverview] = useState<InviteOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const { handleFileUpload, fileInputRef, uploading } = usePrivateUpload(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [taskPhoneOpen, setTaskPhoneOpen] = useState(false);
   const [wechatSession, setWechatSession] = useState(0);
@@ -59,16 +63,56 @@ export function InviteReferralContent() {
     hasInvitePhoneBinding()
   );
 
-  const load = useCallback(async () => {
-    setError(false);
+  const request = useRef<AbortController | null>(null);
+  const load = useCallback(async (bound = false) => {
+    const uid = localStorage.getItem('uid');
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const active = () =>
+      !controller.signal.aborted && uid === localStorage.getItem('uid');
     try {
-      setOverview(await fetchInviteOverview());
+      const data = await fetchInviteOverview(controller.signal);
+      if (!active()) return;
+      setOverview(data);
+
+      if (bound) publishOverview(data);
     } catch {
-      setError(true);
+      // Keep the last successful snapshot on a background refresh failure.
     } finally {
-      setLoading(false);
+      if (active()) setLoading(false);
     }
   }, []);
+  useEffect(() => {
+    const update = (event: Event) => {
+      request.current?.abort();
+      setOverview((event as CustomEvent<InviteOverview>).detail);
+
+      setLoading(false);
+    };
+    const resume = () => {
+      if (!document.hidden) void load();
+    };
+    window.addEventListener(overviewUpdated, update);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      request.current?.abort();
+      window.removeEventListener(overviewUpdated, update);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [load]);
+  const granting = overview?.newcomer_tasks?.items.some(
+    task => task.status === 'granting'
+  );
+  useEffect(() => {
+    if (!granting) return;
+    const timers = [3000, 10000, 30000].map(delay =>
+      window.setTimeout(() => {
+        if (!document.hidden) void load();
+      }, delay)
+    );
+    return () => timers.forEach(id => window.clearTimeout(id));
+  }, [granting, load]);
 
   const dismissPhoneBinding = () => {
     clearInvitePhoneBinding();
@@ -93,7 +137,11 @@ export function InviteReferralContent() {
   }, [app, load]);
 
   const runTask = (task: InviteTask) => {
-    if (task.status === 'completed') return;
+    if (task.status !== 'pending') return;
+    if (task.action === 'upload_file') {
+      if (!uploading) openFilePicker(fileInputRef.current);
+      return;
+    }
     if (task.action === 'phone_binding') {
       setTaskPhoneOpen(true);
       return;
@@ -111,7 +159,13 @@ export function InviteReferralContent() {
       return;
     }
     if (task.action === 'home') {
-      navigateToResource(navigate, `/${namespaceId}/chat`);
+      navigateToResource(
+        navigate,
+        `/${namespaceId}/chat`,
+        task.task_code === 'conversation_completed'
+          ? { state: { focusInviteComposer: true } }
+          : {}
+      );
     }
   };
 
@@ -142,6 +196,14 @@ export function InviteReferralContent() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <input
+        hidden
+        multiple
+        type="file"
+        ref={fileInputRef}
+        accept={ALLOW_FILE_EXTENSIONS}
+        onChange={handleFileUpload}
+      />
       {isMobile ? (
         <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-3 dark:border-border">
           <div className="flex min-w-0 items-center">
@@ -242,7 +304,7 @@ export function InviteReferralContent() {
           <Skeleton className="h-full w-full bg-muted md:w-[400px]" />
           <Skeleton className="hidden h-full flex-1 bg-muted md:block" />
         </div>
-      ) : error || !overview ? (
+      ) : !overview ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8">
           <p className="text-center text-sm text-muted-foreground">
             {t('inviteReferral.loadFailed')}
@@ -301,12 +363,12 @@ export function InviteReferralContent() {
           setWechatSession(0);
         }}
         onBound={() => {
-          void load();
+          void load(true);
         }}
       />
       <InvitePhoneBindingDialog
         open={phoneBindingOpen}
-        onBound={load}
+        onBound={() => load(true)}
         onOpenChange={open => {
           if (open) {
             setPhoneBindingOpen(true);

@@ -55,6 +55,18 @@ export function observeBusinessSurfaces() {
   function describe(el: HTMLElement) {
     const target = el.dataset.businessTarget;
     if (target === 'ai_composer') return;
+    if (target === 'referral_task')
+      return {
+        elementId: 'referral_task' as const,
+        props: {
+          target,
+          button_id: 'invite_referral_page_task_button',
+          task_code: el.dataset.productValue,
+          task_status: el.dataset.taskStatus,
+          campaign_version: Number(el.dataset.campaignVersion) || undefined,
+          code_type: el.dataset.codeType,
+        },
+      };
     if (target === 'invite_referral')
       return {
         elementId: 'referral_entry' as const,
@@ -83,9 +95,14 @@ export function observeBusinessSurfaces() {
     if (info.elementId === 'assistant_surface') {
       if (presentations.get(el) === key) return;
       presentations.set(el, key);
-    } else if (seen.has(key)) return seen.get(key);
+    } else if (seen.has(key)) {
+      if (info.elementId === 'referral_task')
+        el.dataset.exposureId = seen.get(key);
+      return seen.get(key);
+    }
     const exposure_id = uuid();
     seen.set(key, exposure_id);
+    if (info.elementId === 'referral_task') el.dataset.exposureId = exposure_id;
     captureBusiness('$element_viewed', {
       ...elementProperties(info.elementId),
       ...info.props,
@@ -158,6 +175,9 @@ export function observeBusinessSurfaces() {
       'data-product-panel',
       'data-business-target',
       'data-business-app',
+      'data-task-status',
+      'data-campaign-version',
+      'data-code-type',
       'data-business-conversation',
       'aria-hidden',
       'inert',
