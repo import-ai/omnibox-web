@@ -4,7 +4,10 @@ import { http } from '@/lib/request';
 import { removeGlobalCredential } from '@/page/user/util';
 
 import {
+  buildNativeResultKey,
+  buildNativeResultPath,
   clearCredentialAndRequireLogin,
+  clearNativeResultRedirectKey,
   closeWechatWindow,
   completePageError,
   completeWechatOaOnboarding,
@@ -13,18 +16,24 @@ import {
   hasStoredCredential,
   isHandoffRedeemed,
   isMiniProgramEnvironment,
+  isNativeSuccessResult,
   isUnauthorized,
   markHandoffRedeemed,
+  markNativeResultRedirectKey,
+  MINI_PROGRAM_RESULT_PAGE_PATH,
   MINI_PROGRAM_RETURN_PAGE_PATH,
+  normalizeResultLanguage,
   prepareMiniProgramReturn,
   prepareWechatCloseWindow,
   readCurrentHandoff,
   readHandoffFromHistory,
   readHandoffToken,
+  readNativeResultRedirectKey,
   readRecoverableHandoff,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
   redirectToLogin,
+  redirectToMiniProgramResult,
   rememberCurrentHandoff,
   restartWechatOaOnboarding,
   returnToWechatChat,
@@ -372,6 +381,306 @@ describe('wechatOaComplete helpers', () => {
     firstScript.remove();
     secondScript.remove();
     appendSpy.mockRestore();
+  });
+
+  describe('native result helpers', () => {
+    const bound = {
+      wechat: { status: 'linked' as const },
+      assistant: {
+        status: 'bound' as const,
+        namespace_name: '工作 资料&%#',
+      },
+      created_personal_space: false,
+    };
+
+    it('normalizes the result language', () => {
+      expect(normalizeResultLanguage('zh-CN')).toBe('zh-CN');
+      expect(normalizeResultLanguage('zh')).toBe('zh-CN');
+      expect(normalizeResultLanguage('zh_CN')).toBe('zh-CN');
+      expect(normalizeResultLanguage('en')).toBe('en');
+      expect(normalizeResultLanguage('fr')).toBe('en');
+      expect(normalizeResultLanguage(undefined)).toBe('en');
+    });
+
+    it('treats only linked + bound as the native success result', () => {
+      expect(isNativeSuccessResult(bound)).toBe(true);
+      expect(
+        isNativeSuccessResult({
+          ...bound,
+          assistant: { status: 'select' },
+        })
+      ).toBe(false);
+      expect(
+        isNativeSuccessResult({
+          ...bound,
+          assistant: { status: 'create' },
+        })
+      ).toBe(false);
+      expect(
+        isNativeSuccessResult({
+          ...bound,
+          assistant: { status: 'blocked' },
+        })
+      ).toBe(false);
+      expect(
+        isNativeSuccessResult({
+          ...bound,
+          assistant: { status: 'paused' },
+        })
+      ).toBe(false);
+      expect(
+        isNativeSuccessResult({
+          wechat: { status: 'unverified' },
+          assistant: { status: 'bound' },
+        })
+      ).toBe(false);
+      expect(
+        isNativeSuccessResult({
+          wechat: { status: 'conflict_account' },
+          assistant: { status: 'bound' },
+        })
+      ).toBe(false);
+      expect(
+        isNativeSuccessResult({
+          wechat: { status: 'conflict_wechat' },
+          assistant: { status: 'bound' },
+        })
+      ).toBe(false);
+      expect(isNativeSuccessResult(null)).toBe(false);
+      expect(isNativeSuccessResult(undefined)).toBe(false);
+    });
+
+    it('builds the display-only native result path', () => {
+      const path = buildNativeResultPath(bound, 'zh-CN');
+
+      expect(path).toBe(
+        `${MINI_PROGRAM_RESULT_PAGE_PATH}?assistant=bound&namespace=${encodeURIComponent(
+          '工作 资料&%#'
+        )}&lng=zh-CN`
+      );
+      expect(path).not.toMatch(/handoff|token|mp_proof|uid/);
+    });
+
+    it('includes created=1 only for a created bound result and supports en', () => {
+      const path = buildNativeResultPath(
+        {
+          ...bound,
+          created_personal_space: true,
+          assistant: { status: 'bound' },
+        },
+        'en'
+      );
+
+      expect(path).toBe(
+        `${MINI_PROGRAM_RESULT_PAGE_PATH}?assistant=bound&namespace=&created=1&lng=en`
+      );
+    });
+
+    it('always includes an empty namespace for a bound result', () => {
+      expect(
+        buildNativeResultPath(
+          {
+            wechat: { status: 'linked' },
+            assistant: { status: 'bound' },
+          },
+          'zh-CN'
+        )
+      ).toBe(
+        `${MINI_PROGRAM_RESULT_PAGE_PATH}?assistant=bound&namespace=&lng=zh-CN`
+      );
+    });
+
+    it('returns null for non-success results and over-cap namespaces or paths', () => {
+      expect(
+        buildNativeResultPath(
+          { ...bound, assistant: { status: 'select' } },
+          'zh-CN'
+        )
+      ).toBeNull();
+      expect(
+        buildNativeResultPath(
+          {
+            wechat: { status: 'linked' },
+            assistant: {
+              status: 'bound',
+              namespace_name: 'x'.repeat(513),
+            },
+          },
+          'zh-CN'
+        )
+      ).toBeNull();
+      const overPathCap = buildNativeResultPath(
+        {
+          wechat: { status: 'linked' },
+          assistant: {
+            status: 'bound',
+            namespace_name: '空'.repeat(400),
+          },
+        },
+        'zh-CN'
+      );
+      expect(overPathCap).toBeNull();
+    });
+
+    it('builds a result key from the handoff, result fields and language', () => {
+      const key = buildNativeResultKey(bound, 'handoff-1', 'zh-CN');
+
+      expect(key).toEqual(expect.any(String));
+      expect(buildNativeResultKey(bound, 'handoff-1', 'zh-CN')).toBe(key);
+      expect(buildNativeResultKey(bound, 'handoff-2', 'zh-CN')).not.toBe(key);
+      expect(buildNativeResultKey(bound, 'handoff-1', 'en')).not.toBe(key);
+      expect(
+        buildNativeResultKey(
+          { ...bound, assistant: { status: 'bound', namespace_name: 'other' } },
+          'handoff-1',
+          'zh-CN'
+        )
+      ).not.toBe(key);
+      expect(
+        buildNativeResultKey(
+          { ...bound, created_personal_space: true },
+          'handoff-1',
+          'zh-CN'
+        )
+      ).not.toBe(key);
+      expect(buildNativeResultKey(null, 'handoff-1', 'zh-CN')).toBeNull();
+    });
+
+    it('tracks the per-tab result redirect key and clears only its own key', () => {
+      expect(readNativeResultRedirectKey()).toBeNull();
+
+      markNativeResultRedirectKey('key-1');
+      expect(readNativeResultRedirectKey()).toBe('key-1');
+      clearNativeResultRedirectKey('key-2');
+      expect(readNativeResultRedirectKey()).toBe('key-1');
+      clearNativeResultRedirectKey('key-1');
+      expect(readNativeResultRedirectKey()).toBeNull();
+    });
+
+    it('tolerates blocked sessionStorage', () => {
+      const getItem = jest
+        .spyOn(Storage.prototype, 'getItem')
+        .mockImplementation(() => {
+          throw new Error('blocked');
+        });
+      const setItem = jest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('blocked');
+        });
+      const removeItem = jest
+        .spyOn(Storage.prototype, 'removeItem')
+        .mockImplementation(() => {
+          throw new Error('blocked');
+        });
+
+      expect(readNativeResultRedirectKey()).toBeNull();
+      expect(() => markNativeResultRedirectKey('key-1')).not.toThrow();
+      expect(() => clearNativeResultRedirectKey('key-1')).not.toThrow();
+
+      getItem.mockRestore();
+      setItem.mockRestore();
+      removeItem.mockRestore();
+    });
+
+    it('redirects to the native result page with success and fail callbacks', async () => {
+      const redirectTo = jest.fn();
+      (window as unknown as { wx: unknown }).wx = {
+        config: jest.fn(),
+        closeWindow: jest.fn(),
+        miniProgram: { redirectTo },
+      };
+      const onFail = jest.fn();
+
+      await expect(
+        redirectToMiniProgramResult(
+          {
+            wechat: { status: 'linked' },
+            assistant: { status: 'bound', namespace_name: '工作' },
+          },
+          'zh-CN',
+          { onFail }
+        )
+      ).resolves.toBe(true);
+
+      expect(redirectTo).toHaveBeenCalledTimes(1);
+      const options = redirectTo.mock.calls[0][0];
+      expect(options).toEqual({
+        url: `${MINI_PROGRAM_RESULT_PAGE_PATH}?assistant=bound&namespace=${encodeURIComponent(
+          '工作'
+        )}&lng=zh-CN`,
+        success: expect.any(Function),
+        fail: expect.any(Function),
+      });
+      options.success();
+      options.fail({ errMsg: 'fail' });
+      expect(onFail).toHaveBeenCalledTimes(1);
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    it('skips the result redirect for non-success or over-cap results', async () => {
+      const redirectTo = jest.fn();
+      (window as unknown as { wx: unknown }).wx = {
+        config: jest.fn(),
+        closeWindow: jest.fn(),
+        miniProgram: { redirectTo },
+      };
+
+      await expect(
+        redirectToMiniProgramResult(
+          {
+            wechat: { status: 'linked' },
+            assistant: { status: 'select' },
+          },
+          'zh-CN'
+        )
+      ).resolves.toBe(false);
+      await expect(
+        redirectToMiniProgramResult(
+          {
+            wechat: { status: 'linked' },
+            assistant: { status: 'bound', namespace_name: 'x'.repeat(513) },
+          },
+          'zh-CN'
+        )
+      ).resolves.toBe(false);
+      expect(redirectTo).not.toHaveBeenCalled();
+    });
+
+    it('returns false without rejecting for missing bridges or a throwing redirect', async () => {
+      (window as unknown as { wx: unknown }).wx = {
+        config: jest.fn(),
+        closeWindow: jest.fn(),
+      };
+      await expect(redirectToMiniProgramResult(bound, 'zh-CN')).resolves.toBe(
+        false
+      );
+
+      (window as unknown as { wx: unknown }).wx = {
+        config: jest.fn(),
+        closeWindow: jest.fn(),
+        miniProgram: {
+          redirectTo: jest.fn(() => {
+            throw new Error('page missing');
+          }),
+        },
+      };
+      await expect(redirectToMiniProgramResult(bound, 'zh-CN')).resolves.toBe(
+        false
+      );
+    });
+
+    it('returns false without rejecting when jweixin fails to load', async () => {
+      const appendSpy = jest.spyOn(document.head, 'appendChild');
+      const pending = redirectToMiniProgramResult(bound, 'zh-CN');
+      const script = appendSpy.mock.calls[
+        appendSpy.mock.calls.length - 1
+      ][0] as HTMLScriptElement;
+      script.onerror?.(new Event('error'));
+      await expect(pending).resolves.toBe(false);
+      script.remove();
+      appendSpy.mockRestore();
+    });
   });
 });
 

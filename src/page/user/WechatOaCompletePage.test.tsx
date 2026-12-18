@@ -5,7 +5,10 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { establishServerSession } from './session';
 import {
+  buildNativeResultKey,
+  buildNativeResultPath,
   clearCredentialAndRequireLogin,
+  clearNativeResultRedirectKey,
   closeWechatWindow,
   completePageError,
   completeWechatOaOnboarding,
@@ -14,15 +17,20 @@ import {
   hasStoredCredential,
   isHandoffRedeemed,
   isMiniProgramEnvironment,
+  isNativeSuccessResult,
   isUnauthorized,
   markHandoffRedeemed,
+  markNativeResultRedirectKey,
+  normalizeResultLanguage,
   prepareMiniProgramReturn,
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
+  readNativeResultRedirectKey,
   readRecoverableHandoff,
   rebindWechatOaOnboarding,
   redeemWechatOaHandoff,
+  redirectToMiniProgramResult,
   rememberCurrentHandoff,
   restartWechatOaOnboarding,
   returnToWechatChat,
@@ -32,9 +40,13 @@ import {
 import WechatOaCompletePage from './WechatOaCompletePage';
 
 let mockSearch = '?handoff=code-1&lng=zh-CN';
+let mockLanguage: string | undefined = 'zh-CN';
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => key,
+    i18n: { language: mockLanguage },
+  }),
 }));
 jest.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams(mockSearch)],
@@ -85,6 +97,14 @@ jest.mock('./wechatOaComplete', () => ({
   prepareWechatCloseWindow: jest.fn(),
   returnToWechatChat: jest.fn(),
   closeWechatWindow: jest.fn(),
+  normalizeResultLanguage: jest.fn(),
+  isNativeSuccessResult: jest.fn(),
+  buildNativeResultPath: jest.fn(),
+  buildNativeResultKey: jest.fn(),
+  redirectToMiniProgramResult: jest.fn(),
+  readNativeResultRedirectKey: jest.fn(),
+  markNativeResultRedirectKey: jest.fn(),
+  clearNativeResultRedirectKey: jest.fn(),
 }));
 
 const mocked = {
@@ -112,6 +132,14 @@ const mocked = {
   prepareWechatCloseWindow: jest.mocked(prepareWechatCloseWindow),
   returnToWechatChat: jest.mocked(returnToWechatChat),
   closeWechatWindow: jest.mocked(closeWechatWindow),
+  normalizeResultLanguage: jest.mocked(normalizeResultLanguage),
+  isNativeSuccessResult: jest.mocked(isNativeSuccessResult),
+  buildNativeResultPath: jest.mocked(buildNativeResultPath),
+  buildNativeResultKey: jest.mocked(buildNativeResultKey),
+  redirectToMiniProgramResult: jest.mocked(redirectToMiniProgramResult),
+  readNativeResultRedirectKey: jest.mocked(readNativeResultRedirectKey),
+  markNativeResultRedirectKey: jest.mocked(markNativeResultRedirectKey),
+  clearNativeResultRedirectKey: jest.mocked(clearNativeResultRedirectKey),
 };
 
 (
@@ -132,14 +160,35 @@ const conflictAccount = {
   expires_at: '2026-12-01T02:00:00Z',
 };
 
+const linkedSelect = {
+  wechat: { status: 'linked' as const },
+  assistant: { status: 'select' as const },
+  created_personal_space: false,
+  expires_at: '2026-12-01T02:00:00Z',
+};
+
+const linkedCreate = {
+  wechat: { status: 'linked' as const },
+  assistant: { status: 'create' as const },
+  created_personal_space: false,
+  expires_at: '2026-12-01T02:00:00Z',
+};
+
+const RESULT_PATH =
+  '/pages/result/index?assistant=bound&namespace=%E5%B7%A5%E4%BD%9C%E8%B5%84%E6%96%99&lng=zh-CN';
+
 describe('WechatOaCompletePage', () => {
   let container: HTMLDivElement;
   let root: Root;
+  let storedRedirectKey: string | null;
 
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
     mockSearch = '?handoff=code-1&lng=zh-CN';
+    mockLanguage = 'zh-CN';
+    storedRedirectKey = null;
     window.history.replaceState(null, '', '/user/auth/wechat-oa/complete');
     // Mirror the real helpers: the dropped code survives in the tab's
     // history state.
@@ -175,6 +224,43 @@ describe('WechatOaCompletePage', () => {
     mocked.prepareWechatCloseWindow.mockResolvedValue(true);
     mocked.returnToWechatChat.mockResolvedValue(true);
     mocked.closeWechatWindow.mockReturnValue(true);
+    mocked.normalizeResultLanguage.mockImplementation((language: unknown) =>
+      typeof language === 'string' &&
+      language.trim().toLowerCase().startsWith('zh')
+        ? 'zh-CN'
+        : 'en'
+    );
+    mocked.isNativeSuccessResult.mockImplementation(
+      result =>
+        Boolean(result) &&
+        result!.wechat.status === 'linked' &&
+        result!.assistant.status === 'bound'
+    );
+    mocked.buildNativeResultPath.mockReturnValue(null);
+    mocked.buildNativeResultKey.mockImplementation(
+      (result, handoff, language) =>
+        result
+          ? JSON.stringify([
+              handoff ?? '',
+              result.assistant.status,
+              result.assistant.namespace_name ?? '',
+              result.created_personal_space === true,
+              language,
+            ])
+          : null
+    );
+    mocked.redirectToMiniProgramResult.mockResolvedValue(true);
+    mocked.readNativeResultRedirectKey.mockImplementation(
+      () => storedRedirectKey
+    );
+    mocked.markNativeResultRedirectKey.mockImplementation(key => {
+      storedRedirectKey = key;
+    });
+    mocked.clearNativeResultRedirectKey.mockImplementation(key => {
+      if (storedRedirectKey === key) {
+        storedRedirectKey = null;
+      }
+    });
     mocked.rebindWechatOaOnboarding.mockResolvedValue(linkedBound);
     mocked.restartWechatOaOnboarding.mockResolvedValue({
       token: 'new-token',
@@ -916,16 +1002,18 @@ describe('WechatOaCompletePage', () => {
     await act(async () => button?.click());
     expect(mocked.closeWechatWindow).toHaveBeenCalledTimes(1);
     expect(mocked.returnToWechatChat).not.toHaveBeenCalled();
+    expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
   });
 
   it('uses the mini program hint and keeps the return button', async () => {
     mockSearch = '?handoff=code-1&mp=1';
-    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedSelect);
 
     await render();
 
     expect(mocked.prepareMiniProgramReturn).toHaveBeenCalled();
     expect(mocked.prepareWechatCloseWindow).not.toHaveBeenCalled();
+    expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.return_hint_mp'
     );
@@ -938,12 +1026,13 @@ describe('WechatOaCompletePage', () => {
 
   it('uses the mini program mode from the environment', async () => {
     mocked.isMiniProgramEnvironment.mockReturnValue(true);
-    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+    mocked.completeWechatOaOnboarding.mockResolvedValue(linkedCreate);
 
     await render();
 
     expect(mocked.prepareMiniProgramReturn).toHaveBeenCalled();
     expect(mocked.prepareWechatCloseWindow).not.toHaveBeenCalled();
+    expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.return_hint_mp'
     );
@@ -964,6 +1053,7 @@ describe('WechatOaCompletePage', () => {
     expect(button).toBeTruthy();
     await act(async () => button?.click());
     expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+    expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
     expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
   });
 
@@ -976,6 +1066,27 @@ describe('WechatOaCompletePage', () => {
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.wechat.conflict_account_title'
     );
+    expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+    const button = findButton('wechat_oa_onboarding.return_button');
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+    expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
+  });
+
+  it('keeps a blocked result on the H5 card with the return-page button', async () => {
+    mockSearch = '?handoff=code-1&mp=1';
+    mocked.completeWechatOaOnboarding.mockResolvedValue({
+      ...linkedBound,
+      assistant: { status: 'blocked' as const },
+    });
+
+    await render();
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.assistant.blocked_desc'
+    );
+    expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
     const button = findButton('wechat_oa_onboarding.return_button');
     expect(button).toBeTruthy();
     await act(async () => button?.click());
@@ -993,7 +1104,7 @@ describe('WechatOaCompletePage', () => {
     });
 
     it('coalesces rapid clicks while the redirect is in flight and retries after a false result', async () => {
-      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedSelect);
       const first = deferred<boolean>();
       mocked.returnToWechatChat
         .mockReturnValueOnce(first.promise)
@@ -1016,7 +1127,7 @@ describe('WechatOaCompletePage', () => {
 
     it('suppresses clicks during the cooldown after an invoked redirect', async () => {
       jest.useFakeTimers();
-      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedSelect);
       mocked.returnToWechatChat.mockResolvedValue(true);
 
       await render();
@@ -1039,7 +1150,7 @@ describe('WechatOaCompletePage', () => {
 
     it('clears the return cooldown timer on unmount', async () => {
       jest.useFakeTimers();
-      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedSelect);
       mocked.returnToWechatChat.mockResolvedValue(true);
 
       const originalSetTimeout = global.setTimeout;
@@ -1061,6 +1172,319 @@ describe('WechatOaCompletePage', () => {
         const button = findButton('wechat_oa_onboarding.return_button');
         expect(button).toBeTruthy();
         await act(async () => button?.click());
+        await act(async () => undefined);
+        expect(cooldownHandle).toBeDefined();
+
+        await unmountPage();
+        expect(cleared).toContain(cooldownHandle);
+      } finally {
+        global.setTimeout = originalSetTimeout;
+        global.clearTimeout = originalClearTimeout;
+      }
+    });
+  });
+
+  describe('native bound result handoff', () => {
+    beforeEach(() => {
+      mockSearch = '?handoff=code-1&mp=1';
+      mocked.buildNativeResultPath.mockReturnValue(RESULT_PATH);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('auto-redirects bound success to the native result page while the H5 card renders', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+      await render();
+      await act(async () => undefined);
+
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledWith(
+        linkedBound,
+        'zh-CN',
+        { onFail: expect.any(Function) }
+      );
+      expect(mocked.markNativeResultRedirectKey).toHaveBeenCalledTimes(1);
+      expect(mocked.returnToWechatChat).not.toHaveBeenCalled();
+      expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.title_bound'
+      );
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.return_hint_mp'
+      );
+    });
+
+    it('passes the normalized i18n language, falling back to the lng param', async () => {
+      mockLanguage = 'en';
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+      await render();
+      await act(async () => undefined);
+
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledWith(
+        linkedBound,
+        'en',
+        { onFail: expect.any(Function) }
+      );
+
+      await unmountPage();
+      storedRedirectKey = null;
+      mockLanguage = undefined;
+      mockSearch = '?handoff=code-1&lng=en&mp=1';
+      mocked.redirectToMiniProgramResult.mockClear();
+
+      await render();
+      await act(async () => undefined);
+
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledWith(
+        linkedBound,
+        'en',
+        { onFail: expect.any(Function) }
+      );
+    });
+
+    it('redirects the same result at most once per tab but a new handoff redirects again', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+
+      await unmountPage();
+      storedRedirectKey = null;
+      mockSearch = '?handoff=code-2&mp=1';
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(2);
+    });
+
+    it('clears the tab key on fail and lets the return button retry', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+
+      await render();
+      await act(async () => undefined);
+      const key = storedRedirectKey;
+      expect(key).toEqual(expect.any(String));
+      const options = mocked.redirectToMiniProgramResult.mock.calls[0][2];
+      expect(options?.onFail).toEqual(expect.any(Function));
+
+      await act(async () => options?.onFail?.());
+
+      expect(storedRedirectKey).toBeNull();
+      expect(mocked.clearNativeResultRedirectKey).toHaveBeenCalledWith(key);
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.title_bound'
+      );
+
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+      await act(async () => button?.click());
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(2);
+      expect(mocked.returnToWechatChat).not.toHaveBeenCalled();
+    });
+
+    it('keeps the card and retries when the bound redirect returns false', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.redirectToMiniProgramResult.mockResolvedValue(false);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.title_bound'
+      );
+
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+      await act(async () => button?.click());
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(2);
+      expect(mocked.returnToWechatChat).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the return page when the bound path is over cap', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.buildNativeResultPath.mockReturnValue(null);
+
+      await render();
+      await act(async () => undefined);
+
+      expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+      expect(mocked.markNativeResultRedirectKey).not.toHaveBeenCalled();
+      expect(container.textContent).toContain(
+        'wechat_oa_onboarding.title_bound'
+      );
+
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+      await act(async () => button?.click());
+      expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+      expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['select', linkedSelect],
+      ['create', linkedCreate],
+    ] as const)(
+      'does not auto-redirect %s results and uses the return page',
+      async (_status, result) => {
+        mocked.completeWechatOaOnboarding.mockResolvedValue(result);
+
+        await render();
+        await act(async () => undefined);
+
+        expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+        const button = findButton('wechat_oa_onboarding.return_button');
+        expect(button).toBeTruthy();
+        await act(async () => button?.click());
+        expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+        expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+      }
+    );
+
+    it('redirects natively when a visibility refresh turns select into bound', async () => {
+      mocked.completeWechatOaOnboarding
+        .mockResolvedValueOnce(linkedSelect)
+        .mockResolvedValueOnce(linkedBound);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await act(async () => undefined);
+
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(2);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledWith(
+        linkedBound,
+        'zh-CN',
+        { onFail: expect.any(Function) }
+      );
+    });
+
+    it('redirects natively when a rebind succeeds with bound', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+
+      const bind = findButton('wechat_oa_onboarding.wechat.bind_current');
+      expect(bind).toBeTruthy();
+      await act(async () => bind?.click());
+      await act(async () => undefined);
+
+      expect(mocked.rebindWechatOaOnboarding).toHaveBeenCalledTimes(1);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledWith(
+        linkedBound,
+        'zh-CN',
+        { onFail: expect.any(Function) }
+      );
+    });
+
+    it('redirects natively when a retry succeeds with bound', async () => {
+      mocked.completeWechatOaOnboarding
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce(linkedBound);
+      mocked.completionFailure.mockReturnValue('unavailable');
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).not.toHaveBeenCalled();
+
+      const retry = findButton('wechat_oa_onboarding.wechat.retry');
+      expect(retry).toBeTruthy();
+      await act(async () => retry?.click());
+      await act(async () => undefined);
+
+      expect(mocked.completeWechatOaOnboarding).toHaveBeenCalledTimes(2);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledWith(
+        linkedBound,
+        'zh-CN',
+        { onFail: expect.any(Function) }
+      );
+    });
+
+    it('shares the in-flight guard between the auto redirect and the return button', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      const first = deferred<boolean>();
+      mocked.redirectToMiniProgramResult
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(true);
+
+      await render();
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+      await act(async () => button?.click());
+      await act(async () => button?.click());
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+
+      await act(async () => first.resolve(false));
+      await act(async () => undefined);
+      await act(async () => button?.click());
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(2);
+    });
+
+    it('suppresses return clicks during the cooldown after a bound redirect', async () => {
+      jest.useFakeTimers();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.redirectToMiniProgramResult.mockResolvedValue(true);
+
+      await render();
+      await act(async () => undefined);
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+      await act(async () => button?.click());
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      await act(async () => button?.click());
+      expect(mocked.redirectToMiniProgramResult).toHaveBeenCalledTimes(2);
+    });
+
+    it('clears the bound result cooldown timer on unmount', async () => {
+      jest.useFakeTimers();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.redirectToMiniProgramResult.mockResolvedValue(true);
+
+      const originalSetTimeout = global.setTimeout;
+      const originalClearTimeout = global.clearTimeout;
+      let cooldownHandle: ReturnType<typeof setTimeout> | undefined;
+      const cleared: Array<ReturnType<typeof setTimeout> | undefined> = [];
+      global.setTimeout = ((handler: () => void, ms?: number) => {
+        const handle = originalSetTimeout(handler, ms);
+        if (ms === 1000) cooldownHandle = handle;
+        return handle;
+      }) as typeof setTimeout;
+      global.clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
+        cleared.push(handle);
+        return originalClearTimeout(handle);
+      }) as typeof clearTimeout;
+
+      try {
+        await render();
         await act(async () => undefined);
         expect(cooldownHandle).toBeDefined();
 

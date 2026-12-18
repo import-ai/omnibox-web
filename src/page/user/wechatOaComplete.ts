@@ -54,12 +54,24 @@ const HANDOFF_STORAGE_PREFIX = 'wechat_oa_handoff:';
 const HANDOFF_REDEEMED_PREFIX = 'wechat_oa_handoff_redeemed:';
 
 export const MINI_PROGRAM_RETURN_PAGE_PATH = '/pages/return/index';
+export const MINI_PROGRAM_RESULT_PAGE_PATH = '/pages/result/index';
+export const MAX_RESULT_NAMESPACE_LENGTH = 512;
+export const MAX_NATIVE_RESULT_PATH_LENGTH = 1024;
+
+const NATIVE_RESULT_REDIRECT_KEY = 'wechat_oa_result_redirect';
+
+type MiniProgramRedirectOptions = {
+  url: string;
+  success?: () => void;
+  fail?: (error?: unknown) => void;
+  complete?: () => void;
+};
 
 interface WechatJssdk {
   config: (options: Record<string, unknown>) => void;
   closeWindow: () => void;
   miniProgram?: {
-    redirectTo?: (options: { url: string }) => void;
+    redirectTo?: (options: MiniProgramRedirectOptions) => void;
   };
 }
 
@@ -414,6 +426,132 @@ export async function returnToWechatChat(): Promise<boolean> {
     return false;
   try {
     miniProgram.redirectTo({ url: MINI_PROGRAM_RETURN_PAGE_PATH });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeResultLanguage(language: unknown): 'zh-CN' | 'en' {
+  return typeof language === 'string' &&
+    language.trim().toLowerCase().startsWith('zh')
+    ? 'zh-CN'
+    : 'en';
+}
+
+/** Only a linked WeChat with a bound assistant is the one-tap success state. */
+export function isNativeSuccessResult(
+  result: WechatOaCompleteResult | null | undefined
+): boolean {
+  return (
+    !!result &&
+    result.wechat?.status === 'linked' &&
+    result.assistant?.status === 'bound'
+  );
+}
+
+/**
+ * Builds the display-only query for the native bound-success page. Returns null
+ * for non-success results and when the namespace or path exceeds the caps
+ * shared with the native parser.
+ */
+export function buildNativeResultPath(
+  result: WechatOaCompleteResult | null | undefined,
+  language: unknown
+): string | null {
+  if (!result || !isNativeSuccessResult(result)) return null;
+  const namespace = result.assistant.namespace_name ?? '';
+  if (
+    typeof namespace !== 'string' ||
+    namespace.length > MAX_RESULT_NAMESPACE_LENGTH
+  ) {
+    return null;
+  }
+  let encodedNamespace: string;
+  try {
+    encodedNamespace = encodeURIComponent(namespace);
+  } catch {
+    return null;
+  }
+  const created = result.created_personal_space === true ? '&created=1' : '';
+  const lng = normalizeResultLanguage(language);
+  const path = `${MINI_PROGRAM_RESULT_PAGE_PATH}?assistant=bound&namespace=${encodedNamespace}${created}&lng=${lng}`;
+  return path.length > MAX_NATIVE_RESULT_PATH_LENGTH ? null : path;
+}
+
+/**
+ * Identifies one native result redirect attempt across re-renders and
+ * remounts of the same tab. The handoff code is the in-memory page value.
+ */
+export function buildNativeResultKey(
+  result: WechatOaCompleteResult | null | undefined,
+  handoff: string | null | undefined,
+  language: unknown
+): string | null {
+  if (!result) return null;
+  return JSON.stringify([
+    handoff ?? '',
+    result.wechat?.status ?? '',
+    result.assistant?.status ?? '',
+    result.assistant?.namespace_name ?? '',
+    result.assistant?.reason ?? null,
+    result.created_personal_space === true,
+    normalizeResultLanguage(language),
+  ]);
+}
+
+export function readNativeResultRedirectKey(): string | null {
+  try {
+    return sessionStorage.getItem(NATIVE_RESULT_REDIRECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function markNativeResultRedirectKey(key: string): void {
+  try {
+    sessionStorage.setItem(NATIVE_RESULT_REDIRECT_KEY, key);
+  } catch {
+    // Restricted web-views can block sessionStorage; the page ref still limits
+    // the automatic attempt to once per mount.
+  }
+}
+
+export function clearNativeResultRedirectKey(key: string): void {
+  try {
+    if (sessionStorage.getItem(NATIVE_RESULT_REDIRECT_KEY) === key) {
+      sessionStorage.removeItem(NATIVE_RESULT_REDIRECT_KEY);
+    }
+  } catch {
+    // Without storage the page ref still governs this mount.
+  }
+}
+
+/**
+ * Replaces the completion web-view with the native bound-success page. Returns
+ * whether the redirect call was invoked; callback failures are reported via
+ * `onFail`. Never throws.
+ */
+export async function redirectToMiniProgramResult(
+  result: WechatOaCompleteResult,
+  language: unknown,
+  options: { onFail?: () => void } = {}
+): Promise<boolean> {
+  const url = buildNativeResultPath(result, language);
+  if (!url) return false;
+  if (!(await prepareMiniProgramReturn())) return false;
+  try {
+    const miniProgram = getWechatJssdk()?.miniProgram;
+    if (!miniProgram || typeof miniProgram.redirectTo !== 'function') {
+      return false;
+    }
+    miniProgram.redirectTo({
+      url,
+      success: () => undefined,
+      fail: () => {
+        options?.onFail?.();
+      },
+    });
     return true;
   } catch {
     return false;
