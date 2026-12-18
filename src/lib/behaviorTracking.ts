@@ -16,30 +16,21 @@ import { subscribeCredentials } from '@/page/user/util';
 import {
   behaviorUser as identity,
   inMigrationGroup,
+  isMigratedBehavior,
+  legacyMigrationEnabled,
   migrationFields,
 } from './behaviorMigration';
 import { captureBusiness } from './businessEvents';
 
 let trackingEnabled = false;
-let legacyMigrationEnabled = true;
 let sendEvent:
   ((name: string, props: BehaviorProps) => Promise<void>) | undefined;
 
-function migratedAction(type: unknown) {
-  return (
-    type === 'resource_add' ||
-    type === 'resource_edit' ||
-    type === 'ai_conversation'
-  );
-}
-
 export function configureBehaviorTracking(
   enabled: boolean,
-  send: (name: string, props: BehaviorProps) => Promise<void>,
-  legacyEnabled = true
+  send: (name: string, props: BehaviorProps) => Promise<void>
 ) {
   trackingEnabled = enabled;
-  legacyMigrationEnabled = legacyEnabled;
   sendEvent = send;
 }
 
@@ -69,10 +60,7 @@ export const behavior = new BehaviorTracker({
       );
       return;
     }
-    if (
-      name === 'active_duration' ||
-      (name === 'core_action_start' && migratedAction(props.action_type))
-    ) {
+    if (isMigratedBehavior(name, props.action_type)) {
       props = { ...props, ...migrationFields() };
       if (name === 'active_duration' && props.migration_group === 'shadow') {
         captureBusiness(
@@ -221,7 +209,7 @@ export function coreActionHeaders(
   if (
     !trackingEnabled ||
     (!legacyMigrationEnabled &&
-      migratedAction(action.action_type) &&
+      isMigratedBehavior('core_action_start', action.action_type) &&
       !nativeBridge()) ||
     ('ReactNativeWebView' in window && !nativeBridge())
   )

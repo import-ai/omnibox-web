@@ -3,6 +3,18 @@ export type ActionIdentity = {
   action_started_at: string;
 };
 
+export let legacyMigrationEnabled = true;
+
+export function isMigratedBehavior(name: unknown, action: unknown) {
+  return (
+    name === 'active_duration' ||
+    ((name === 'core_action_start' || name === 'core_action_result') &&
+      (action === 'resource_add' ||
+        action === 'resource_edit' ||
+        action === 'ai_conversation'))
+  );
+}
+
 let percent = 0;
 let clientVersion = 'unknown';
 let clientBuild = 'unknown';
@@ -11,8 +23,10 @@ const anonymousBucket = Math.floor(Math.random() * 100);
 export function configureBehaviorMigration(
   rollout: number,
   version: string,
-  build: string
+  build: string,
+  legacyEnabled = true
 ) {
+  legacyMigrationEnabled = legacyEnabled;
   percent =
     Number.isInteger(rollout) && rollout >= 0 && rollout <= 100 ? rollout : 0;
   clientVersion = version;

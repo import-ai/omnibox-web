@@ -3,6 +3,7 @@ import FingerprintJS from '@fingerprintjs/fingerprintjs';
 
 import { http } from '@/lib/request';
 
+import { configureBehaviorMigration } from './behaviorMigration';
 import { track } from './sendTrackEvent';
 jest.mock('@fingerprintjs/fingerprintjs', () => ({
   __esModule: true,
@@ -90,4 +91,67 @@ it('retries migrated payloads without regenerating IDs or adding fingerprints', 
       ],
     });
   expect(FingerprintJS.load).not.toHaveBeenCalled();
+});
+
+it('drops disabled legacy rows at dispatch without crossing accounts or blocking unrelated rows', async () => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  jest.mocked(http.post).mockResolvedValue(undefined as never);
+  localStorage.setItem('uid', 'original');
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: false,
+  });
+  await track('active_duration', { event_id: 'before-upgrade' });
+  await track('core_action_start', {
+    contract_version: 1,
+    action_type: 'ai_conversation',
+  });
+  await track('core_action_result', { action_type: 'resource_edit' });
+  await track('core_action_start', { action_type: 'resource_add' });
+  await track('core_action_start', { action_type: 'document_comment' });
+  await settle();
+
+  configureBehaviorMigration(100, 'v1', 'build', false);
+  localStorage.setItem('uid', 'other');
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: true,
+  });
+  await track('ui_exposure', { target: 'settings' });
+  await settle();
+  expect(http.post).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(http.post).mock.calls[0][1]).toMatchObject({
+    events: [{ name: 'ui_exposure' }],
+  });
+  localStorage.setItem('uid', 'original');
+  window.dispatchEvent(new Event('omnibox:credential-changed'));
+  await settle();
+  expect(http.post).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(http.post).mock.calls[1][1]).toMatchObject({
+    events: [
+      { name: 'core_action_start', props: { action_type: 'document_comment' } },
+    ],
+  });
+  expect(localStorage.getItem('omnibox_behavior_outbox')).toBe('[]');
+  configureBehaviorMigration(100, 'v1', 'build');
+  window.dispatchEvent(new Event('online'));
+  await settle();
+  expect(http.post).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks account and delivery policy immediately before the adapter sends a migrated row', async () => {
+  jest.clearAllMocks();
+  localStorage.setItem('uid', 'original');
+  jest.mocked(http.post).mockResolvedValue(undefined as never);
+  await track('active_duration', { event_id: 'pending' });
+  await settle();
+  const valid = jest.mocked(http.post).mock.calls[0][2]?.traceScopeValid;
+  expect(valid?.()).toBe(true);
+  localStorage.setItem('uid', 'other');
+  expect(valid?.()).toBe(false);
+  localStorage.setItem('uid', 'original');
+  configureBehaviorMigration(100, 'v1', 'build', false);
+  expect(valid?.()).toBe(false);
+  configureBehaviorMigration(100, 'v1', 'build');
 });

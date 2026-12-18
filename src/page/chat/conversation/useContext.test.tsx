@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
 
+import posthog from 'posthog-js';
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import { configureBehaviorMigration } from '@/lib/behaviorMigration';
 import { registerBehaviorRequestStarter } from '@/lib/behaviorRequest';
 import { setPendingChatPayload } from '@/lib/chatBridge';
 import { getChatInputDraft } from '@/page/chat/chat-input/chatInputDraft';
@@ -39,6 +41,12 @@ const mockPost = jest.fn();
 const mockFire = jest.fn();
 const mockResumeStart = jest.fn();
 const mockResumeDestroy = jest.fn();
+
+jest.mock('posthog-js', () => ({
+  __loaded: true,
+  capture: jest.fn(),
+  get_property: jest.fn(),
+}));
 
 jest.mock('@/hooks/useApp', () => ({
   __esModule: true,
@@ -193,10 +201,10 @@ describe('useContext conversation cache failures', () => {
     localStorage.setItem('uid', 'user-a');
     actionStarts = 0;
     registerBehaviorRequestStarter(
-      type => {
+      (type, _props, action) => {
         actionStarts += 1;
         return {
-          'x-omnibox-action-id': `action-${actionStarts}`,
+          'x-omnibox-action-id': action?.action_id ?? `action-${actionStarts}`,
           'x-omnibox-action-type': type,
         };
       },
@@ -222,6 +230,7 @@ describe('useContext conversation cache failures', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    configureBehaviorMigration(0, 'v1', 'test');
     container.remove();
     clearConversationCache();
   });
@@ -560,6 +569,52 @@ describe('useContext conversation cache failures', () => {
     );
     expect(actionStarts).toBe(1);
   });
+
+  it.each([
+    [{ response: { status: 400 } }, 'failed'],
+    [{ name: 'AbortError' }, 'cancelled'],
+    [{ code: 'ERR_NETWORK' }, undefined],
+    [{ code: 'ECONNABORTED' }, undefined],
+    [new Error('offline'), undefined],
+  ] as const)(
+    'pairs a queued retry after %p with the correct attempt',
+    async (error, terminal) => {
+      configureBehaviorMigration(100, 'v1', 'test');
+      const loaded = cachedConversation();
+      loaded.mapping['message-a'].message.role = 'assistant' as never;
+      setCachedConversation(cacheScope, loaded);
+      mockGet.mockResolvedValue(loaded);
+      mockPost.mockRejectedValueOnce(error).mockResolvedValueOnce({
+        disposition: 'queued',
+        client_request_id: 'receipt',
+      });
+      const context = await renderContext();
+      const params = { ...typed, mode: ChatMode.ASK };
+      const capture = jest.mocked(posthog.capture);
+      capture.mockClear();
+      await act(async () => {
+        await expect(context().sendMessage(params)).rejects.toBe(error);
+        await context().sendMessage(params);
+      });
+      const [first, retry] = mockPost.mock.calls;
+      expect(retry[1].client_request_id).toBe(first[1].client_request_id);
+      const firstId = first[2].headers['x-omnibox-action-id'];
+      const retryId = retry[2].headers['x-omnibox-action-id'];
+      const events = capture.mock.calls.filter(([name]) =>
+        name.startsWith('ai_conversation_')
+      );
+      expect(events.map(([name, props]) => [name, props?.action_id])).toEqual([
+        ['ai_conversation_started', firstId],
+        ...(terminal
+          ? [
+              ['ai_conversation_' + terminal, firstId],
+              ['ai_conversation_started', retryId],
+            ]
+          : []),
+      ]);
+      expect(retryId === firstId).toBe(!terminal);
+    }
+  );
 
   it('continues from an approval another client raised after the page loaded', async () => {
     const loaded = cachedConversation();

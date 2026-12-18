@@ -302,7 +302,7 @@ test('drops late results after a user switch and never attaches them to the next
 });
 
 test('stops only legacy migrated behavior while keeping comments and other legacy events', () => {
-  configureBehaviorTracking(true, send, false);
+  configureBehaviorMigration(100, 'v1', 'abc123', false);
   expect(behaviorRequestHeaders('POST', base, { resourceType: 'doc' })).toEqual(
     {}
   );

@@ -979,12 +979,15 @@ export default function useContext() {
       submissionRetry.current = null;
       submissions.remember({ ...saved, query: params.query });
     } catch (error) {
-      if (!isTransientChatError(error))
-        finishChat(
-          retry.id,
-          isChatCancellation(error) ? 'cancelled' : 'failed',
-          chatErrorDetails(error).code
-        );
+      const { code, status } = chatErrorDetails(error);
+      const cancelled = isChatCancellation(error) || code === 'ERR_CANCELED';
+      // A lost response may still be accepted. Only close a definite rejection
+      // or cancellation, and keep the submission idempotency key on retry.
+      const rejected = status || (code && code !== 'ECONNABORTED');
+      if (cancelled || (rejected && !isTransientChatError(error))) {
+        finishChat(retry.id, cancelled ? 'cancelled' : 'failed', code);
+        if (action) retry.behavior = undefined;
+      }
       throw error;
     }
   };
