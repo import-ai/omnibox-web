@@ -75,6 +75,7 @@ export function createStreamTransport(
             ...behaviorHeaders,
             ...(traceparent && { traceparent }),
             'Content-Type': 'application/json',
+            'X-Chat-Filter-Codes': '1',
             'X-Client-Platform': behaviorHeaders['X-Client-Platform'] || 'web',
             'X-Timezone':
               Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -156,6 +157,7 @@ export function createStreamTransport(
         headers: {
           ...buttonTraceHeaders(),
           'Content-Type': 'application/json',
+          'X-Chat-Filter-Codes': '1',
           'X-Client-Platform': 'web',
           Authorization: `Bearer ${token}`,
         },

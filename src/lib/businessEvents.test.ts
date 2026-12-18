@@ -239,7 +239,10 @@ test('reports a recovered filter code once without sending the error text', () =
         id: 'answer',
         message: { role: 'assistant' },
         status: 'failed',
-        attrs: { error_code: 'content_filter_output', error_message: 'private' },
+        attrs: {
+          error_code: 'content_filter_output',
+          error_message: 'private',
+        },
       },
     },
   } as unknown as ConversationDetail;
