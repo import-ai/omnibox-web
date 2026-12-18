@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 
 import { ENABLE_NOTIFICATION_POLLING } from '@/const';
 import { http } from '@/lib/request';
+import { overviewUpdated } from '@/page/inviteReferral/settlement';
 
 import type {
   NotificationDetail,
@@ -260,6 +261,11 @@ export function useNotificationUnreadCount() {
     fetchUnreadCount();
   }, [fetchUnreadCount]);
 
+  useEffect(() => {
+    const update = () => void fetchUnreadCount().catch(() => undefined);
+    window.addEventListener(overviewUpdated, update);
+    return () => window.removeEventListener(overviewUpdated, update);
+  }, [fetchUnreadCount]);
   useEffect(() => {
     if (!ENABLE_NOTIFICATION_POLLING) return;
     return startUnreadCountPolling(fetchUnreadCount);

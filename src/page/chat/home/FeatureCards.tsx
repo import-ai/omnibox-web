@@ -1,15 +1,13 @@
 import axios from 'axios';
 import { ChevronRight, FileUp, Link, MessageCircle } from 'lucide-react';
 import { PostHogCaptureOnViewed } from 'posthog-js/react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
-import { toast } from 'sonner';
 
 import { ExtensionIcon } from '@/assets/icons/ExtensionIcon';
 import { BehaviorExposure } from '@/components/BehaviorExposure';
 import { Button } from '@/components/Button';
-import { usePaywall } from '@/components/paywall/paywallContext';
 import ResourceTypeIcon from '@/components/ResourceTypeIcon';
 import {
   Tooltip,
@@ -21,18 +19,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import useApp from '@/hooks/useApp';
-import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
-import { IResourceData, Resource, ResourceMeta } from '@/interface';
+import { Resource, ResourceMeta } from '@/interface';
 import { openFilePicker } from '@/lib/openFilePicker';
-import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
-import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
 import { buttonExposureId, useWebExposure } from '@/lib/webExposures';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { getTime } from '@/page/resource/utils';
 
 import { AddLinkPanel } from './AddLinkPanel';
+import { usePrivateUpload } from './usePrivateUpload';
 
 /** English “Extension” label, used as the shared width for both languages. */
 const importActionWidthLabel = 'Extension';
@@ -101,12 +97,9 @@ export default function FeatureCards() {
   const { t, i18n } = useTranslation();
   const app = useApp();
   const navigate = useNavigate();
-  const [progress, setProgress] = useState('');
+  const { handleFileUpload, fileInputRef, uploading, progress } =
+    usePrivateUpload(true);
   const { namespace_id: namespaceId } = useParams();
-  const { showPaywall } = usePaywall();
-  const { namespace } = useNamespaceInfo(namespaceId);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
   const [linkMode, setLinkMode] = useState(false);
   const [actionsEntering, setActionsEntering] = useState(false);
   const [recent, setRecent] = useState<ResourceMeta[]>([]);
@@ -125,87 +118,6 @@ export default function FeatureCards() {
       .finally(() => void 0);
     return () => source.cancel();
   }, [namespaceId]);
-
-  const handleFileUpload = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-
-    if (uploading) return;
-
-    if (!namespaceId) {
-      toast.error('Namespace not found');
-      return;
-    }
-
-    if (namespace?.expired) {
-      showPaywall('namespace_expired', {
-        namespaceId,
-        tier: namespace.tier,
-        isOwner: namespace.is_owner,
-        trigger: 'home_upload',
-      });
-      return;
-    }
-
-    setUploading(true);
-    setProgress(`${0}/${files.length}`);
-
-    try {
-      // Fetch the root resources for the namespace
-      const rootData: { [key: string]: IResourceData } = await http.get(
-        `/namespaces/${namespaceId}/root?namespace_id=${namespaceId}`
-      );
-
-      // Get the private space root resource
-      const privateRoot = rootData['private'];
-      if (!privateRoot) {
-        toast.error('Private root resource not found');
-        return;
-      }
-
-      // Upload files to the private root
-      const results = await uploadFiles(files, {
-        namespaceId,
-        parentId: privateRoot.id,
-        onProgress: ({ done, total }) => {
-          setProgress(`${done}/${total}`);
-        },
-      });
-
-      setProgress('');
-
-      const fileCount = results.length;
-      toast.success(t('upload.success', { count: fileCount }));
-
-      if (results.length > 0) {
-        const lastUploadedFile = results[results.length - 1];
-        navigateToResource(navigate, `/${namespaceId}/${lastUploadedFile.id}`);
-      }
-    } catch (error: any) {
-      if (isStorageQuotaError(error)) {
-        showPaywall(
-          namespace?.expired ? 'namespace_expired' : 'storage_limit',
-          {
-            namespaceId,
-            tier: namespace?.tier,
-            isOwner: namespace?.is_owner,
-            trigger: 'home_upload',
-          }
-        );
-        return;
-      }
-      const errorMessage = error?.message || 'Upload failed';
-      toast.error(errorMessage);
-      console.error('Upload error:', error);
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
-  };
 
   const handleWeChatClick = () => {
     app.fire('open_settings', {
