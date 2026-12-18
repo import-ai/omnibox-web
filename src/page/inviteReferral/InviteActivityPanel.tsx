@@ -101,7 +101,7 @@ function NewcomerTasks({
                     completed || granting || locked ? 'outline' : 'default'
                   }
                   className={cn(
-                    'px-3 text-xs shadow-none',
+                    'px-3 text-xs shadow-none disabled:pointer-events-auto disabled:cursor-default',
                     tasks.campaign_version === 2
                       ? 'h-8 min-w-16'
                       : 'h-[25px] min-w-[67px]',

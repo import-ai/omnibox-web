@@ -63,6 +63,7 @@ export function InviteReferralContent() {
     hasInvitePhoneBinding()
   );
 
+  const ownBroadcast = useRef<InviteOverview | null>(null);
   const request = useRef<AbortController | null>(null);
   const load = useCallback(async (bound = false) => {
     const uid = localStorage.getItem('uid');
@@ -76,7 +77,11 @@ export function InviteReferralContent() {
       if (!active()) return;
       setOverview(data);
 
-      if (bound) publishOverview(data);
+      if (bound) {
+        ownBroadcast.current = data;
+        publishOverview(data);
+        ownBroadcast.current = null;
+      }
     } catch {
       // Keep the last successful snapshot on a background refresh failure.
     } finally {
@@ -85,10 +90,11 @@ export function InviteReferralContent() {
   }, []);
   useEffect(() => {
     const update = (event: Event) => {
-      request.current?.abort();
-      setOverview((event as CustomEvent<InviteOverview>).detail);
-
-      setLoading(false);
+      // Background snapshots can predate a binding. Only apply fresh page reads.
+      if (
+        (event as CustomEvent<InviteOverview>).detail !== ownBroadcast.current
+      )
+        void load();
     };
     const resume = () => {
       if (!document.hidden) void load();
