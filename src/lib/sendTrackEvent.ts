@@ -1,5 +1,9 @@
 import FingerprintJS from '@fingerprintjs/fingerprintjs';
 
+import {
+  isMigratedBehavior,
+  legacyMigrationEnabled,
+} from '@/lib/behaviorMigration';
 import { http } from '@/lib/request';
 import { TraceOutbox } from '@/lib/traceOutbox';
 
@@ -134,19 +138,26 @@ function getBehaviorOutbox() {
       online: () => navigator.onLine !== false,
       send: async (queued, scope) => {
         const name = queued.behavior_event;
+        // Rows can predate both the migration contract and the delivery switch.
+        const migrated = isMigratedBehavior(name, queued.action_type);
+        if (migrated && !legacyMigrationEnabled) return;
         const props = { ...queued };
         delete props.behavior_event;
         delete props.dedupe_key;
-        const finger = await getVisitorId().catch(() => undefined);
+        if (migrated || props.contract_version === 1) {
+          delete props.finger;
+          delete props.failure_reason;
+        } else props.finger = await getVisitorId().catch(() => undefined);
         if (chatScope() !== scope) throw new Error('Trace scope changed');
         await http.post(
           '/trace',
-          { events: [{ name, props: { ...props, finger, platform: 'web' } }] },
+          { events: [{ name, props: { ...props, platform: 'web' } }] },
           {
             mute: true,
             skipAuthRedirect: true,
             timeout: 10_000,
-            traceScopeValid: () => chatScope() === scope,
+            traceScopeValid: () =>
+              chatScope() === scope && (!migrated || legacyMigrationEnabled),
           }
         );
       },

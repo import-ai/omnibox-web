@@ -12,9 +12,20 @@ import {
   registerBehaviorRequestStarter,
 } from '@/lib/behaviorRequest';
 import { subscribeCredentials } from '@/page/user/util';
+
+import {
+  behaviorUser as identity,
+  inMigrationGroup,
+  isMigratedBehavior,
+  legacyMigrationEnabled,
+  migrationFields,
+} from './behaviorMigration';
+import { captureBusiness } from './businessEvents';
+
 let trackingEnabled = false;
 let sendEvent:
   ((name: string, props: BehaviorProps) => Promise<void>) | undefined;
+
 export function configureBehaviorTracking(
   enabled: boolean,
   send: (name: string, props: BehaviorProps) => Promise<void>
@@ -38,23 +49,32 @@ export const behavior = new BehaviorTracker({
   now: () => Date.now(),
   monotonic: () => performance.now(),
   enabled: () =>
-    trackingEnabled && (!('ReactNativeWebView' in window) || !!nativeBridge()),
+    (trackingEnabled &&
+      (!('ReactNativeWebView' in window) || !!nativeBridge())) ||
+    inMigrationGroup(),
   send: (name, props) => {
     const bridge = nativeBridge();
-    if (bridge)
+    if (bridge) {
       bridge.ReactNativeWebView!.postMessage(
         JSON.stringify({ type: 'omnibox:behavior', event: { name, props } })
       );
-    else void sendEvent?.(name, props).catch(() => undefined);
+      return;
+    }
+    if (isMigratedBehavior(name, props.action_type)) {
+      props = { ...props, ...migrationFields() };
+      if (name === 'active_duration' && props.migration_group === 'shadow') {
+        captureBusiness(
+          'active_duration',
+          props,
+          navigator.onLine !== false &&
+            (props.reason === 'page_exit' || props.reason === 'background')
+        );
+      }
+      if (!legacyMigrationEnabled) return;
+    }
+    if (trackingEnabled) void sendEvent?.(name, props).catch(() => undefined);
   },
 });
-function identity() {
-  try {
-    return localStorage.getItem('uid') || '';
-  } catch {
-    return '';
-  }
-}
 export function useBehaviorSurface(
   options: VisitOptions & {
     active?: boolean;
@@ -80,7 +100,8 @@ export function useBehaviorSurface(
       commentAction?: 'annotation_comment' | 'document_comment';
       elementRef?: RefObject<HTMLElement | null>;
     };
-    if (value.active === false || !trackingEnabled) return;
+    if (value.active === false || (!trackingEnabled && !inMigrationGroup()))
+      return;
     const user = identity();
     const ownerKey = key + ':' + userId;
     const state: NonNullable<typeof lease.current> =
@@ -149,7 +170,10 @@ export function useBehaviorSurface(
       sync();
       visit?.tick();
     }, 1000);
-    const pagehide = () => visit?.pause('page_exit');
+    const pagehide = () => {
+      if (identity() === user) visit?.pause('page_exit');
+      else visit?.discard();
+    };
     window.addEventListener('pagehide', pagehide);
     document.addEventListener('visibilitychange', sync);
     window.addEventListener('focus', sync);
@@ -182,7 +206,13 @@ export function trackInputActivation(
 export function coreActionHeaders(
   action: ReturnType<BehaviorTracker['startAction']>
 ): Record<string, string> {
-  if (!trackingEnabled || ('ReactNativeWebView' in window && !nativeBridge()))
+  if (
+    !trackingEnabled ||
+    (!legacyMigrationEnabled &&
+      isMigratedBehavior('core_action_start', action.action_type) &&
+      !nativeBridge()) ||
+    ('ReactNativeWebView' in window && !nativeBridge())
+  )
     return {};
   return {
     ...(nativeBridge()?.__omniboxNativePlatform
@@ -195,7 +225,15 @@ export function coreActionHeaders(
 }
 
 registerBehaviorRequestStarter(
-  (type, props) => coreActionHeaders(behavior.startAction(type, props)),
+  (type, props, action) =>
+    coreActionHeaders(
+      behavior.startAction(
+        type,
+        props,
+        action && Date.parse(action.action_started_at),
+        action?.action_id
+      )
+    ),
   identity,
   resourceId => {
     if (behavior.markEditorInput(resourceId))

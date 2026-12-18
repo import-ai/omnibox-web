@@ -3,6 +3,7 @@ import { t } from 'i18next';
 import { IResourceData, UploadFileInfo } from '@/interface';
 import { http } from '@/lib/request';
 
+import type { ActionIdentity } from './behaviorMigration';
 import { trackFileAddition } from './resourceBusinessEvents';
 
 export interface UploadProgress {
@@ -30,7 +31,8 @@ function throwUploadRequestError(error: any): never {
 async function uploadFile(
   namespaceId: string,
   parentId: string,
-  file: File
+  file: File,
+  behaviorAction?: ActionIdentity
 ): Promise<IResourceData> {
   let fileInfo: UploadFileInfo;
   try {
@@ -41,7 +43,7 @@ async function uploadFile(
         mimetype: file.type,
         size: file.size,
       },
-      { mute: true }
+      { mute: true, behaviorAction }
     );
   } catch (error: any) {
     throwUploadRequestError(error);
@@ -95,8 +97,8 @@ export async function uploadFiles(
 
   for (let i = 0; i < total; i++) {
     const file = fileArray[i];
-    const res = await trackFileAddition(() =>
-      uploadFile(args.namespaceId, args.parentId, file)
+    const res = await trackFileAddition(action =>
+      uploadFile(args.namespaceId, args.parentId, file, action)
     );
     results.push(res);
     args.onProgress?.({

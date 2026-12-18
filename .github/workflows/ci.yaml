@@ -91,7 +91,7 @@ jobs:
         run: pnpm exec jest src/page/user src/lib/request.test.ts --runInBand
 
       - name: Test non-button behavior tracking
-        run: pnpm exec jest src/components/BehaviorExposure.test.tsx src/page/chat/home/FeatureCards.test.tsx src/lib/behaviorEngine.test.ts src/lib/behaviorRequest.test.ts src/lib/behaviorTracking.test.tsx src/lib/sendTrackEvent.behavior.test.ts src/page/chat/chat-input/ThinkingLevelSelector.exposure.test.tsx --runInBand
+        run: pnpm exec jest src/components/BehaviorExposure.test.tsx src/page/chat/home/FeatureCards.test.tsx src/lib/behaviorEngine.test.ts src/lib/behaviorMigration.test.tsx src/lib/businessEvents.test.ts src/lib/behaviorRequest.test.ts src/lib/behaviorTracking.test.tsx src/lib/sendTrackEvent.behavior.test.ts src/page/chat/chat-input/ThinkingLevelSelector.exposure.test.tsx --runInBand
 
       - name: Test chat error telemetry
         run: pnpm exec jest src/lib/chatErrorTracking.test.ts src/lib/traceOutbox.test.ts src/lib/sendTrackEvent.retry.test.ts src/lib/sendTrackEvent.chat.test.ts src/lib/request.traceScope.test.ts src/components/omnibox/ChatErrorText.test.tsx src/page/chat/messages/MessageFailureFeedback.test.tsx --runInBand
@@ -153,4 +153,8 @@ jobs:
           build-args: |
             VITE_POSTHOG_HOST=${{ env.POSTHOG_ENV != 'PRE' && vars[format('POSTHOG_HOST_{0}', env.POSTHOG_ENV)] || '' }}
             VITE_POSTHOG_PROJECT_TOKEN=${{ env.POSTHOG_ENV != 'PRE' && vars[format('POSTHOG_PROJECT_TOKEN_{0}', env.POSTHOG_ENV)] || '' }}
+            VITE_CLIENT_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
+            VITE_CLIENT_BUILD=${{ github.sha }}
+            VITE_POSTHOG_MIGRATION_PERCENT=${{ vars[format('POSTHOG_MIGRATION_PERCENT_{0}', env.POSTHOG_ENV)] || '0' }}
+            VITE_POSTHOG_MIGRATION_LEGACY_ENABLED=${{ vars[format('POSTHOG_MIGRATION_LEGACY_ENABLED_{0}', env.POSTHOG_ENV)] || 'true' }}
           platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}

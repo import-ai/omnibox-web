@@ -21,12 +21,14 @@ import {
 import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
+import type { ActionIdentity } from './behaviorMigration';
 import { failAction } from './businessEvents';
 import { buttonTraceHeaders } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
+  behaviorAction?: ActionIdentity;
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
   mute?: boolean;
@@ -75,6 +77,18 @@ request.interceptors.request.use(
       config.headers['X-Timezone'] = timeZone;
     }
     config.headers['From'] = 'web';
+    if (!config.headers['Content-Type']) {
+      config.headers['Content-Type'] = 'application/json';
+    }
+    if ((config as RequestConfig).traceScopeValid?.() === false) {
+      throw new axios.CanceledError('Trace scope changed');
+    }
+    const write = resourceWrite(
+      (config.method ?? 'get').toUpperCase(),
+      config.url ?? '',
+      config.data
+    );
+    if (write) pendingWrites.set(config, write);
     if (!config.headers['x-omnibox-action-id']) {
       const payload =
         typeof config.data === 'string'
@@ -91,23 +105,12 @@ request.interceptors.request.use(
         behaviorRequestHeaders(
           config.method || 'GET',
           config.url || '',
-          payload
+          payload,
+          write?.finish.action ?? (config as RequestConfig).behaviorAction
         )
       );
     }
 
-    if (!config.headers['Content-Type']) {
-      config.headers['Content-Type'] = 'application/json';
-    }
-    if ((config as RequestConfig).traceScopeValid?.() === false) {
-      throw new axios.CanceledError('Trace scope changed');
-    }
-    const write = resourceWrite(
-      (config.method ?? 'get').toUpperCase(),
-      config.url ?? '',
-      config.data
-    );
-    if (write) pendingWrites.set(config, write);
     return config;
   },
   error => {

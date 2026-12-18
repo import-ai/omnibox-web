@@ -937,13 +937,19 @@ export default function useContext() {
         id: params.businessRequestId ?? uuidv4(),
         scope: submissionUrl,
         body: content,
-        // Freeze the behavior action before the first POST so a retry with the
-        // same client_request_id does not start a second, never-completed
-        // action.
-        behavior: captureBehaviorCorrelation(submissionUrl + '/messages'),
       };
     const retry = submissionRetry.current;
-    beginChat(retry.id, conversationId, analyticsSurface, params.traceparent);
+    const action = beginChat(
+      retry.id,
+      conversationId,
+      analyticsSurface,
+      params.traceparent
+    );
+    // Keep the same identity when retrying a queued send.
+    retry.behavior ??= captureBehaviorCorrelation(
+      submissionUrl + '/messages',
+      action
+    );
     try {
       retry.images ??= await resolveConversationImages(
         namespaceId,
@@ -973,12 +979,15 @@ export default function useContext() {
       submissionRetry.current = null;
       submissions.remember({ ...saved, query: params.query });
     } catch (error) {
-      if (!isTransientChatError(error))
-        finishChat(
-          retry.id,
-          isChatCancellation(error) ? 'cancelled' : 'failed',
-          chatErrorDetails(error).code
-        );
+      const { code, status } = chatErrorDetails(error);
+      const cancelled = isChatCancellation(error) || code === 'ERR_CANCELED';
+      // A lost response may still be accepted. Only close a definite rejection
+      // or cancellation, and keep the submission idempotency key on retry.
+      const rejected = status || (code && code !== 'ECONNABORTED');
+      if (cancelled || (rejected && !isTransientChatError(error))) {
+        finishChat(retry.id, cancelled ? 'cancelled' : 'failed', code);
+        if (action) retry.behavior = undefined;
+      }
       throw error;
     }
   };

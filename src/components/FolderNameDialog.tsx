@@ -11,10 +11,10 @@ import {
 } from '@/components/omnibox/Dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/Label';
-import { beginEditorInput } from '@/lib/behaviorRequest';
 import { useBehaviorSurface } from '@/lib/behaviorTracking';
 import {
   discardResourceDraft,
+  recordEditorInput,
   startResourceDraft,
 } from '@/lib/resourceBusinessEvents';
 import { overlayCloseName } from '@/lib/trackButtonClick';
@@ -124,7 +124,7 @@ export function FolderNameDialog({
                 setFolderName(e.target.value);
                 if (resourceId) {
                   startResourceDraft(resourceId, 'edit');
-                  beginEditorInput(resourceId);
+                  recordEditorInput(resourceId);
                 }
               }}
               onKeyDown={handleKeyDown}

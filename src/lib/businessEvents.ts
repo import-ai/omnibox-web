@@ -1,12 +1,18 @@
 import posthog from 'posthog-js';
 import { v4 as uuid } from 'uuid';
 
+import {
+  type ActionIdentity,
+  behaviorUser,
+  migrationFields,
+} from './behaviorMigration';
 import { elementViewedName } from './elementViewed';
 import { currentProductPage, pageNames } from './pageViews';
 
 type Props = Record<string, string | number | boolean | undefined>;
 
 const businessEventNames = {
+  active_duration: '活跃时长',
   resource_read_qualified: '资源有效阅读',
   resource_add_entry_clicked: '资源新增入口点击',
   resource_edit_started: '资源编辑发起',
@@ -42,6 +48,16 @@ export function captureBusiness(
 ) {
   if (!posthog.__loaded) return;
   try {
+    if (props.contract_version === 1) {
+      const identified = posthog.get_property?.('$user_id');
+      if (identified && identified !== behaviorUser()) return;
+      if (
+        props.error_code !== undefined &&
+        !/^[a-z0-9_.:-]{1,80}$/i.test(String(props.error_code))
+      ) {
+        props = { ...props, error_code: undefined };
+      }
+    }
     const page = currentProductPage();
     return posthog.capture(
       event,
@@ -60,17 +76,29 @@ export function captureBusiness(
 
 export function beginBusinessAction(
   kind: 'resource_add' | 'resource_edit' | 'comment',
-  props: Props
-) {
-  const fields = {
-    ...props,
+  props: Props,
+  action: ActionIdentity = {
     action_id: uuid(),
     action_started_at: new Date().toISOString(),
+  }
+) {
+  const user = behaviorUser();
+  const fields = {
+    ...props,
+    ...action,
+    ...(kind !== 'comment' && {
+      ...migrationFields(),
+      action_type: kind,
+      occurred_at: action.action_started_at,
+    }),
   };
   captureBusiness(`${kind}_started`, fields);
   let finished = false;
-  return (status: 'success' | 'failed' | 'cancelled', result: Props = {}) => {
-    if (finished) return;
+  const finish = (
+    status: 'success' | 'failed' | 'cancelled',
+    result: Props = {}
+  ) => {
+    if (finished || user !== behaviorUser()) return;
     finished = true;
     captureBusiness(
       `${kind === 'comment' ? 'comment_submit' : kind}_${status}`,
@@ -78,9 +106,19 @@ export function beginBusinessAction(
         ...fields,
         ...result,
         status,
+        ...(kind !== 'comment' && {
+          result_source: 'client',
+          occurred_at: new Date().toISOString(),
+        }),
       }
     );
   };
+  return Object.assign(finish, {
+    action:
+      kind !== 'comment' && fields.migration_group === 'shadow'
+        ? action
+        : undefined,
+  });
 }
 
 export type FinishAction = ReturnType<typeof beginBusinessAction>;
