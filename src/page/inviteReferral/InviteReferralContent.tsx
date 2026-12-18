@@ -65,7 +65,16 @@ export function InviteReferralContent() {
 
   const ownBroadcast = useRef<InviteOverview | null>(null);
   const request = useRef<AbortController | null>(null);
-  const load = useCallback(async (bound = false) => {
+  const binding = useRef<{ queued: boolean } | null>(null);
+  const load = useCallback(async function refresh(
+    bound = false
+  ): Promise<void> {
+    // Finish the binding read and its notification before one trailing refresh.
+    if (!bound && binding.current) {
+      binding.current.queued = true;
+      return;
+    }
+    if (bound) binding.current = { queued: false };
     const uid = localStorage.getItem('uid');
     request.current?.abort();
     const controller = new AbortController();
@@ -86,6 +95,11 @@ export function InviteReferralContent() {
       // Keep the last successful snapshot on a background refresh failure.
     } finally {
       if (active()) setLoading(false);
+      if (bound && request.current === controller) {
+        const queued = binding.current?.queued;
+        binding.current = null;
+        if (queued && active()) void refresh();
+      }
     }
   }, []);
   useEffect(() => {

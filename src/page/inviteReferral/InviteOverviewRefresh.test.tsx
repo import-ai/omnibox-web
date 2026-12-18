@@ -128,3 +128,40 @@ test('binding notifies unread observers once; a late background snapshot cannot 
   }
 });
 jest.mock('./InviteNote', () => ({ InviteNote: () => null }));
+
+test.each(['success', 'failure'])(
+  'binding finishes before one queued refresh: %s',
+  async outcome => {
+    const locked = snapshot('locked');
+    const unlocked = snapshot('pending');
+    let resolveBinding!: (value: InviteOverview) => void;
+    const binding = new Promise<InviteOverview>(resolve => {
+      resolveBinding = resolve;
+    });
+    fetchOverview.mockResolvedValueOnce(locked).mockReturnValueOnce(binding);
+    if (outcome === 'success')
+      fetchOverview.mockResolvedValueOnce(snapshot('completed'));
+    else fetchOverview.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => root.render(<InviteReferralContent />));
+    act(() => host.querySelector<HTMLButtonElement>('#bind')!.click());
+    act(() => {
+      publishOverview(locked);
+      publishOverview(locked);
+    });
+    expect(fetchOverview.mock.calls[1][0]?.aborted).toBe(false);
+    expect(fetchOverview).toHaveBeenCalledTimes(2);
+    const listener = jest.fn();
+    window.addEventListener(overviewUpdated, listener);
+    try {
+      await act(async () => resolveBinding(unlocked));
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].detail).toBe(unlocked);
+      expect(fetchOverview).toHaveBeenCalledTimes(3);
+      expect(task().dataset.taskStatus).toBe(
+        outcome === 'success' ? 'completed' : 'pending'
+      );
+    } finally {
+      window.removeEventListener(overviewUpdated, listener);
+    }
+  }
+);
