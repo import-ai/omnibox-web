@@ -135,7 +135,8 @@ export function reconcileChatHistory(
         ? 'cancelled'
         : leaf.status === 'failed'
           ? 'failed'
-          : 'success'
+          : 'success',
+      leaf.status === 'failed' ? leaf.attrs?.error_code : undefined
     );
   }
 }
