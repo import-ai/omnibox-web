@@ -68,9 +68,12 @@ export function beginBusinessAction(
     action_id: uuid(),
     action_started_at: new Date().toISOString(),
   };
-  captureBusiness(`${kind}_started`, fields);
+  const started = captureBusiness(`${kind}_started`, fields);
   let finished = false;
-  return (status: 'success' | 'failed' | 'cancelled', result: Props = {}) => {
+  const finish = (
+    status: 'success' | 'failed' | 'cancelled',
+    result: Props = {}
+  ) => {
     if (finished) return;
     finished = true;
     captureBusiness(
@@ -82,6 +85,7 @@ export function beginBusinessAction(
       }
     );
   };
+  return Object.assign(finish, { posthogEventId: started?.uuid });
 }
 
 export type FinishAction = ReturnType<typeof beginBusinessAction>;
