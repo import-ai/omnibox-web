@@ -3,7 +3,8 @@ import { toast } from 'sonner';
 
 import { removeGlobalCredential } from '@/page/user/util';
 
-import request, { type RequestConfig } from './request';
+import { currentClickId, installButtonTracking } from './buttonInteraction';
+import request, { http, type RequestConfig } from './request';
 
 jest.mock('lodash-es', () => ({
   isUndefined: (value: unknown) => value === undefined,
@@ -174,6 +175,97 @@ describe('muteWhen', () => {
     jest.runAllTimers();
     expect(toast.error).not.toHaveBeenCalled();
     expect(removeGlobalCredential).toHaveBeenCalled();
-    expect(window.location.href).toContain('/user/login?redirect=');
+    // The login page owns its navigation; the interceptor must not reload it.
+    expect(window.location.href).toBe('https://test.omnibox.pro/user/login');
   });
+});
+
+describe('onboarding auth paths', () => {
+  it.each([
+    '/user/login',
+    '/user/sign-up',
+    '/user/verify-otp',
+    '/user/auth/wechat-oa/complete',
+  ])(
+    'clears the credential but leaves %s in control of its own navigation',
+    async pathname => {
+      const href = `https://test.omnibox.pro${pathname}?lng=zh-CN&from=wechat-mp`;
+      Object.assign(window.location, { pathname, href });
+      await rejectRequest('/user/option/list', 401, 'INVALID_TOKEN');
+      jest.runAllTimers();
+      expect(removeGlobalCredential).toHaveBeenCalled();
+      expect(window.location.href).toBe(href);
+    }
+  );
+});
+
+it('keeps the original click on a delayed request without tagging unrelated traffic', async () => {
+  const capture = jest
+    .fn()
+    .mockReturnValueOnce('first')
+    .mockReturnValueOnce('second');
+  installButtonTracking(() => ({ button_id: 'send' }), capture);
+  const adapter: RequestConfig['adapter'] = async config => ({
+    config,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    data: config.headers.get('x-posthog-event-id') ?? null,
+  });
+  const requests: Promise<unknown>[] = [];
+  const button = document.createElement('button');
+  button.dataset.productButton = 'send';
+  document.body.append(button);
+  let first: string | undefined;
+  try {
+    button.onclick = () => {
+      first = currentClickId();
+      requests.push(
+        http.get('/first', { adapter }),
+        http.post('/first', {}, { adapter })
+      );
+    };
+    button.click();
+    await Promise.resolve();
+    button.onclick = () => {
+      requests.push(
+        http.get('/second', { adapter }),
+        http.post('/retry', {}, { adapter, posthogEventId: first }),
+        http.post(
+          '/retry-without-id',
+          {},
+          { adapter, posthogEventId: undefined }
+        ),
+        http.get('/next', { adapter, posthogEventId: 'scroll' }),
+        http.get('/external', {
+          baseURL: 'https://outside.example',
+          headers: { 'X-PostHog-Event-Id': 'private' },
+          adapter,
+        }),
+        http.get('/trace', { adapter }),
+        http.get('https://outside.example/test', {
+          adapter,
+          posthogEventId: first,
+        })
+      );
+    };
+    button.click();
+    requests.push(http.get('/poll', { adapter }));
+    jest.runOnlyPendingTimers();
+    await expect(Promise.all(requests)).resolves.toEqual([
+      'first',
+      'first',
+      'second',
+      'first',
+      null,
+      'scroll',
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect(capture).toHaveBeenCalledTimes(2);
+  } finally {
+    button.remove();
+  }
 });

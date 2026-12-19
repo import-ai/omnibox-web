@@ -17,6 +17,7 @@ import {
 
 const citeLinkRegex = /^#cite-(\d+)$/;
 const resourceLinkRegex = /^#resource-([\w-]+)$/;
+const bareResourceLinkRegex = /^(?:\.\/)?resource-([0-9A-Za-z]{16})$/;
 
 export const CitationContext = createContext<Citation[]>([]);
 
@@ -37,7 +38,8 @@ export function MarkdownAnchor({
 
   const chatOnly = useShareChatOnly();
   const { node } = props;
-  const resourceMatch = href?.match(resourceLinkRegex);
+  const resourceMatch =
+    href?.match(resourceLinkRegex) ?? href?.match(bareResourceLinkRegex);
   let resolvedResource =
     resourceMatch?.[1] ?? getResourceIdFromHash(href) ?? undefined;
   if (!resolvedResource && href && namespaceId) {

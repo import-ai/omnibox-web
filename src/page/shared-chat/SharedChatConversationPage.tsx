@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { ShareResourcePicker } from '@/components/resourcePicker';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/Marker';
 import { Spinner } from '@/components/ui/Spinner';
+import { currentClickId } from '@/lib/buttonInteraction';
 import { reportChatError } from '@/lib/chatErrorTracking';
 import { http } from '@/lib/request';
 import { setDocumentTitle } from '@/lib/utils';
@@ -23,7 +24,6 @@ import useChatStreamRecovery from '@/page/chat/conversation/useChatStreamRecover
 import {
   ask,
   extractOriginalMessageSettings,
-  isTerminalMessageStatus,
   resumeStream,
   stopStream,
 } from '@/page/chat/conversation/utils.ts';
@@ -37,6 +37,7 @@ import {
   MessageDetail,
 } from '@/page/chat/core/types/conversation';
 import { Messages } from '@/page/chat/messages';
+import { isConversationGenerating } from '@/page/chat/messages/messageGroups';
 import { MessageIndex } from '@/page/chat/messages/MessageIndex';
 import { useShareContext } from '@/page/share';
 
@@ -129,7 +130,7 @@ export default function SharedChatConversationPage() {
 
   const sendMessage = async ({
     businessRequestId,
-    traceparent,
+    posthogEventId,
     query,
     edition,
     level,
@@ -169,7 +170,7 @@ export default function SharedChatConversationPage() {
           businessRequestId,
           edition,
           level,
-          ...(traceparent ? ([{ traceparent }] as const) : [])
+          { posthogEventId }
         );
         recovery.reset();
         recovery.track(askFN);
@@ -231,7 +232,8 @@ export default function SharedChatConversationPage() {
         undefined,
         undefined,
         editedMessage.attrs?.edition,
-        editedMessage.attrs?.level
+        editedMessage.attrs?.level,
+        { posthogEventId: currentClickId() }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -301,7 +303,8 @@ export default function SharedChatConversationPage() {
         undefined,
         undefined,
         parentMessage.attrs?.edition,
-        parentMessage.attrs?.level
+        parentMessage.attrs?.level,
+        { posthogEventId: currentClickId() }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -402,7 +405,7 @@ export default function SharedChatConversationPage() {
   const mergedLoading =
     loading ||
     recovery.streamState === 'recovering' ||
-    !isTerminalMessageStatus(messages.at(-1)?.status);
+    isConversationGenerating({ streamActive: recovery.streamActive, messages });
 
   useEffect(() => {
     if (
@@ -433,6 +436,7 @@ export default function SharedChatConversationPage() {
           onRegenerate={onRegenerate}
           onEdit={onEdit}
           regeneratingParentId={regeneratingParentId}
+          isGenerating={mergedLoading}
         />
         {(recovery.streamState === 'recovering' ||
           recovery.streamState === 'offline') && (

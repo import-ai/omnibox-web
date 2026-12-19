@@ -70,6 +70,7 @@ describe('LoginPage authenticated redirect', () => {
   });
 
   it('hides the login form while opening the shared resource', async () => {
+    localStorage.setItem('token', 'token-1');
     let resolveRedirect: (target: string) => void = () => undefined;
     mockGetAuthSuccessRedirect.mockReturnValue(
       new Promise(resolve => {
@@ -97,6 +98,8 @@ describe('LoginPage authenticated redirect', () => {
   });
 
   it('keeps the home fallback when no redirect is provided', async () => {
+    localStorage.setItem('token', 'token-1');
+
     await act(async () => root.render(<LoginPage />));
 
     expect(container.querySelector('[data-testid="login-form"]')).toBeNull();
@@ -116,6 +119,51 @@ describe('LoginPage authenticated redirect', () => {
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(mockGetAuthSuccessRedirect).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('renders the form for a uid-only leftover with an onboarding redirect', async () => {
+    searchParams = new URLSearchParams(
+      `redirect=${encodeURIComponent(
+        '/user/auth/wechat-oa/complete?handoff=code-1&mp=1'
+      )}`
+    );
+
+    await act(async () => root.render(<LoginPage />));
+
+    expect(
+      container.querySelector('[data-testid="login-form"]')
+    ).not.toBeNull();
+    expect(mockGetAuthSuccessRedirect).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('opens the onboarding completion with a stored credential', async () => {
+    localStorage.setItem('token', 'token-1');
+    const target = '/user/auth/wechat-oa/complete?handoff=code-1&mp=1';
+    searchParams = new URLSearchParams(
+      `redirect=${encodeURIComponent(target)}`
+    );
+    mockGetAuthSuccessRedirect.mockResolvedValue(target);
+
+    await act(async () => root.render(<LoginPage />));
+
+    expect(mockGetAuthSuccessRedirect).toHaveBeenCalledWith(target);
+    expect(navigate).toHaveBeenCalledWith(target, { replace: true });
+    expect(container.querySelector('[data-testid="login-form"]')).toBeNull();
+  });
+
+  it('clears the credential for switch=1 and renders the form', async () => {
+    localStorage.setItem('token', 'token-1');
+    searchParams = new URLSearchParams('switch=1');
+
+    await act(async () => root.render(<LoginPage />));
+
+    expect(localStorage.getItem('uid')).toBeNull();
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(
+      container.querySelector('[data-testid="login-form"]')
+    ).not.toBeNull();
+    expect(mockGetAuthSuccessRedirect).not.toHaveBeenCalled();
   });
 
   it('lets invite registration fall back to login with a residual local uid', async () => {
