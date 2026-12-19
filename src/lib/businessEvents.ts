@@ -7,7 +7,6 @@ import { currentProductPage, pageNames } from './pageViews';
 type Props = Record<string, string | number | boolean | undefined>;
 
 const businessEventNames = {
-  list_load_more: '列表加载更多',
   resource_read_qualified: '资源有效阅读',
   resource_add_entry_clicked: '资源新增入口点击',
   resource_edit_started: '资源编辑发起',
@@ -68,12 +67,9 @@ export function beginBusinessAction(
     action_id: uuid(),
     action_started_at: new Date().toISOString(),
   };
-  const started = captureBusiness(`${kind}_started`, fields);
+  captureBusiness(`${kind}_started`, fields);
   let finished = false;
-  const finish = (
-    status: 'success' | 'failed' | 'cancelled',
-    result: Props = {}
-  ) => {
+  return (status: 'success' | 'failed' | 'cancelled', result: Props = {}) => {
     if (finished) return;
     finished = true;
     captureBusiness(
@@ -85,7 +81,6 @@ export function beginBusinessAction(
       }
     );
   };
-  return Object.assign(finish, { posthogEventId: started?.uuid });
 }
 
 export type FinishAction = ReturnType<typeof beginBusinessAction>;

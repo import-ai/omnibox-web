@@ -81,7 +81,8 @@ it('uses explicit pageviews and removes titles and credentials from event and pe
     uuid: 'native-id',
     properties: {},
   });
-  expect(click?.properties.click_event_id).toBe('native-id');
+  expect(click?.uuid).toBe('native-id');
+  expect(click?.properties).not.toHaveProperty('click_event_id');
   expect(
     beforeSend({
       event: 'ai_conversation_started',

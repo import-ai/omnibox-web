@@ -126,14 +126,14 @@ export function resourceWrite(
 }
 
 export async function trackFileAddition<T extends { id: string }>(
-  upload: (posthogEventId?: string) => Promise<T>
+  upload: () => Promise<T>
 ) {
   const finish = beginBusinessAction('resource_add', {
     resource_type: 'file',
     entry: 'upload_file',
   });
   try {
-    const result = await upload(finish.posthogEventId);
+    const result = await upload();
     finish('success', { resource_id: result.id });
     return result;
   } catch (error) {

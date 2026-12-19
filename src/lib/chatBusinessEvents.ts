@@ -47,10 +47,10 @@ export function beginChat(
   const attempts = pending();
   const existing = attempts[id];
   if (existing) {
-    if (conversation) existing.conversation = conversation;
-    // A manual retry has a new event but keeps the original business request.
-    existing.fields.click_event_id = posthogEventId;
-    store(attempts);
+    if (conversation && existing.conversation !== conversation) {
+      existing.conversation = conversation;
+      store(attempts);
+    }
     return;
   }
   const fields = {

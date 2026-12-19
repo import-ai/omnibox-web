@@ -96,10 +96,6 @@ export function initProductAnalytics(
       ],
       before_send: event => {
         if (!event) return event;
-        // Mirror the SDK UUID for cross-platform analytics, never the reverse.
-        if (event.event === 'button_click') {
-          event.properties.click_event_id = event.uuid;
-        }
         for (const properties of [event.properties, event.$set_once]) {
           if (!properties) continue;
           for (const key of urlProperties) {

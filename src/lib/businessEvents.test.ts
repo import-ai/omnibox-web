@@ -135,24 +135,19 @@ test('pairs one draft with each save or explicit cancellation and preserves comm
   });
   expect(JSON.stringify(all)).not.toContain('private');
 });
-test('keeps one pending turn while a manual retry replaces the triggering event', () => {
+test('retries do not restart or reattribute a pending business event', () => {
   beginChat('turn', 'conv', 'conversation', 'send');
   beginChat('turn', 'conv', 'conversation', 'manual-retry');
+  beginChat('turn', 'conv', 'conversation', undefined);
   finishChat('turn', 'success');
   expect(events()).toHaveLength(2);
   const [start, result] = events();
   expect(start.click_event_id).toBe('send');
   expect(result).toMatchObject({
     event: 'ai_conversation_success',
-    click_event_id: 'manual-retry',
+    click_event_id: 'send',
     action_id: start.action_id,
   });
-});
-test('clears the original click if capturing the retry failed', () => {
-  beginChat('turn', 'conv', 'conversation', 'send');
-  beginChat('turn', 'conv', 'conversation', undefined);
-  finishChat('turn', 'success');
-  expect(events()[1].click_event_id).toBeUndefined();
 });
 test('correlates a queued first turn with its own terminal server reply', () => {
   const id = beginHomeChat('copilot')!;

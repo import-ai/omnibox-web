@@ -30,8 +30,7 @@ function throwUploadRequestError(error: any): never {
 async function uploadFile(
   namespaceId: string,
   parentId: string,
-  file: File,
-  posthogEventId?: string
+  file: File
 ): Promise<IResourceData> {
   let fileInfo: UploadFileInfo;
   try {
@@ -42,7 +41,7 @@ async function uploadFile(
         mimetype: file.type,
         size: file.size,
       },
-      { mute: true, posthogEventId }
+      { mute: true }
     );
   } catch (error: any) {
     throwUploadRequestError(error);
@@ -70,7 +69,7 @@ async function uploadFile(
         name: file.name,
         file_id: fileInfo.id,
       },
-      { mute: true, posthogEventId }
+      { mute: true }
     );
   } catch (error: any) {
     throwUploadRequestError(error);
@@ -96,8 +95,8 @@ export async function uploadFiles(
 
   for (let i = 0; i < total; i++) {
     const file = fileArray[i];
-    const res = await trackFileAddition(posthogEventId =>
-      uploadFile(args.namespaceId, args.parentId, file, posthogEventId)
+    const res = await trackFileAddition(() =>
+      uploadFile(args.namespaceId, args.parentId, file)
     );
     results.push(res);
     args.onProgress?.({
