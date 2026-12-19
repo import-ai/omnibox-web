@@ -1,6 +1,7 @@
 import i18next from 'i18next';
 import { toast } from 'sonner';
 
+import { clickHeaders } from '@/lib/buttonInteraction';
 import { chatErrorDetails } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
 import {
@@ -41,9 +42,7 @@ export async function uploadConversationImage(
         method: 'POST',
         headers: {
           'X-Client-Platform': 'web',
-          ...(tracking.clickEventId && {
-            'x-posthog-event-id': tracking.clickEventId,
-          }),
+          ...clickHeaders(tracking.clickEventId),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: formData,

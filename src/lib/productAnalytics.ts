@@ -1,5 +1,4 @@
 import posthog from 'posthog-js';
-import { v4 as uuidv4 } from 'uuid';
 
 import type { User } from '@/interface';
 import { currentProductPage, pageNames } from '@/lib/pageViews';
@@ -10,7 +9,7 @@ import {
 } from '@/page/user/util';
 
 import { observeBusinessSurfaces } from './businessSurfaces';
-import { installButtonTracking } from './buttonInteraction';
+import { clickHeaders, installButtonTracking } from './buttonInteraction';
 import { observeConversationLeaves } from './conversationLeave';
 import { observeDialogs } from './dialogAnalytics';
 import { resolveProductButton } from './productButtons';
@@ -45,7 +44,7 @@ const authButtonLabels = {
   },
 } as const;
 
-export type AuthTraceHeaders = { 'x-posthog-event-id': string };
+export type AuthTraceHeaders = NonNullable<ReturnType<typeof clickHeaders>>;
 const urlProperties = [
   '$current_url',
   '$session_entry_url',
@@ -94,13 +93,9 @@ export function initProductAnalytics(
       ],
       before_send: event => {
         if (!event) return event;
-        // Supplying capture options would bypass the SDK's normal batch queue.
-        // Only the click owns this UUID; related business events keep their own.
-        if (
-          event.event === 'button_click' &&
-          typeof event.properties.click_event_id === 'string'
-        ) {
-          event.uuid = event.properties.click_event_id;
+        // Mirror the SDK UUID for cross-platform analytics, never the reverse.
+        if (event.event === 'button_click') {
+          event.properties.click_event_id = event.uuid;
         }
         for (const properties of [event.properties, event.$set_once]) {
           if (!properties) continue;
@@ -138,7 +133,7 @@ export function initProductAnalytics(
     observeDialogs(properties => posthog.capture('dialog_open', properties));
     installButtonTracking(
       resolveProductButton,
-      properties => posthog.capture('button_click', properties),
+      properties => posthog.capture('button_click', properties)?.uuid,
       (action, href, target, id) => {
         const properties = resolveProductLink(action, href, target, id);
         if (!properties) return false;
@@ -174,18 +169,14 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
       'apple',
       'google',
     ].includes(button);
-    const clickId = hasRequest ? uuidv4() : undefined;
-    posthog.capture('button_click', {
+    const click = posthog.capture('button_click', {
       page_id: pageId,
       page_name: pageName,
       button_id: `${pageId}_${button}_button`,
       button_name: `${pageName}_${authButtonLabels[mode][button]}`,
       ...(method && { method }),
-      ...(clickId && { click_event_id: clickId }),
     });
-    if (clickId) {
-      return { 'x-posthog-event-id': clickId };
-    }
+    if (hasRequest) return clickHeaders(click?.uuid);
   } catch (error) {
     console.error('Unable to capture PostHog authentication click', error);
   }

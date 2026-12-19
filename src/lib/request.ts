@@ -22,11 +22,17 @@ import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
 import { failAction } from './businessEvents';
-import { buttonTraceHeaders } from './buttonInteraction';
+import {
+  CLICK_EVENT_HEADER,
+  clickHeaders,
+  currentClickId,
+} from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
+  // Explicitly carry the original activation across awaits and retries.
+  clickEventId?: string;
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
   mute?: boolean;
@@ -230,10 +236,12 @@ function tracedConfig(url: string, config?: RequestConfig) {
   if (
     /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
     /^\/?trace(?:[/?#]|$)/.test(url) ||
-    config?.headers?.['x-posthog-event-id']
+    config?.headers?.[CLICK_EVENT_HEADER]
   )
     return config;
-  const headers = buttonTraceHeaders();
+  const headers = clickHeaders(
+    config && 'clickEventId' in config ? config.clickEventId : currentClickId()
+  );
   return headers
     ? { ...config, headers: { ...config?.headers, ...headers } }
     : config;

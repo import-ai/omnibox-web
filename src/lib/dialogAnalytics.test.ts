@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import {
-  buttonTraceHeaders,
   captureButtonRequestContext,
+  currentClickId,
   installButtonTracking,
   trackProductAction,
 } from './buttonInteraction';
@@ -10,7 +10,7 @@ import { capturePageView } from './pageViews';
 import { resolveProductButton } from './productButtons';
 
 jest.mock('posthog-js', () => ({ __loaded: true, capture: jest.fn() }));
-const clicks = jest.fn(),
+const clicks = jest.fn().mockReturnValue('sdk-dialog-click'),
   opens = jest.fn();
 let stop: () => void;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -78,15 +78,14 @@ it('follows a portalled menu to its dialog, allowlists params and reuses the cli
   };
   button.click();
   await settle();
-  const trace = delayed!(() => buttonTraceHeaders()!['x-posthog-event-id']);
+  expect(delayed!(currentClickId)).toBe('sdk-dialog-click');
   expect(clicks).toHaveBeenCalledTimes(1);
   expect(clicks.mock.calls[0][0]).toMatchObject({
     button_id: 'resource_share_dialog_select_permission_button',
     role: 'can_edit',
-    click_event_id: trace,
   });
   expect(clicks.mock.calls[0][0]).not.toHaveProperty('content');
-  expect(buttonTraceHeaders()).toBeUndefined();
+  expect(currentClickId()).toBeUndefined();
 });
 
 it('includes only the modal presentation of a responsive panel and preserves the resource selected', async () => {
@@ -116,17 +115,16 @@ it('associates the submitter with the same click after async form validation', a
     const withTrace = captureButtonRequestContext();
     void Promise.resolve().then(() =>
       withTrace(() => {
-        actualHeader = buttonTraceHeaders()?.['x-posthog-event-id'];
+        actualHeader = currentClickId();
       })
     );
   };
   form.querySelector('button')!.click();
   await settle();
   expect(clicks).toHaveBeenCalledTimes(1);
-  expect(actualHeader).toMatch(/^[a-f0-9-]{36}$/);
+  expect(actualHeader).toBe('sdk-dialog-click');
   expect(clicks.mock.calls[0][0]).toMatchObject({
     button_id: 'chat_rename_dialog_save_button',
-    click_event_id: actualHeader,
     has_value: true,
   });
 });

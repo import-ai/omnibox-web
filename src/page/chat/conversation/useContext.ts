@@ -11,7 +11,7 @@ import {
   captureBehaviorCorrelation,
   restoreBehaviorHeaders,
 } from '@/lib/behaviorRequest';
-import { buttonTraceHeaders } from '@/lib/buttonInteraction';
+import { currentClickId } from '@/lib/buttonInteraction';
 import {
   beginChat,
   bindChatMessage,
@@ -579,7 +579,7 @@ export default function useContext() {
         uploadRetries.current.set(pendingId, async () => {
           const retryParams = {
             ...params,
-            clickEventId: buttonTraceHeaders()?.['x-posthog-event-id'],
+            clickEventId: currentClickId(),
           };
           const outcome = await sendTurn(retryParams, parentMessageId, {
             retryId: pendingId,
@@ -604,9 +604,7 @@ export default function useContext() {
               images,
               false,
               {
-                ...(params.clickEventId && {
-                  clickEventId: params.clickEventId,
-                }),
+                clickEventId: params.clickEventId,
                 requestId: pendingId,
                 parentMessageId,
                 channel,
@@ -964,12 +962,8 @@ export default function useContext() {
           client_request_id: retry.id,
         },
         {
-          headers: {
-            ...restoreBehaviorHeaders(retry.behavior),
-            ...(retry.clickEventId && {
-              'x-posthog-event-id': retry.clickEventId,
-            }),
-          },
+          clickEventId: retry.clickEventId,
+          headers: restoreBehaviorHeaders(retry.behavior),
         }
       );
       bindChatMessage(retry.id, saved.id, 'user');

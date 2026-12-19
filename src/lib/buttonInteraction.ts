@@ -1,9 +1,13 @@
-import { v4 as uuidv4 } from 'uuid';
+export const CLICK_EVENT_HEADER = 'x-posthog-event-id';
+
+export function clickHeaders(id?: string) {
+  if (id) return { [CLICK_EVENT_HEADER]: id };
+}
 
 export type ClickProps = Record<string, string | number | boolean | undefined>;
 type Click = {
   properties: ClickProps;
-  headers?: { 'x-posthog-event-id': string };
+  eventId?: string;
 };
 type Resolve = (
   action: string,
@@ -12,7 +16,8 @@ type Resolve = (
 ) => ClickProps | undefined;
 
 let resolveButton: Resolve | undefined;
-let report: ((properties: ClickProps) => void) | undefined;
+type Report = (properties: ClickProps) => string | undefined;
+let report: Report | undefined;
 type CaptureLink = (
   action: string,
   href: string,
@@ -27,18 +32,26 @@ const pending = new Set<Click>();
 const submitClicks = new WeakMap<HTMLElement, Click>();
 let requestClick: Click | undefined;
 
-function flush(click: Click) {
-  if (!pending.delete(click)) return;
+// Capture on the first request, or at the end of the activation if none was made.
+// A dropped capture is final too: never retry it or invent an unjoinable ID.
+function captureOnce(click: Click) {
+  if ('eventId' in click) return click.eventId;
+  click.eventId = undefined;
   try {
-    report?.(click.properties);
+    click.eventId = report?.(click.properties);
   } catch (error) {
     console.error('Unable to capture PostHog button click', error);
   }
+  return click.eventId;
+}
+
+function flush(click: Click) {
+  if (pending.delete(click)) captureOnce(click);
 }
 
 export function installButtonTracking(
   resolve: Resolve,
-  send: (props: ClickProps) => void,
+  send: Report,
   sendLink?: CaptureLink
 ) {
   if (resolveButton) return;
@@ -122,6 +135,8 @@ export function trackProductLink(action: string, href: string, id?: string) {
   const event = currentEvent();
   if (!event || !captureLink) return false;
   if (linkClicks.has(event)) return true;
+  const previous = interactions.get(event);
+  if (previous && 'eventId' in previous) return false;
   const target = event.composedPath()[0];
   if (!(target instanceof Element)) return false;
   try {
@@ -131,7 +146,6 @@ export function trackProductLink(action: string, href: string, id?: string) {
     return false;
   }
   linkClicks.add(event);
-  const previous = interactions.get(event);
   if (previous) {
     pending.delete(previous);
     interactions.delete(event);
@@ -183,25 +197,19 @@ export function trackProductAction(action: string, props: ClickProps = {}) {
   prepareProductAction(action, props)?.();
 }
 
-// Snapshot this inside the activation handler before handing work to an async task.
-export function buttonTraceHeaders() {
+function currentClick() {
   const event = currentEvent();
-  const click = requestClick ?? (event && interactions.get(event));
-  if (!click) return;
-  if (!click.headers) {
-    const clickId = uuidv4();
-    click.properties.click_event_id = clickId;
-    click.headers = {
-      'x-posthog-event-id': clickId,
-    };
-  }
-  return click.headers;
+  return requestClick ?? (event && interactions.get(event));
+}
+
+// Read before the first await; later requests should use the saved ID.
+export function currentClickId() {
+  const click = currentClick();
+  if (click) return captureOnce(click);
 }
 
 export function captureButtonRequestContext() {
-  const event = currentEvent();
-  const click = requestClick ?? (event && interactions.get(event));
-  if (click?.properties.dialog_id) buttonTraceHeaders();
+  const click = currentClick();
   return <T>(work: () => T): T => {
     const previous = requestClick;
     requestClick = click;

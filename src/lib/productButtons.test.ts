@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import {
-  buttonTraceHeaders,
+  currentClickId,
   installButtonTracking,
   prepareProductAction,
   trackProductAction,
@@ -80,22 +80,34 @@ it('shares a PostHog event UUID across requests for one activation and isolates 
   const button = render(
     '<aside data-slot="sidebar"><button id="control" data-product-button="sidebar_refresh_resources_button"></button></aside>'
   );
+  capture.mockReturnValueOnce('first').mockReturnValueOnce('second');
   const eventIds: string[] = [];
   button.onclick = () => {
-    const header = buttonTraceHeaders()!['x-posthog-event-id'];
-    expect(buttonTraceHeaders()!['x-posthog-event-id']).toBe(header);
+    const header = currentClickId()!;
+    expect(currentClickId()!).toBe(header);
     eventIds.push(header);
   };
   button.click();
   button.click();
-  expect(buttonTraceHeaders()).toBeUndefined();
+  expect(currentClickId()).toBeUndefined();
   jest.runOnlyPendingTimers();
   expect(capture).toHaveBeenCalledTimes(2);
-  expect(eventIds[0]).not.toBe(eventIds[1]);
-  for (const [i, header] of eventIds.entries()) {
-    expect(header).toMatch(/^[0-9a-f-]{36}$/);
-    expect(capture.mock.calls[i][0].click_event_id).toBe(header);
-  }
+  expect(eventIds).toEqual(['first', 'second']);
+});
+
+it('does not retry a dropped capture or repeat a click on pagehide', () => {
+  const button = render(
+    '<button id="control" data-product-button="send"></button>'
+  );
+  capturePageView('chat_home_page', {}, location.pathname);
+  button.onclick = () => {
+    expect(currentClickId()).toBeUndefined();
+    expect(currentClickId()).toBeUndefined();
+  };
+  button.click();
+  window.dispatchEvent(new Event('pagehide'));
+  jest.runOnlyPendingTimers();
+  expect(capture).toHaveBeenCalledTimes(1);
 });
 
 it('records only a committed deferred sidebar selection and only its resource_id', () => {

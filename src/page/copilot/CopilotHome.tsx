@@ -46,13 +46,9 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
   const sendMessage = (params: SendMessageParams) => {
     const businessRequestId = beginHomeChat('copilot', params.clickEventId);
     return http
-      .post(
-        `/namespaces/${namespaceId}/conversations`,
-        undefined,
-        params.clickEventId
-          ? { headers: { 'x-posthog-event-id': params.clickEventId } }
-          : undefined
-      )
+      .post(`/namespaces/${namespaceId}/conversations`, undefined, {
+        clickEventId: params.clickEventId,
+      })
       .then(async (conversation: ConversationEntity) => {
         const images = await resolveConversationImages(
           namespaceId,

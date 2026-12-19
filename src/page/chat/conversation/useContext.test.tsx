@@ -561,9 +561,7 @@ describe('useContext conversation cache failures', () => {
     expect(mockPost.mock.calls[0][2]?.headers['x-omnibox-action-id']).toBe(
       'action-1'
     );
-    expect(mockPost.mock.calls[0][2]?.headers['x-posthog-event-id']).toBe(
-      clickEventId
-    );
+    expect(mockPost.mock.calls[0][2]?.clickEventId).toBe(clickEventId);
     expect(mockPost.mock.calls[0][2]?.headers).not.toHaveProperty(
       'traceparent'
     );

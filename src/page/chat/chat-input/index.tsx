@@ -15,10 +15,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { usePaywall } from '@/components/paywall/paywallContext';
 import { WorkspaceResourcePicker } from '@/components/resourcePicker';
 import type { ResourceMeta } from '@/interface';
-import {
-  buttonTraceHeaders,
-  trackProductAction,
-} from '@/lib/buttonInteraction';
+import { currentClickId, trackProductAction } from '@/lib/buttonInteraction';
 import { normalizeResourceMeta } from '@/lib/resourceMeta';
 import { cn } from '@/lib/utils';
 import DecisionInput from '@/page/chat/chat-input/DecisionInput';
@@ -304,7 +301,7 @@ export default function ChatArea(props: IProps) {
         has_value: Boolean(v),
         image_count: imagesRef.current.length,
       });
-      const clickEventId = buttonTraceHeaders()?.['x-posthog-event-id'];
+      const clickEventId = currentClickId();
       const submission = Symbol();
       submittingRef.current = submission;
       setIsSubmitting(true);

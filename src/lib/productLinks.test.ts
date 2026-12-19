@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import {
-  buttonTraceHeaders,
+  currentClickId,
   installButtonTracking,
   trackProductAction,
   trackProductLink,
@@ -193,7 +193,7 @@ it('emits one external notification link with its ID and preserves the internal 
       'n1'
     );
     trackProductAction('notification_item_open', { id: 'n1' });
-    if (href.startsWith('https:')) expect(buttonTraceHeaders()).toBeUndefined();
+    if (href.startsWith('https:')) expect(currentClickId()).toBeUndefined();
   };
   button.click();
   jest.runOnlyPendingTimers();

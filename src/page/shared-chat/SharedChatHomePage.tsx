@@ -43,15 +43,7 @@ export default function SharedChatHomePage() {
   }: SendMessageParams) => {
     const businessRequestId = beginHomeChat('conversation', clickEventId);
     return http
-      .post(
-        `/shares/${shareId}/conversations`,
-        ...(clickEventId
-          ? ([
-              undefined,
-              { headers: { 'x-posthog-event-id': clickEventId } },
-            ] as const)
-          : ([] as const))
-      )
+      .post(`/shares/${shareId}/conversations`, undefined, { clickEventId })
       .then((conversation: ConversationEntity) => {
         sessionStorage.setItem(
           'shared-chat-create-payload',
