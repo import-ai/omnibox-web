@@ -46,12 +46,9 @@ describe('uploadConversationImages', () => {
     });
   });
 
-  it.each([
-    undefined,
-    '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01',
-  ])(
-    'uploads and maps the attachment with the supplied click trace (%s)',
-    async traceparent => {
+  it.each([undefined, '11223344-5566-4788-9900-aabbccddeeff'])(
+    'uploads and maps the attachment with the supplied click event ID (%s)',
+    async clickEventId => {
       fetchMock.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -63,7 +60,7 @@ describe('uploadConversationImages', () => {
       const file = new File(['png'], 'shot.png', { type: 'image/png' });
 
       await expect(
-        uploadConversationImage('ns-1', 'conv-1', file, true, { traceparent })
+        uploadConversationImage('ns-1', 'conv-1', file, true, { clickEventId })
       ).resolves.toEqual({
         attachment_id: 'att-1',
         name: 'shot.png',
@@ -76,7 +73,7 @@ describe('uploadConversationImages', () => {
       );
       expect(init.method).toBe('POST');
       expect(init.headers).toEqual({
-        ...(traceparent && { traceparent }),
+        ...(clickEventId && { 'x-posthog-event-id': clickEventId }),
         Authorization: 'Bearer test-token',
         'X-Client-Platform': 'web',
       });

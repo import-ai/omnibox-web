@@ -304,7 +304,7 @@ export default function ChatArea(props: IProps) {
         has_value: Boolean(v),
         image_count: imagesRef.current.length,
       });
-      const traceparent = buttonTraceHeaders()?.traceparent;
+      const clickEventId = buttonTraceHeaders()?.['x-posthog-event-id'];
       const submission = Symbol();
       submittingRef.current = submission;
       setIsSubmitting(true);
@@ -347,7 +347,7 @@ export default function ChatArea(props: IProps) {
         else clearPreparedDraft();
         try {
           await (steerMessage ?? sendMessage)({
-            ...(traceparent && { traceparent }),
+            ...(clickEventId && { clickEventId }),
             query: v,
             ...(composerSurface === 'home' &&
               isOnboardingQuery &&

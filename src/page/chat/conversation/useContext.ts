@@ -574,12 +574,12 @@ export default function useContext() {
             pendingId,
             conversationId,
             analyticsSurface,
-            params.traceparent
+            params.clickEventId
           );
         uploadRetries.current.set(pendingId, async () => {
           const retryParams = {
             ...params,
-            traceparent: buttonTraceHeaders()?.traceparent,
+            clickEventId: buttonTraceHeaders()?.['x-posthog-event-id'],
           };
           const outcome = await sendTurn(retryParams, parentMessageId, {
             retryId: pendingId,
@@ -604,7 +604,9 @@ export default function useContext() {
               images,
               false,
               {
-                ...(params.traceparent && { traceparent: params.traceparent }),
+                ...(params.clickEventId && {
+                  clickEventId: params.clickEventId,
+                }),
                 requestId: pendingId,
                 parentMessageId,
                 channel,
@@ -643,7 +645,7 @@ export default function useContext() {
             {
               approvalMode,
               deferPendingInterrupt,
-              traceparent: params.traceparent,
+              clickEventId: params.clickEventId,
               reportAlreadyDecided: true,
               // A new question continues from the newest message once any
               // running reply finished; edits and retries keep their parent.
@@ -890,6 +892,7 @@ export default function useContext() {
     key: string;
     id: string;
     scope: string;
+    clickEventId?: string;
     body: ReturnType<typeof prepareBody>;
     images?: Awaited<ReturnType<typeof resolveConversationImages>>;
     behavior?: BehaviorCorrelation;
@@ -936,6 +939,7 @@ export default function useContext() {
         key,
         id: params.businessRequestId ?? uuidv4(),
         scope: submissionUrl,
+        clickEventId: params.clickEventId,
         body: content,
         // Freeze the behavior action before the first POST so a retry with the
         // same client_request_id does not start a second, never-completed
@@ -943,14 +947,14 @@ export default function useContext() {
         behavior: captureBehaviorCorrelation(submissionUrl + '/messages'),
       };
     const retry = submissionRetry.current;
-    beginChat(retry.id, conversationId, analyticsSurface, params.traceparent);
+    beginChat(retry.id, conversationId, analyticsSurface, retry.clickEventId);
     try {
       retry.images ??= await resolveConversationImages(
         namespaceId,
         conversationId,
         params.images,
         true,
-        { traceparent: params.traceparent }
+        { clickEventId: retry.clickEventId }
       );
       const saved = await http.post(
         submissionUrl + '/messages',
@@ -962,7 +966,9 @@ export default function useContext() {
         {
           headers: {
             ...restoreBehaviorHeaders(retry.behavior),
-            ...(params.traceparent && { traceparent: params.traceparent }),
+            ...(retry.clickEventId && {
+              'x-posthog-event-id': retry.clickEventId,
+            }),
           },
         }
       );

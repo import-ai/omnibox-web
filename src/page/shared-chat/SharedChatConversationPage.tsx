@@ -129,7 +129,7 @@ export default function SharedChatConversationPage() {
 
   const sendMessage = async ({
     businessRequestId,
-    traceparent,
+    clickEventId,
     query,
     edition,
     level,
@@ -169,7 +169,7 @@ export default function SharedChatConversationPage() {
           businessRequestId,
           edition,
           level,
-          ...(traceparent ? ([{ traceparent }] as const) : [])
+          ...(clickEventId ? ([{ clickEventId }] as const) : [])
         );
         recovery.reset();
         recovery.track(askFN);

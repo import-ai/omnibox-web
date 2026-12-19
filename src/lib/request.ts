@@ -230,7 +230,7 @@ function tracedConfig(url: string, config?: RequestConfig) {
   if (
     /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
     /^\/?trace(?:[/?#]|$)/.test(url) ||
-    config?.headers?.traceparent
+    config?.headers?.['x-posthog-event-id']
   )
     return config;
   const headers = buttonTraceHeaders();

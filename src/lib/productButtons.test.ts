@@ -76,25 +76,25 @@ it('keeps resource actions inside the docked resource panel attributed to the re
   );
 });
 
-it('shares a W3C trace across requests for one activation and isolates subsequent activations', () => {
+it('shares a PostHog event UUID across requests for one activation and isolates subsequent activations', () => {
   const button = render(
     '<aside data-slot="sidebar"><button id="control" data-product-button="sidebar_refresh_resources_button"></button></aside>'
   );
-  const traces: string[] = [];
+  const eventIds: string[] = [];
   button.onclick = () => {
-    const header = buttonTraceHeaders()!.traceparent;
-    expect(buttonTraceHeaders()!.traceparent).toBe(header);
-    traces.push(header);
+    const header = buttonTraceHeaders()!['x-posthog-event-id'];
+    expect(buttonTraceHeaders()!['x-posthog-event-id']).toBe(header);
+    eventIds.push(header);
   };
   button.click();
   button.click();
   expect(buttonTraceHeaders()).toBeUndefined();
   jest.runOnlyPendingTimers();
   expect(capture).toHaveBeenCalledTimes(2);
-  expect(traces[0]).not.toBe(traces[1]);
-  for (const [i, header] of traces.entries()) {
-    expect(header).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
-    expect(capture.mock.calls[i][0].trace_id).toBe(header.split('-')[1]);
+  expect(eventIds[0]).not.toBe(eventIds[1]);
+  for (const [i, header] of eventIds.entries()) {
+    expect(header).toMatch(/^[0-9a-f-]{36}$/);
+    expect(capture.mock.calls[i][0].click_event_id).toBe(header);
   }
 });
 

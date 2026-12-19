@@ -64,7 +64,7 @@ it('records each opening, including a nested dialog, without repeating on conten
   ]);
 });
 
-it('follows a portalled menu to its dialog, allowlists params and reuses the click trace after validation', async () => {
+it('follows a portalled menu to its dialog, allowlists params and reuses the click event ID after validation', async () => {
   document.body.innerHTML =
     '<section data-product-dialog="resource_share_dialog"><button id="trigger"></button></section><div role="menu" aria-labelledby="trigger"><button id="choice">select</button></div>';
   const button = document.querySelector<HTMLButtonElement>('#choice')!;
@@ -78,12 +78,12 @@ it('follows a portalled menu to its dialog, allowlists params and reuses the cli
   };
   button.click();
   await settle();
-  const trace = delayed!(() => buttonTraceHeaders()!.traceparent);
+  const trace = delayed!(() => buttonTraceHeaders()!['x-posthog-event-id']);
   expect(clicks).toHaveBeenCalledTimes(1);
   expect(clicks.mock.calls[0][0]).toMatchObject({
     button_id: 'resource_share_dialog_select_permission_button',
     role: 'can_edit',
-    trace_id: trace.split('-')[1],
+    click_event_id: trace,
   });
   expect(clicks.mock.calls[0][0]).not.toHaveProperty('content');
   expect(buttonTraceHeaders()).toBeUndefined();
@@ -116,17 +116,17 @@ it('associates the submitter with the same click after async form validation', a
     const withTrace = captureButtonRequestContext();
     void Promise.resolve().then(() =>
       withTrace(() => {
-        actualHeader = buttonTraceHeaders()?.traceparent;
+        actualHeader = buttonTraceHeaders()?.['x-posthog-event-id'];
       })
     );
   };
   form.querySelector('button')!.click();
   await settle();
   expect(clicks).toHaveBeenCalledTimes(1);
-  expect(actualHeader).toMatch(/^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/);
+  expect(actualHeader).toMatch(/^[a-f0-9-]{36}$/);
   expect(clicks.mock.calls[0][0]).toMatchObject({
     button_id: 'chat_rename_dialog_save_button',
-    trace_id: actualHeader?.split('-')[1],
+    click_event_id: actualHeader,
     has_value: true,
   });
 });

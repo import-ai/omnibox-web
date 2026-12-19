@@ -545,9 +545,12 @@ describe('useContext conversation cache failures', () => {
       client_request_id: 'receipt',
     });
     const context = await renderContext();
+    const clickEventId = '11223344-5566-4788-9900-aabbccddeeff';
     const params = { ...typed, mode: ChatMode.ASK };
     await act(async () => {
-      await expect(context().sendMessage(params)).rejects.toThrow('offline');
+      await expect(
+        context().sendMessage({ ...params, clickEventId })
+      ).rejects.toThrow('offline');
       await context().sendMessage(params);
     });
     expect(mockPost).toHaveBeenCalledTimes(2);
@@ -557,6 +560,12 @@ describe('useContext conversation cache failures', () => {
     expect(mockPost.mock.calls[0][2]).toEqual(mockPost.mock.calls[1][2]);
     expect(mockPost.mock.calls[0][2]?.headers['x-omnibox-action-id']).toBe(
       'action-1'
+    );
+    expect(mockPost.mock.calls[0][2]?.headers['x-posthog-event-id']).toBe(
+      clickEventId
+    );
+    expect(mockPost.mock.calls[0][2]?.headers).not.toHaveProperty(
+      'traceparent'
     );
     expect(actionStarts).toBe(1);
   });
