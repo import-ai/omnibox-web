@@ -1,9 +1,3 @@
-export const CLICK_EVENT_HEADER = 'x-posthog-event-id';
-
-export function clickHeaders(id?: string) {
-  if (id) return { [CLICK_EVENT_HEADER]: id };
-}
-
 export type ClickProps = Record<string, string | number | boolean | undefined>;
 type Click = {
   properties: ClickProps;

@@ -1,9 +1,9 @@
 import i18next from 'i18next';
 import { toast } from 'sonner';
 
-import { clickHeaders } from '@/lib/buttonInteraction';
 import { chatErrorDetails } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
+import { posthogEventHeaders } from '@/lib/posthogEvent';
 import {
   ChatImageInput,
   ChatMessageDisplayPart,
@@ -13,7 +13,7 @@ import {
 export type ResolvableChatImage = ChatImageInput | ComposerChatImage;
 
 export interface ImageUploadTracking {
-  clickEventId?: string;
+  posthogEventId?: string;
   requestId?: string;
   parentMessageId?: string;
   channel?: string;
@@ -42,7 +42,7 @@ export async function uploadConversationImage(
         method: 'POST',
         headers: {
           'X-Client-Platform': 'web',
-          ...clickHeaders(tracking.clickEventId),
+          ...posthogEventHeaders(tracking.posthogEventId),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: formData,

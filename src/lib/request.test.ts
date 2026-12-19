@@ -230,16 +230,22 @@ it('keeps the original click on a delayed request without tagging unrelated traf
     button.onclick = () => {
       requests.push(
         http.get('/second', { adapter }),
-        http.post('/retry', {}, { adapter, clickEventId: first }),
+        http.post('/retry', {}, { adapter, posthogEventId: first }),
         http.post(
           '/retry-without-id',
           {},
-          { adapter, clickEventId: undefined }
+          { adapter, posthogEventId: undefined }
         ),
+        http.get('/next', { adapter, posthogEventId: 'scroll' }),
+        http.get('/external', {
+          baseURL: 'https://outside.example',
+          headers: { 'X-PostHog-Event-Id': 'private' },
+          adapter,
+        }),
         http.get('/trace', { adapter }),
         http.get('https://outside.example/test', {
           adapter,
-          clickEventId: first,
+          posthogEventId: first,
         })
       );
     };
@@ -251,6 +257,8 @@ it('keeps the original click on a delayed request without tagging unrelated traf
       'first',
       'second',
       'first',
+      null,
+      'scroll',
       null,
       null,
       null,

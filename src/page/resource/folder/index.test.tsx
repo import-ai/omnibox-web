@@ -4,11 +4,15 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import { captureBusiness } from '@/lib/businessEvents';
 import { http } from '@/lib/request';
 import { clearRssFolderLinkNamesCache } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
 
 import Folder from './index';
 
+jest.mock('@/lib/businessEvents', () => ({
+  captureBusiness: jest.fn(() => ({ uuid: 'scroll-event' })),
+}));
 jest.mock('@/lib/request', () => ({
   http: { get: jest.fn() },
 }));
@@ -106,6 +110,7 @@ describe('Folder rss item rows', () => {
   beforeEach(() => {
     clearRssFolderLinkNamesCache();
     mockGet.mockReset();
+    jest.mocked(captureBusiness).mockClear();
     Object.keys(mockListeners).forEach(key => {
       delete mockListeners[key];
     });
@@ -393,6 +398,7 @@ describe('Folder paged loading', () => {
 
   beforeEach(() => {
     mockGet.mockReset();
+    jest.mocked(captureBusiness).mockClear();
     Object.keys(mockListeners).forEach(key => {
       delete mockListeners[key];
     });
@@ -438,6 +444,7 @@ describe('Folder paged loading', () => {
 
     expect(childRequests(FOLDER_ID)).toHaveLength(1);
 
+    expect(captureBusiness).not.toHaveBeenCalled();
     await act(async () => initial.resolve(pageItems('Item')));
   });
 
@@ -457,7 +464,35 @@ describe('Folder paged loading', () => {
 
     expect(childRequests(FOLDER_ID, 10)).toHaveLength(1);
 
+    expect(captureBusiness).toHaveBeenCalledTimes(1);
+    expect(captureBusiness).toHaveBeenCalledWith('list_load_more', {
+      list_id: 'folder_children',
+      trigger: 'scroll',
+    });
+    expect(childRequests(FOLDER_ID, 10)[0][1].posthogEventId).toBe(
+      'scroll-event'
+    );
     await act(async () => nextPage.resolve(pageItems('Item', 10)));
+  });
+
+  it('leaves the load more button with its own click and skips exhausted pages', async () => {
+    mockGet.mockImplementation((url: string) =>
+      Promise.resolve(url.includes('offset=10&') ? [] : pageItems('Item'))
+    );
+    await renderFolder();
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-product-button="folder_load_more"]'
+        )!
+        .click();
+    });
+    await act(async () => fireBottom());
+    expect(childRequests(FOLDER_ID, 10)).toHaveLength(1);
+    expect(childRequests(FOLDER_ID, 10)[0][1]).not.toHaveProperty(
+      'posthogEventId'
+    );
+    expect(captureBusiness).not.toHaveBeenCalled();
   });
 
   it('isolates bottom events and stale responses after switching folders', async () => {
@@ -591,6 +626,7 @@ describe('Folder sidebar delete refresh', () => {
 
   beforeEach(() => {
     mockGet.mockReset();
+    jest.mocked(captureBusiness).mockClear();
     Object.keys(mockListeners).forEach(key => {
       delete mockListeners[key];
     });

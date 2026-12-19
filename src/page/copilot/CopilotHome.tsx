@@ -44,10 +44,10 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
     setFilledRecommendedQuestion(undefined);
   }, [namespaceId]);
   const sendMessage = (params: SendMessageParams) => {
-    const businessRequestId = beginHomeChat('copilot', params.clickEventId);
+    const businessRequestId = beginHomeChat('copilot', params.posthogEventId);
     return http
       .post(`/namespaces/${namespaceId}/conversations`, undefined, {
-        clickEventId: params.clickEventId,
+        posthogEventId: params.posthogEventId,
       })
       .then(async (conversation: ConversationEntity) => {
         const images = await resolveConversationImages(
@@ -55,7 +55,7 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
           conversation.id,
           params.images,
           true,
-          { clickEventId: params.clickEventId }
+          { posthogEventId: params.posthogEventId }
         );
         params.onImagesUploaded?.();
         sessionStorage.setItem(

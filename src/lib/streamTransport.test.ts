@@ -99,18 +99,22 @@ describe('createStreamTransport', () => {
     ]);
   });
 
-  it.each([undefined, '11223344-5566-4788-9900-aabbccddeeff'])(
-    'sends the original click event ID when available (%s)',
-    async clickEventId => {
+  it.each([
+    ['/api/v1/wizard/ask', undefined, null],
+    ['/api/v1/wizard/ask', 'send', 'send'],
+    ['https://outside.example/ask', 'send', null],
+  ] as const)(
+    'only sends the triggering event to an internal API (%s, %s)',
+    async (url, posthogEventId, expected) => {
       const fetchMock = jest.fn().mockResolvedValue(streamResponse([]));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       const transport = createStreamTransport(
-        'http://wizard/ask',
+        url,
         { conversation_id: 'conv' },
         async () => {},
         'http://wizard/stop',
         undefined,
-        clickEventId
+        posthogEventId
       );
       await transport.start();
       const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -121,7 +125,7 @@ describe('createStreamTransport', () => {
       });
       expect(new Headers(init.headers).has('traceparent')).toBe(false);
       expect(new Headers(init.headers).get('x-posthog-event-id')).toBe(
-        clickEventId ?? null
+        expected
       );
       expect(init.body).toBe('{"conversation_id":"conv"}');
     }

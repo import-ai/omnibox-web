@@ -147,7 +147,7 @@ export type ApprovalMode = 'manual' | 'auto_approve' | 'auto_reject';
 
 export interface SendMessageParams {
   businessRequestId?: string;
-  clickEventId?: string;
+  posthogEventId?: string;
   query: string;
   isOnboardingQuery?: boolean;
   tools: ToolType[];

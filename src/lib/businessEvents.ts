@@ -7,6 +7,7 @@ import { currentProductPage, pageNames } from './pageViews';
 type Props = Record<string, string | number | boolean | undefined>;
 
 const businessEventNames = {
+  list_load_more: '列表加载更多',
   resource_read_qualified: '资源有效阅读',
   resource_add_entry_clicked: '资源新增入口点击',
   resource_edit_started: '资源编辑发起',

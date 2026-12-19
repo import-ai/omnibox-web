@@ -9,9 +9,10 @@ import {
 } from '@/page/user/util';
 
 import { observeBusinessSurfaces } from './businessSurfaces';
-import { clickHeaders, installButtonTracking } from './buttonInteraction';
+import { installButtonTracking } from './buttonInteraction';
 import { observeConversationLeaves } from './conversationLeave';
 import { observeDialogs } from './dialogAnalytics';
+import { posthogEventHeaders } from './posthogEvent';
 import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
 import { prepareViewedEvent } from './webExposures';
@@ -44,7 +45,9 @@ const authButtonLabels = {
   },
 } as const;
 
-export type AuthTraceHeaders = NonNullable<ReturnType<typeof clickHeaders>>;
+export type AuthTraceHeaders = NonNullable<
+  ReturnType<typeof posthogEventHeaders>
+>;
 const urlProperties = [
   '$current_url',
   '$session_entry_url',
@@ -176,7 +179,7 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
       button_name: `${pageName}_${authButtonLabels[mode][button]}`,
       ...(method && { method }),
     });
-    if (hasRequest) return clickHeaders(click?.uuid);
+    if (hasRequest) return posthogEventHeaders(click?.uuid);
   } catch (error) {
     console.error('Unable to capture PostHog authentication click', error);
   }

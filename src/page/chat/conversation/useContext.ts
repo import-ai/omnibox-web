@@ -343,10 +343,12 @@ export default function useContext() {
     messageId,
     decisions,
     kind,
+    posthogEventId,
   }: {
     messageId: string;
     decisions: Decision[];
     kind: 'retry' | 'reject';
+    posthogEventId?: string;
   }): Promise<SendTurnOutcome | undefined> => {
     const target = conversationRef.current.mapping[messageId];
     if (
@@ -405,7 +407,7 @@ export default function useContext() {
         undefined,
         target.attrs?.edition,
         target.attrs?.level,
-        { reportAlreadyDecided: true }
+        { reportAlreadyDecided: true, posthogEventId }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -440,6 +442,7 @@ export default function useContext() {
       messageId: decisionId,
       decisions,
       kind: 'retry',
+      posthogEventId: currentClickId(),
     });
     if (outcome?.alreadyDecided)
       await applyAlreadyDecidedToDecision(decisionId);
@@ -518,6 +521,7 @@ export default function useContext() {
         messageId: parentMessageId,
         decisions,
         kind: 'reject',
+        posthogEventId: params.posthogEventId,
       });
     if (v || (decisions && decisions.length > 0)) {
       // Composer guards cover creation; each actual turn owns its upload phase,
@@ -574,12 +578,12 @@ export default function useContext() {
             pendingId,
             conversationId,
             analyticsSurface,
-            params.clickEventId
+            params.posthogEventId
           );
         uploadRetries.current.set(pendingId, async () => {
           const retryParams = {
             ...params,
-            clickEventId: currentClickId(),
+            posthogEventId: currentClickId() ?? params.posthogEventId,
           };
           const outcome = await sendTurn(retryParams, parentMessageId, {
             retryId: pendingId,
@@ -604,7 +608,7 @@ export default function useContext() {
               images,
               false,
               {
-                clickEventId: params.clickEventId,
+                posthogEventId: params.posthogEventId,
                 requestId: pendingId,
                 parentMessageId,
                 channel,
@@ -643,7 +647,7 @@ export default function useContext() {
             {
               approvalMode,
               deferPendingInterrupt,
-              clickEventId: params.clickEventId,
+              posthogEventId: params.posthogEventId,
               reportAlreadyDecided: true,
               // A new question continues from the newest message once any
               // running reply finished; edits and retries keep their parent.
@@ -890,7 +894,7 @@ export default function useContext() {
     key: string;
     id: string;
     scope: string;
-    clickEventId?: string;
+    posthogEventId?: string;
     body: ReturnType<typeof prepareBody>;
     images?: Awaited<ReturnType<typeof resolveConversationImages>>;
     behavior?: BehaviorCorrelation;
@@ -937,7 +941,6 @@ export default function useContext() {
         key,
         id: params.businessRequestId ?? uuidv4(),
         scope: submissionUrl,
-        clickEventId: params.clickEventId,
         body: content,
         // Freeze the behavior action before the first POST so a retry with the
         // same client_request_id does not start a second, never-completed
@@ -945,14 +948,17 @@ export default function useContext() {
         behavior: captureBehaviorCorrelation(submissionUrl + '/messages'),
       };
     const retry = submissionRetry.current;
-    beginChat(retry.id, conversationId, analyticsSurface, retry.clickEventId);
+    // A fresh trigger changes attribution, not the idempotency key.
+    const posthogEventId = params.posthogEventId ?? retry.posthogEventId;
+    retry.posthogEventId = posthogEventId;
+    beginChat(retry.id, conversationId, analyticsSurface, posthogEventId);
     try {
       retry.images ??= await resolveConversationImages(
         namespaceId,
         conversationId,
         params.images,
         true,
-        { clickEventId: retry.clickEventId }
+        { posthogEventId }
       );
       const saved = await http.post(
         submissionUrl + '/messages',
@@ -962,7 +968,7 @@ export default function useContext() {
           client_request_id: retry.id,
         },
         {
-          clickEventId: retry.clickEventId,
+          posthogEventId,
           headers: restoreBehaviorHeaders(retry.behavior),
         }
       );
@@ -1032,7 +1038,7 @@ export default function useContext() {
         undefined,
         parentMessage.attrs?.edition,
         parentMessage.attrs?.level,
-        { approvalMode, analyticsSurface }
+        { approvalMode, analyticsSurface, posthogEventId: currentClickId() }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -1129,6 +1135,7 @@ export default function useContext() {
         {
           approvalMode,
           analyticsSurface,
+          posthogEventId: currentClickId(),
           keepCurrentBranchUntilAccepted: Boolean(onAccepted),
           onUserMessageAccepted: () => {
             if (askFN && detachStreamRef.current === askFN.destroy) {

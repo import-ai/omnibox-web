@@ -2,9 +2,12 @@ import axios from 'axios';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ResourceSummary } from '@/interface';
+import { captureBusiness } from '@/lib/businessEvents';
 import { http } from '@/lib/request';
 
 const PAGE_SIZE = 10;
+
+type LoadTrigger = 'scroll' | 'button';
 
 interface UseFolderChildrenOptions {
   resourceId: string;
@@ -178,45 +181,58 @@ export default function useFolderChildren({
     [invalidateRequests]
   );
 
-  const loadMore = useCallback(() => {
-    if (
-      loadAll ||
-      loadingRef.current ||
-      loadingMoreRef.current ||
-      !hasMoreRef.current
-    ) {
-      return;
-    }
+  const loadMore = useCallback(
+    (trigger: LoadTrigger) => {
+      if (
+        loadAll ||
+        loadingRef.current ||
+        loadingMoreRef.current ||
+        !hasMoreRef.current
+      ) {
+        return;
+      }
 
-    const newOffset = offsetRef.current + PAGE_SIZE;
-    const { source, version } = beginRequest();
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    http
-      .get(
-        `${apiPrefix}/${resourceId}/children?summary=true&offset=${newOffset}&limit=${PAGE_SIZE}${sortQuery}`,
-        { cancelToken: source.token }
-      )
-      .then((res: ResourceSummary[]) => {
-        if (version !== requestVersionRef.current) return;
-        setData(current => mergeUniqueResources(current, res));
-        offsetRef.current = newOffset;
-        const nextHasMore = res.length === PAGE_SIZE;
-        hasMoreRef.current = nextHasMore;
-        setHasMore(nextHasMore);
-      })
-      .catch(error => {
-        if (version !== requestVersionRef.current || axios.isCancel(error)) {
-          return;
-        }
-        // The shared HTTP client reports the error; keep the offset retryable.
-      })
-      .finally(() => {
-        if (!finishRequest(version, source)) return;
-        loadingMoreRef.current = false;
-        setLoadingMore(false);
-      });
-  }, [apiPrefix, beginRequest, finishRequest, loadAll, resourceId, sortQuery]);
+      const newOffset = offsetRef.current + PAGE_SIZE;
+      const { source, version } = beginRequest();
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+      // Button requests already carry their own click. Only capture actual scroll loads.
+      const pagination =
+        trigger === 'scroll'
+          ? {
+              posthogEventId: captureBusiness('list_load_more', {
+                list_id: 'folder_children',
+                trigger,
+              })?.uuid,
+            }
+          : {};
+      http
+        .get(
+          `${apiPrefix}/${resourceId}/children?summary=true&offset=${newOffset}&limit=${PAGE_SIZE}${sortQuery}`,
+          { cancelToken: source.token, ...pagination }
+        )
+        .then((res: ResourceSummary[]) => {
+          if (version !== requestVersionRef.current) return;
+          setData(current => mergeUniqueResources(current, res));
+          offsetRef.current = newOffset;
+          const nextHasMore = res.length === PAGE_SIZE;
+          hasMoreRef.current = nextHasMore;
+          setHasMore(nextHasMore);
+        })
+        .catch(error => {
+          if (version !== requestVersionRef.current || axios.isCancel(error)) {
+            return;
+          }
+          // The shared HTTP client reports the error; keep the offset retryable.
+        })
+        .finally(() => {
+          if (!finishRequest(version, source)) return;
+          loadingMoreRef.current = false;
+          setLoadingMore(false);
+        });
+    },
+    [apiPrefix, beginRequest, finishRequest, loadAll, resourceId, sortQuery]
+  );
 
   useEffect(() => {
     reload();

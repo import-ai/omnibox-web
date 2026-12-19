@@ -1,7 +1,8 @@
 import { behaviorRequestHeaders } from '@/lib/behaviorRequest';
 import { chatErrorDetails, isChatCancellation } from '@/lib/chatErrors';
 
-import { clickHeaders, currentClickId } from './buttonInteraction';
+import { currentClickId } from './buttonInteraction';
+import { posthogEventHeaders } from './posthogEvent';
 
 function networkFailure(error: unknown, code: string) {
   if (isChatCancellation(error)) return error;
@@ -17,7 +18,7 @@ export function createStreamTransport(
   callback: (data: string) => Promise<void>,
   cancelUrl: string,
   onOpen?: () => void,
-  clickEventId = currentClickId()
+  posthogEventId?: string
 ) {
   let behaviorHeaders: Record<string, string> | undefined;
   let isAborted = false;
@@ -73,7 +74,8 @@ export function createStreamTransport(
           method: 'POST',
           headers: {
             ...behaviorHeaders,
-            ...clickHeaders(clickEventId),
+            ...(url.startsWith('/api/v1/') &&
+              posthogEventHeaders(posthogEventId)),
             'Content-Type': 'application/json',
             'X-Client-Platform': behaviorHeaders['X-Client-Platform'] || 'web',
             'X-Timezone':
@@ -154,7 +156,8 @@ export function createStreamTransport(
       const response = await fetch(cancelUrl, {
         method: 'POST',
         headers: {
-          ...clickHeaders(currentClickId()),
+          ...(cancelUrl.startsWith('/api/v1/') &&
+            posthogEventHeaders(currentClickId())),
           'Content-Type': 'application/json',
           'X-Client-Platform': 'web',
           Authorization: `Bearer ${token}`,

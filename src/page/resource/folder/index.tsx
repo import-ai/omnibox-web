@@ -197,7 +197,7 @@ export default function Folder(props: IProps) {
           resourceId,
         })
       ) {
-        loadMore();
+        loadMore('scroll');
       }
     });
   }, [app, loadMore, namespaceId, resourceId]);
@@ -348,7 +348,7 @@ export default function Folder(props: IProps) {
                 className="block w-full"
                 data-product-button="folder_load_more"
                 data-product-value={resourceId}
-                onClick={loadMore}
+                onClick={() => loadMore('button')}
                 disabled={loadingMore}
               >
                 {loadingMore ? t('loading') : t('load_more')}

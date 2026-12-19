@@ -31,26 +31,26 @@ function store(attempts: Record<string, Attempt>) {
   else sessionStorage.removeItem(storageKey());
 }
 
-export function beginHomeChat(surface: string, clickEventId?: string) {
+export function beginHomeChat(surface: string, posthogEventId?: string) {
   if (!posthog.__loaded) return;
   const id = uuid();
-  beginChat(id, '', surface, clickEventId);
+  beginChat(id, '', surface, posthogEventId);
   return id;
 }
 export function beginChat(
   id: string,
   conversation: string,
   surface: string,
-  clickEventId?: string
+  posthogEventId?: string
 ) {
   if (!posthog.__loaded) return;
   const attempts = pending();
   const existing = attempts[id];
   if (existing) {
-    if (conversation && existing.conversation !== conversation) {
-      existing.conversation = conversation;
-      store(attempts);
-    }
+    if (conversation) existing.conversation = conversation;
+    // A manual retry has a new event but keeps the original business request.
+    if (posthogEventId) existing.fields.click_event_id = posthogEventId;
+    store(attempts);
     return;
   }
   const fields = {
@@ -58,7 +58,7 @@ export function beginChat(
     action_started_at: new Date().toISOString(),
     channel: 'web',
     surface,
-    click_event_id: clickEventId,
+    click_event_id: posthogEventId,
   };
   attempts[id] = { conversation, fields };
   store(attempts);
