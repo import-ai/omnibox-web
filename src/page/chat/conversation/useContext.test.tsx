@@ -537,9 +537,13 @@ describe('useContext conversation cache failures', () => {
     }
   );
 
-  it.each([undefined, 'retry-click'])(
-    'keeps the submission id and uses the latest trigger on text retry (%s)',
-    async retryEventId => {
+  it.each([
+    ['automatic', {}, 'send-click'],
+    ['manual', { posthogEventId: 'retry-click' }, 'retry-click'],
+    ['manual without capture', { posthogEventId: undefined }, undefined],
+  ] as const)(
+    'keeps the submission id and uses the correct event on text retry (%s)',
+    async (_kind, trigger, expectedEventId) => {
       const begin = jest.spyOn(chatEvents, 'beginChat');
       const loaded = cachedConversation();
       loaded.mapping['message-a'].message.role = 'assistant' as never;
@@ -552,22 +556,18 @@ describe('useContext conversation cache failures', () => {
           client_request_id: 'receipt',
         });
       const context = await renderContext();
-      const posthogEventId = '11223344-5566-4788-9900-aabbccddeeff';
+      const posthogEventId = 'send-click';
       const params = { ...typed, mode: ChatMode.ASK };
       await act(async () => {
         await expect(
           context().sendMessage({ ...params, posthogEventId })
         ).rejects.toThrow('offline');
-        await context().sendMessage({
-          ...params,
-          posthogEventId: retryEventId,
-        });
+        await context().sendMessage({ ...params, ...trigger });
       });
       expect(mockPost).toHaveBeenCalledTimes(2);
       expect(mockPost.mock.calls[0][1]).toEqual(mockPost.mock.calls[1][1]);
       // The retry reuses the original behavior action instead of starting a
       // second one that nothing would ever complete.
-      const expectedEventId = retryEventId ?? posthogEventId;
       expect(mockPost.mock.calls[1][2]).toEqual({
         ...mockPost.mock.calls[0][2],
         posthogEventId: expectedEventId,
@@ -1776,6 +1776,7 @@ describe('useContext conversation cache failures', () => {
     await act(async () => {
       await context.sendMessage({
         query: 'retry-image',
+        posthogEventId: 'original',
         tools: [],
         selectedResources: [],
         mode: ChatMode.WRITE,
@@ -1793,6 +1794,7 @@ describe('useContext conversation cache failures', () => {
       await Promise.resolve();
     });
     expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload.mock.calls[1][4]?.posthogEventId).toBeUndefined();
     const protectedRetry = isChatSubmissionPreparing('namespace-a');
     await act(async () => {
       await context.onEdit('pending-query', 'retry-image');

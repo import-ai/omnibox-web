@@ -583,7 +583,7 @@ export default function useContext() {
         uploadRetries.current.set(pendingId, async () => {
           const retryParams = {
             ...params,
-            posthogEventId: currentClickId() ?? params.posthogEventId,
+            posthogEventId: currentClickId(),
           };
           const outcome = await sendTurn(retryParams, parentMessageId, {
             retryId: pendingId,
@@ -948,9 +948,11 @@ export default function useContext() {
         behavior: captureBehaviorCorrelation(submissionUrl + '/messages'),
       };
     const retry = submissionRetry.current;
-    // A fresh trigger changes attribution, not the idempotency key.
-    const posthogEventId = params.posthogEventId ?? retry.posthogEventId;
-    retry.posthogEventId = posthogEventId;
+    // A composer submission supplies its own event (even if capture failed).
+    // An internal replay without a new trigger keeps the previous event.
+    if ('posthogEventId' in params)
+      retry.posthogEventId = params.posthogEventId;
+    const { posthogEventId } = retry;
     beginChat(retry.id, conversationId, analyticsSurface, posthogEventId);
     try {
       retry.images ??= await resolveConversationImages(

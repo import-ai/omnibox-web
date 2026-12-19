@@ -344,7 +344,7 @@ export default function ChatArea(props: IProps) {
         else clearPreparedDraft();
         try {
           await (steerMessage ?? sendMessage)({
-            ...(posthogEventId && { posthogEventId }),
+            posthogEventId,
             query: v,
             ...(composerSurface === 'home' &&
               isOnboardingQuery &&

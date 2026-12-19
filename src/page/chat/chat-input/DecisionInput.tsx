@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/Card';
 import { ScrollArea, ScrollBar } from '@/components/ui/ScrollArea';
 import { Spinner } from '@/components/ui/Spinner';
-import { currentClickId } from '@/lib/buttonInteraction';
+import { currentClickId, trackProductAction } from '@/lib/buttonInteraction';
 import { processArgs } from '@/lib/toolArgs';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils.ts';
@@ -293,6 +293,7 @@ export default function DecisionInput(props: IDecisionInputProps) {
         case 'Enter':
           e.preventDefault();
           if (currentOptions[activeOptionIndex]) {
+            trackProductAction('chat_decision_select');
             handleSelectDecision(
               activeInterruptIndex,
               currentOptions[activeOptionIndex] as DecisionType

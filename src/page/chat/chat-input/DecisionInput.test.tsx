@@ -115,15 +115,27 @@ describe('DecisionInput keyboard shortcuts', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('decides with Enter when nothing else has focus', async () => {
+  it('uses the keyboard activation when Enter submits a decision', async () => {
+    const capture = jest.fn(() => 'keyboard-event');
+    buttons.installButtonTracking(
+      action =>
+        action === 'chat_decision_select'
+          ? { button_id: 'decision' }
+          : undefined,
+      capture
+    );
     const sendMessage = jest.fn();
     await render(sendMessage);
 
     (document.activeElement as HTMLElement | null)?.blur();
     press('Enter');
 
+    expect(capture).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ decisions: [{ type: 'approve' }] })
+      expect.objectContaining({
+        decisions: [{ type: 'approve' }],
+        posthogEventId: 'keyboard-event',
+      })
     );
   });
 

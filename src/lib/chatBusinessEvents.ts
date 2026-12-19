@@ -49,7 +49,7 @@ export function beginChat(
   if (existing) {
     if (conversation) existing.conversation = conversation;
     // A manual retry has a new event but keeps the original business request.
-    if (posthogEventId) existing.fields.click_event_id = posthogEventId;
+    existing.fields.click_event_id = posthogEventId;
     store(attempts);
     return;
   }
