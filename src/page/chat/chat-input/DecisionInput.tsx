@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/Card';
 import { ScrollArea, ScrollBar } from '@/components/ui/ScrollArea';
 import { Spinner } from '@/components/ui/Spinner';
+import { currentClickId } from '@/lib/buttonInteraction';
 import { processArgs } from '@/lib/toolArgs';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils.ts';
@@ -143,16 +144,6 @@ export default function DecisionInput(props: IDecisionInputProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const autoSubmittedRef = useRef<string | null>(null);
 
-  const onSubmit = (decisions: { type: DecisionType }[]) => {
-    sendMessage({
-      query: '',
-      tools: [],
-      selectedResources: [],
-      mode: ChatMode.ASK,
-      decisions,
-    });
-  };
-
   if (interrupts.length === 0) {
     return null;
   }
@@ -176,7 +167,8 @@ export default function DecisionInput(props: IDecisionInputProps) {
   );
 
   const submitSelectedDecisions = (
-    nextSelectedDecisions: SelectedDecisions
+    nextSelectedDecisions: SelectedDecisions,
+    posthogEventId?: string
   ) => {
     if (loading || submittedRef.current) {
       return;
@@ -192,7 +184,14 @@ export default function DecisionInput(props: IDecisionInputProps) {
     }
 
     submittedRef.current = true;
-    onSubmit(decisions);
+    sendMessage({
+      query: '',
+      tools: [],
+      selectedResources: [],
+      mode: ChatMode.ASK,
+      decisions,
+      ...(posthogEventId && { posthogEventId }),
+    });
   };
 
   const handleSubmit = () => {
@@ -200,7 +199,7 @@ export default function DecisionInput(props: IDecisionInputProps) {
       return;
     }
 
-    submitSelectedDecisions(selectedDecisions);
+    submitSelectedDecisions(selectedDecisions, currentClickId());
   };
 
   const canBulkDecide = (decisionType: DecisionType) =>
@@ -218,7 +217,7 @@ export default function DecisionInput(props: IDecisionInputProps) {
 
     const nextSelectedDecisions = getBulkSelectedDecisions(decisionType);
     setSelectedDecisions(nextSelectedDecisions);
-    submitSelectedDecisions(nextSelectedDecisions);
+    submitSelectedDecisions(nextSelectedDecisions, currentClickId());
   };
 
   // Handle individual decision selection
