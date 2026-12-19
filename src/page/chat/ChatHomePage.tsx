@@ -167,7 +167,7 @@ export default function ChatHomePage() {
       : undefined;
 
   const sendMessage = async ({
-    traceparent,
+    clickEventId,
     query,
     isOnboardingQuery,
     edition,
@@ -182,7 +182,7 @@ export default function ChatHomePage() {
     images,
   }: SendMessageParams) => {
     setSendFailed(false);
-    const businessRequestId = beginHomeChat('conversation', traceparent);
+    const businessRequestId = beginHomeChat('conversation', clickEventId);
     try {
       if (isOnboardingQuery) {
         edition = 'pro';
@@ -193,13 +193,16 @@ export default function ChatHomePage() {
       (document.activeElement as HTMLElement | null)?.blur();
       const conversation = await http.post<ConversationEntity>(
         `/namespaces/${namespaceId}/conversations`,
-        ...(traceparent
-          ? ([undefined, { headers: { traceparent } }] as const)
+        ...(clickEventId
+          ? ([
+              undefined,
+              { headers: { 'x-posthog-event-id': clickEventId } },
+            ] as const)
           : ([] as const))
       );
       const payload = {
         ...(businessRequestId && { businessRequestId }),
-        ...(traceparent && { traceparent }),
+        ...(clickEventId && { clickEventId }),
         query,
         edition,
         level,
@@ -218,7 +221,7 @@ export default function ChatHomePage() {
         'chat-create-payload',
         JSON.stringify({
           ...(businessRequestId && { businessRequestId }),
-          ...(traceparent && { traceparent }),
+          ...(clickEventId && { clickEventId }),
           mode,
           query,
           edition,

@@ -45,7 +45,7 @@ const authButtonLabels = {
   },
 } as const;
 
-export type AuthTraceHeaders = { traceparent: string };
+export type AuthTraceHeaders = { 'x-posthog-event-id': string };
 const urlProperties = [
   '$current_url',
   '$session_entry_url',
@@ -94,6 +94,14 @@ export function initProductAnalytics(
       ],
       before_send: event => {
         if (!event) return event;
+        // Supplying capture options would bypass the SDK's normal batch queue.
+        // Only the click owns this UUID; related business events keep their own.
+        if (
+          event.event === 'button_click' &&
+          typeof event.properties.click_event_id === 'string'
+        ) {
+          event.uuid = event.properties.click_event_id;
+        }
         for (const properties of [event.properties, event.$set_once]) {
           if (!properties) continue;
           for (const key of urlProperties) {
@@ -166,18 +174,17 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
       'apple',
       'google',
     ].includes(button);
-    const traceId = hasRequest ? uuidv4().replaceAll('-', '') : undefined;
+    const clickId = hasRequest ? uuidv4() : undefined;
     posthog.capture('button_click', {
       page_id: pageId,
       page_name: pageName,
       button_id: `${pageId}_${button}_button`,
       button_name: `${pageName}_${authButtonLabels[mode][button]}`,
       ...(method && { method }),
-      ...(traceId && { trace_id: traceId }),
+      ...(clickId && { click_event_id: clickId }),
     });
-    if (traceId) {
-      const parentId = uuidv4().replaceAll('-', '').slice(-16);
-      return { traceparent: `00-${traceId}-${parentId}-01` };
+    if (clickId) {
+      return { 'x-posthog-event-id': clickId };
     }
   } catch (error) {
     console.error('Unable to capture PostHog authentication click', error);

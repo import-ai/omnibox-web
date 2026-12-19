@@ -1,7 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
 
 export type ClickProps = Record<string, string | number | boolean | undefined>;
-type Click = { properties: ClickProps; headers?: { traceparent: string } };
+type Click = {
+  properties: ClickProps;
+  headers?: { 'x-posthog-event-id': string };
+};
 type Resolve = (
   action: string,
   props: ClickProps,
@@ -186,10 +189,10 @@ export function buttonTraceHeaders() {
   const click = requestClick ?? (event && interactions.get(event));
   if (!click) return;
   if (!click.headers) {
-    const traceId = uuidv4().replaceAll('-', '');
-    click.properties.trace_id = traceId;
+    const clickId = uuidv4();
+    click.properties.click_event_id = clickId;
     click.headers = {
-      traceparent: `00-${traceId}-${uuidv4().replaceAll('-', '').slice(-16)}-01`,
+      'x-posthog-event-id': clickId,
     };
   }
   return click.headers;

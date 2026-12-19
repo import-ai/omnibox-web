@@ -99,12 +99,9 @@ describe('createStreamTransport', () => {
     ]);
   });
 
-  it.each([
-    undefined,
-    '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01',
-  ])(
-    'sends the original click trace when available (%s)',
-    async traceparent => {
+  it.each([undefined, '11223344-5566-4788-9900-aabbccddeeff'])(
+    'sends the original click event ID when available (%s)',
+    async clickEventId => {
       const fetchMock = jest.fn().mockResolvedValue(streamResponse([]));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       const transport = createStreamTransport(
@@ -113,7 +110,7 @@ describe('createStreamTransport', () => {
         async () => {},
         'http://wizard/stop',
         undefined,
-        traceparent
+        clickEventId
       );
       await transport.start();
       const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -122,8 +119,9 @@ describe('createStreamTransport', () => {
         Authorization: 'Bearer test-token',
         'X-Client-Platform': 'web',
       });
-      expect(new Headers(init.headers).get('traceparent')).toBe(
-        traceparent ?? null
+      expect(new Headers(init.headers).has('traceparent')).toBe(false);
+      expect(new Headers(init.headers).get('x-posthog-event-id')).toBe(
+        clickEventId ?? null
       );
       expect(init.body).toBe('{"conversation_id":"conv"}');
     }

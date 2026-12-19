@@ -12,7 +12,7 @@ interface Attempt {
     action_started_at: string;
     surface: string;
     channel: string;
-    trace_id?: string;
+    click_event_id?: string;
   };
   userMessage?: string;
   assistantMessage?: string;
@@ -31,17 +31,17 @@ function store(attempts: Record<string, Attempt>) {
   else sessionStorage.removeItem(storageKey());
 }
 
-export function beginHomeChat(surface: string, traceparent?: string) {
+export function beginHomeChat(surface: string, clickEventId?: string) {
   if (!posthog.__loaded) return;
   const id = uuid();
-  beginChat(id, '', surface, traceparent);
+  beginChat(id, '', surface, clickEventId);
   return id;
 }
 export function beginChat(
   id: string,
   conversation: string,
   surface: string,
-  traceparent?: string
+  clickEventId?: string
 ) {
   if (!posthog.__loaded) return;
   const attempts = pending();
@@ -58,7 +58,7 @@ export function beginChat(
     action_started_at: new Date().toISOString(),
     channel: 'web',
     surface,
-    trace_id: traceparent?.split('-')[1],
+    click_event_id: clickEventId,
   };
   attempts[id] = { conversation, fields };
   store(attempts);

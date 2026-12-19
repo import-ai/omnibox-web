@@ -11,6 +11,7 @@ import {
   setGlobalCredential,
 } from '@/page/user/util';
 
+import { buttonTraceHeaders, trackProductAction } from './buttonInteraction';
 import { capturePageView, resourcePageType } from './pageViews';
 import {
   captureAuthButton,
@@ -40,9 +41,18 @@ const claims = Buffer.from(
 ).toString('base64url');
 const token = `header.${claims}.signature`;
 
+let beforeSendClick: (event: string, clickId?: string) => string | undefined;
 beforeAll(() => {
   Object.assign(globalThis, { TextDecoder });
   initProductAnalytics('test-project', 'https://posthog.example.test', false);
+  const beforeSend = jest.mocked(posthog.init).mock.calls[0][1]?.before_send;
+  if (typeof beforeSend !== 'function') throw new Error('Missing before_send');
+  beforeSendClick = (event, clickId) =>
+    beforeSend({
+      uuid: 'sdk-generated',
+      event,
+      properties: { click_event_id: clickId },
+    })?.uuid;
 });
 
 afterEach(() => {
@@ -163,10 +173,39 @@ it('classifies resource metadata without sending filenames or URLs as the type',
   ).toBe('link');
 });
 
+it('sets the native PostHog UUID on a click that starts a request', () => {
+  jest.useFakeTimers();
+  const button = document.createElement('button');
+  try {
+    capturePageView('chat_home_page', {}, location.pathname);
+    document.body.append(button);
+    let id: string | undefined;
+    button.onclick = () => {
+      trackProductAction('chat_file_upload');
+      id = buttonTraceHeaders()?.['x-posthog-event-id'];
+    };
+    button.click();
+    jest.runOnlyPendingTimers();
+    expect(id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(posthog.capture).toHaveBeenCalledWith(
+      'button_click',
+      expect.objectContaining({ click_event_id: id })
+    );
+    expect(beforeSendClick('button_click', id)).toBe(id);
+    expect(beforeSendClick('button_click')).toBe('sdk-generated');
+    expect(beforeSendClick('ai_conversation_started', id)).toBe(
+      'sdk-generated'
+    );
+  } finally {
+    button.remove();
+    jest.useRealTimers();
+  }
+});
+
 it('sends registration IDs and Chinese names and includes the method on submit', () => {
   expect(captureAuthButton('register', 'email')).toBeUndefined();
   const headers = captureAuthButton('register', 'submit', 'email');
-  expect(headers?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  expect(headers?.['x-posthog-event-id']).toMatch(/^[0-9a-f-]{36}$/);
   expect(jest.mocked(posthog.capture).mock.calls).toEqual([
     [
       'button_click',
@@ -185,21 +224,21 @@ it('sends registration IDs and Chinese names and includes the method on submit',
         button_id: 'register_page_submit_button',
         button_name: '注册页_注册',
         method: 'email',
-        trace_id: headers?.traceparent.split('-')[1],
+        click_event_id: headers?.['x-posthog-event-id'],
       },
     ],
   ]);
   const next = captureAuthButton('login', 'submit', 'phone');
-  const nextId = next?.traceparent.split('-')[1];
-  expect(nextId).toMatch(/^[a-f0-9]{32}$/);
-  expect(nextId).not.toBe(headers?.traceparent.split('-')[1]);
+  const nextId = next?.['x-posthog-event-id'];
+  expect(nextId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(nextId).not.toBe(headers?.['x-posthog-event-id']);
   expect(posthog.capture).toHaveBeenLastCalledWith('button_click', {
     page_id: 'login_page',
     page_name: '登录页',
     button_id: 'login_page_submit_button',
     button_name: '登录页_登录',
     method: 'phone',
-    trace_id: nextId,
+    click_event_id: nextId,
   });
 });
 

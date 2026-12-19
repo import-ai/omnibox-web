@@ -17,7 +17,7 @@ export function createStreamTransport(
   callback: (data: string) => Promise<void>,
   cancelUrl: string,
   onOpen?: () => void,
-  traceparent = buttonTraceHeaders()?.traceparent
+  clickEventId = buttonTraceHeaders()?.['x-posthog-event-id']
 ) {
   let behaviorHeaders: Record<string, string> | undefined;
   let isAborted = false;
@@ -73,7 +73,7 @@ export function createStreamTransport(
           method: 'POST',
           headers: {
             ...behaviorHeaders,
-            ...(traceparent && { traceparent }),
+            ...(clickEventId && { 'x-posthog-event-id': clickEventId }),
             'Content-Type': 'application/json',
             'X-Client-Platform': behaviorHeaders['X-Client-Platform'] || 'web',
             'X-Timezone':
