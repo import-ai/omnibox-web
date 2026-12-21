@@ -77,6 +77,7 @@ export function createStreamTransport(
             ...(url.startsWith('/api/v1/') &&
               posthogEventHeaders(posthogEventId)),
             'Content-Type': 'application/json',
+            'X-Chat-Filter-Codes': '1',
             'X-Client-Platform': behaviorHeaders['X-Client-Platform'] || 'web',
             'X-Timezone':
               Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -159,6 +160,7 @@ export function createStreamTransport(
           ...(cancelUrl.startsWith('/api/v1/') &&
             posthogEventHeaders(currentClickId())),
           'Content-Type': 'application/json',
+          'X-Chat-Filter-Codes': '1',
           'X-Client-Platform': 'web',
           Authorization: `Bearer ${token}`,
         },
