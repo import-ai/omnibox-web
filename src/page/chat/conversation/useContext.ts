@@ -253,6 +253,27 @@ export default function useContext() {
     detachActiveStream,
   ]);
 
+  // Refresh a mismatched terminal page once, pinned to the selected branch.
+  // Never guess index zero or switch to the latest branch during recovery.
+  const retriedSiblingPage = useRef<string | undefined>(undefined);
+  const currentAnswer = conversation.current_node
+    ? conversation.mapping[conversation.current_node]
+    : undefined;
+  const refreshSiblingPage = history.refreshHistory;
+  useEffect(() => {
+    if (
+      !currentAnswer ||
+      currentAnswer.message.role !== OpenAIMessageRole.ASSISTANT ||
+      currentAnswer.status !== MessageStatus.SUCCESS ||
+      (currentAnswer.sibling_ids?.length ?? 0) < 2 ||
+      retriedSiblingPage.current === currentAnswer.id ||
+      messageOperator.getSiblings(currentAnswer.id).includes(currentAnswer.id)
+    )
+      return;
+    retriedSiblingPage.current = currentAnswer.id;
+    void refreshSiblingPage().catch(() => undefined);
+  }, [currentAnswer, messageOperator, refreshSiblingPage]);
+
   const recovery = useChatStreamRecovery({
     conversationId,
     scopeKey: `${userId}:${namespaceId}`,

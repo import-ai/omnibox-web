@@ -86,6 +86,7 @@ export interface MessageAttrs {
     };
   };
   answer_phase?: 'process' | 'answer';
+  context?: { answer_phase?: 'process' | 'answer' };
   // frontend only
   composer?: {
     display_parts?: ChatMessageDisplayPart[];
