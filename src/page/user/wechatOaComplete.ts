@@ -1,3 +1,4 @@
+import { isMiniProgramEnvironment } from '@/lib/miniProgram';
 import { http } from '@/lib/request';
 
 import { removeGlobalCredential } from './util';
@@ -323,7 +324,7 @@ export function getWechatJssdk(): WechatJssdk | undefined {
   return (window as unknown as { wx?: WechatJssdk }).wx;
 }
 
-export { isMiniProgramEnvironment } from '@/lib/miniProgram';
+export { isMiniProgramEnvironment };
 
 let wechatJssdkPromise: Promise<void> | null = null;
 
