@@ -22,11 +22,14 @@ import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
 import { failAction } from './businessEvents';
-import { buttonTraceHeaders } from './buttonInteraction';
+import { currentClickId } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
+import { POSTHOG_EVENT_HEADER, posthogEventHeaders } from './posthogEvent';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
+  // Explicitly carry the original activation across awaits and retries.
+  posthogEventId?: string;
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
   mute?: boolean;
@@ -62,6 +65,15 @@ window.addEventListener('unhandledrejection', event => {
 
 request.interceptors.request.use(
   config => {
+    // Axios has normalized the header names and merged per-request overrides.
+    const url = config.url ?? '';
+    if (
+      config.baseURL !== API_BASE_URL ||
+      /^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(url.trimStart()) ||
+      /^\/?trace(?:[/?#]|$)/.test(url)
+    ) {
+      config.headers.delete(POSTHOG_EVENT_HEADER);
+    }
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -226,14 +238,14 @@ request.interceptors.response.use(
   }
 );
 
-function tracedConfig(url: string, config?: RequestConfig) {
-  if (
-    /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
-    /^\/?trace(?:[/?#]|$)/.test(url) ||
-    config?.headers?.traceparent
-  )
-    return config;
-  const headers = buttonTraceHeaders();
+function withPostHogEvent(config?: RequestConfig) {
+  if (config?.headers?.[POSTHOG_EVENT_HEADER]) return config;
+  // Explicit undefined means that this operation did not produce an event.
+  const headers = posthogEventHeaders(
+    config && 'posthogEventId' in config
+      ? config.posthogEventId
+      : currentClickId()
+  );
   return headers
     ? { ...config, headers: { ...config?.headers, ...headers } }
     : config;
@@ -242,31 +254,31 @@ function tracedConfig(url: string, config?: RequestConfig) {
 // Encapsulated request methods
 export const http = {
   get: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.get<T>(url, tracedConfig(url, config));
+    return request.get<T>(url, withPostHogEvent(config));
   },
   post: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.post<T>(url, data, tracedConfig(url, config));
+    return request.post<T>(url, data, withPostHogEvent(config));
   },
   put: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.put<T>(url, data, tracedConfig(url, config));
+    return request.put<T>(url, data, withPostHogEvent(config));
   },
   patch: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.patch<T>(url, data, tracedConfig(url, config));
+    return request.patch<T>(url, data, withPostHogEvent(config));
   },
   delete: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.delete<T>(url, tracedConfig(url, config));
+    return request.delete<T>(url, withPostHogEvent(config));
   },
 };
 
