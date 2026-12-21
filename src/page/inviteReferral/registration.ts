@@ -29,6 +29,7 @@ const ATTRIBUTION_WINDOW_MS = 15 * 60 * 1000;
 export interface InviteRegistrationContext {
   code: string;
   source: InviteSource;
+  result?: Pick<InviteRegistrationResult, 'requires_phone_binding'> | null;
 }
 
 interface PendingInviteRegistration extends InviteRegistrationContext {
@@ -160,11 +161,14 @@ export async function retryPendingInviteRegistration(userId: string) {
 
 export async function registerInviteAfterLogin(
   isNewUser: boolean,
-  userId: string
+  userId: string,
+  context = getStoredInviteRegistration()
 ) {
-  const { code, source } = getStoredInviteRegistration();
+  const { code, source, result } = context;
   setStoredInviteRegistration({ code: '', source: 'manual' });
   if (!isNewUser || !userId) return { result: null };
+  // A null result confirms no invite landing. Missing means Web must submit.
+  if (result !== undefined) return { result };
   const pending = {
     code: shouldRegisterInvite(isNewUser, code) ? code : '',
     source,

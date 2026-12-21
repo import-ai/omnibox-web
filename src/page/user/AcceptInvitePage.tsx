@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
+import { registerInviteAfterLogin } from '@/page/inviteReferral/registration';
 import { setGlobalCredential } from '@/page/user/util';
 
 import MetaPage from './MetaPage';
@@ -52,6 +53,12 @@ export default function AcceptInvitePage() {
       );
 
       setGlobalCredential(response.id, response.access_token);
+
+      const isNew = response.is_new_user === true;
+      await registerInviteAfterLogin(isNew, response.id, {
+        code: '',
+        source: 'manual',
+      });
 
       // Redirect to the invited namespace
       if (response.namespaceId) {

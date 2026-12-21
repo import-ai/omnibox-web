@@ -162,9 +162,13 @@ describe('Layout authentication storage changes', () => {
     container.remove();
   });
 
-  it.each(['', '123456'])(
-    'recovers after two 503s without reconnecting (code: %s)',
-    async code => {
+  it.each([
+    ['', false],
+    ['123456', false],
+    ['123456', true],
+  ] as const)(
+    'recovers after two 503s (code: %s, reconnect: %s)',
+    async (code, reconnect) => {
       jest.useFakeTimers();
       const registration = jest.requireActual<
         typeof import('@/page/inviteReferral/registration')
@@ -194,7 +198,8 @@ describe('Layout authentication storage changes', () => {
         });
         expect(requests()).toHaveLength(2);
         await act(async () => {
-          await jest.advanceTimersByTimeAsync(1);
+          if (reconnect) window.dispatchEvent(new Event('online'));
+          else await jest.advanceTimersByTimeAsync(1);
         });
         expect(requests()).toHaveLength(3);
         await act(async () => {

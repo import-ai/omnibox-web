@@ -41,6 +41,41 @@ describe('invite referral registration policy', () => {
     jest.mocked(captureBusiness).mockClear();
   });
 
+  it.each([null, { requires_phone_binding: true }])(
+    'does not resubmit confirmed H5 attribution: %j',
+    async result => {
+      setStoredInviteRegistration({ code: '654321', source: 'manual' });
+      await expect(
+        registerInviteAfterLogin(true, 'user-1', {
+          code: '123456',
+          source: 'link',
+          result,
+        })
+      ).resolves.toEqual({ result });
+      expect(mockedRegisterInviteReferral).not.toHaveBeenCalled();
+      expect(activateNewcomerGift).not.toHaveBeenCalled();
+    }
+  );
+
+  it('retries the OAuth code instead of the polling tab code', async () => {
+    setStoredInviteRegistration({ code: '654321', source: 'manual' });
+    await registerInviteAfterLogin(true, 'user-1', {
+      code: '123456',
+      source: 'link',
+    });
+    expect(mockedRegisterInviteReferral).toHaveBeenCalledWith('123456', 'link');
+  });
+
+  it('ignores stale codes on namespace invitations', async () => {
+    setStoredInviteRegistration({ code: '654321', source: 'manual' });
+    await registerInviteAfterLogin(true, 'user-1', {
+      code: '',
+      source: 'manual',
+    });
+    expect(activateNewcomerGift).toHaveBeenCalledWith('user-1');
+    expect(mockedRegisterInviteReferral).not.toHaveBeenCalled();
+  });
+
   it('accepts a 6-digit invite code', () => {
     expect(isValidInviteCode('123456')).toBe(true);
     expect(isValidInviteCode('12345')).toBe(false);

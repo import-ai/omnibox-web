@@ -359,8 +359,8 @@ export default function Layout() {
         inFlight = false;
       }
     };
-    const retryNow = () => void retryRegistration();
-    retryNow();
+    const retryNow = () => void retryRegistration(true);
+    void retryRegistration();
     window.addEventListener('online', retryNow);
 
     // Handle extension login - signal extension to close the tab
