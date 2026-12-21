@@ -230,6 +230,24 @@ describe('Copilot Workspace', () => {
     });
   });
 
+  it.each(['/chat', '/chat/conversations'])(
+    'clears only the current namespace comments on %s',
+    async path => {
+      sessionStorage.setItem(
+        'resource-comments-panel',
+        JSON.stringify({ 'namespace-a': true, 'namespace-b': true })
+      );
+      mockUseLocation.mockReturnValue({
+        key: path,
+        pathname: '/namespace-a' + path,
+      });
+      await act(async () => root.render(<Workspace />));
+      expect(
+        JSON.parse(sessionStorage.getItem('resource-comments-panel') ?? '{}')
+      ).toEqual({ 'namespace-b': true });
+    }
+  );
+
   it('resets Copilot when opening the full chat history page', async () => {
     const store = useCopilotStore.getState();
     store.showConversation('namespace-a', 'conversation-a');

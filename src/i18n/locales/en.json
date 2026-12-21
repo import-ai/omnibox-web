@@ -408,6 +408,10 @@
   },
   "actions": {
     "copy_link": "Copy Link",
+    "external_link_copied": "Link copied. Open it in your browser.",
+    "copy_link_manually": "Touch and hold to copy the link",
+    "copy_video_link": "Copy video link",
+    "embed_unavailable": "This content is unavailable.",
     "copy_link_success": "Link copied successfully",
     "copy_link_failed": "Failed to copy your link",
     "copy_content": "Copy content",
