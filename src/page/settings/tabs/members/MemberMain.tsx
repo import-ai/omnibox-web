@@ -13,18 +13,12 @@ import {
   TableRow,
 } from '@/components/ui/Table';
 import UserCard from '@/components/user-card';
-import { Member, Role } from '@/interface';
+import { Member } from '@/interface';
 
 import Action from './Action';
 import { memberDisplayName } from './memberDisplay';
 import MemberDisplayEditor from './MemberDisplayEditor';
-
-// Role hierarchy levels: lower number = higher privilege
-const ROLE_LEVEL: Record<Role, number> = {
-  owner: 0,
-  admin: 1,
-  member: 2,
-};
+import { ROLE_LEVEL } from './memberOrder';
 
 interface MemberProps {
   search: string;
