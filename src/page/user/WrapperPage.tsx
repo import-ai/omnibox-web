@@ -29,8 +29,9 @@ interface WrapperPageProps {
   showLogo?: boolean;
   /** The card layout's language/theme toggles. */
   showToggles?: boolean;
+  mobileLanguageOnly?: boolean;
   /** Vertical alignment of the card layout's content. */
-  contentAlign?: 'center' | 'start';
+  contentAlign?: 'center' | 'start' | 'golden';
   extra?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -80,7 +81,13 @@ export default function WrapperPage(props: WrapperPageProps) {
   const toggles = (
     <div className="flex justify-end gap-2">
       <LanguageToggle />
-      <ThemeToggle />
+      {props.mobileLanguageOnly ? (
+        <div className="hidden md:block">
+          <ThemeToggle />
+        </div>
+      ) : (
+        <ThemeToggle />
+      )}
     </div>
   );
 
@@ -147,8 +154,22 @@ export default function WrapperPage(props: WrapperPageProps) {
       ref={scrollerRef}
       className="absolute inset-0 overflow-y-auto bg-muted"
     >
-      <div className="flex min-h-full flex-col gap-6 p-6 md:p-10">
-        {showToggles && toggles}
+      {/* Center the brand and content at 38.2% when they fit; tall forms grow below the toolbar. */}
+      <div
+        className={
+          contentAlign === 'golden'
+            ? 'relative flex min-h-[76.4dvh] flex-col px-6 py-16 md:px-10 md:py-20'
+            : 'flex min-h-full flex-col gap-6 p-6 md:p-10'
+        }
+      >
+        {showToggles &&
+          (contentAlign === 'golden' ? (
+            <div className="absolute top-6 right-6 md:top-10 md:right-10">
+              {toggles}
+            </div>
+          ) : (
+            toggles
+          ))}
         <div
           className={cn(
             'flex flex-1 flex-col items-center gap-6',

@@ -64,7 +64,10 @@ function clearUserWorkspaceState() {
 
 export default function Layout() {
   const loc = useLocation();
-  const isOAuthAuthorization = loc.pathname === '/oauth/authorize';
+  const isOAuthAuthorization = [
+    '/oauth/authorize',
+    '/agent/authorize',
+  ].includes(loc.pathname);
   const isMiniProgramAuth = isMiniProgramAuthPath(loc.pathname);
   useBehaviorSurface({ scope: 'global', target: 'app', exposure: false });
   const params = useParams();
@@ -329,7 +332,7 @@ export default function Layout() {
       if (!active || !result || isMiniProgramAuthPath(location.pathname))
         return;
       markInviteReferralLanding(result.requires_phone_binding);
-      if (location.pathname !== '/oauth/authorize') location.href = '/';
+      if (!isOAuthAuthorization) location.href = '/';
     });
 
     // Handle extension login - signal extension to close the tab
