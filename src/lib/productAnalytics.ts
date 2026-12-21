@@ -8,10 +8,12 @@ import {
   CREDENTIAL_CHANGED_EVENT,
 } from '@/page/user/util';
 
+import { captureAtomic, observePageActivity } from './atomicEvents';
 import { observeBusinessSurfaces } from './businessSurfaces';
 import { installButtonTracking } from './buttonInteraction';
 import { observeConversationLeaves } from './conversationLeave';
 import { observeDialogs } from './dialogAnalytics';
+import { observeElementInputs } from './inputAnalytics';
 import { posthogEventHeaders } from './posthogEvent';
 import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
@@ -127,9 +129,24 @@ export function initProductAnalytics(
       observeConversationLeaves();
       if (typeof IntersectionObserver !== 'undefined')
         observeBusinessSurfaces();
+      observePageActivity();
+      observeElementInputs();
     }
     enabled = true;
-    observeDialogs(properties => posthog.capture('dialog_open', properties));
+    observeDialogs(
+      properties => posthog.capture('dialog_open', properties)?.uuid,
+      ({ dialog_id, dialog_name, reason }, openEventId) =>
+        captureAtomic(
+          'dialog_close',
+          {
+            dialog_id: String(dialog_id),
+            dialog_name:
+              dialog_name === undefined ? undefined : String(dialog_name),
+            reason,
+          },
+          { parentEventId: openEventId ?? null }
+        )
+    );
     installButtonTracking(
       resolveProductButton,
       properties => posthog.capture('button_click', properties)?.uuid,
