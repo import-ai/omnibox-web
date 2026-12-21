@@ -9,7 +9,6 @@ import { useDrop } from 'react-dnd';
 import { NativeTypes } from 'react-dnd-html5-backend';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
 
 import { usePaywall } from '@/components/paywall/paywallContext';
@@ -18,6 +17,7 @@ import type { ResourceMeta } from '@/interface';
 import { currentClickId, trackProductAction } from '@/lib/buttonInteraction';
 import { normalizeResourceMeta } from '@/lib/resourceMeta';
 import { cn } from '@/lib/utils';
+import { chatErrorToast } from '@/lib/VisibleChatError';
 import DecisionInput from '@/page/chat/chat-input/DecisionInput';
 import {
   ApprovalMode,
@@ -249,7 +249,7 @@ export default function ChatArea(props: IProps) {
         CHAT_IMAGE_TYPES.includes(file.type)
       );
       if (accepted.length !== files.length)
-        toast.error(t('chat.image.unsupported_format'));
+        chatErrorToast(t('chat.image.unsupported_format'));
       const added = accepted.map(file => ({
         id: `composer-image-${uuidv4()}`,
         name: file.name,

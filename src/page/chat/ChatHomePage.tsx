@@ -195,7 +195,7 @@ export default function ChatHomePage() {
       const conversation = await http.post<ConversationEntity>(
         `/namespaces/${namespaceId}/conversations`,
         undefined,
-        { posthogEventId }
+        { posthogEventId, chatDisplay: { requestId: businessRequestId } }
       );
       const payload = {
         ...(businessRequestId && { businessRequestId }),

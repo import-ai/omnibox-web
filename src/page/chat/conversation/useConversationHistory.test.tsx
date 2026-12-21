@@ -109,7 +109,10 @@ describe('useConversationHistory refresh', () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_leaf_id: 'server-1' } }
+      {
+        chatDisplay: { chatId: 'conversation-a' },
+        params: { branch_leaf_id: 'server-1' },
+      }
     );
   });
   it('retains final timing when lazy details replay an earlier running snapshot', async () => {

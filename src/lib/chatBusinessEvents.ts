@@ -4,6 +4,11 @@ import { v4 as uuid } from 'uuid';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import { captureBusiness } from './businessEvents';
+import {
+  bindErrorMessage,
+  restoreErrorAttempt,
+  startErrorAttempt,
+} from './chatDisplay';
 
 interface Attempt {
   conversation: string;
@@ -47,6 +52,7 @@ export function beginChat(
   const attempts = pending();
   const existing = attempts[id];
   if (existing) {
+    restoreErrorAttempt(id, existing.fields);
     if (conversation && existing.conversation !== conversation) {
       existing.conversation = conversation;
       store(attempts);
@@ -60,6 +66,7 @@ export function beginChat(
     surface,
     click_event_id: posthogEventId,
   };
+  startErrorAttempt(id, fields);
   attempts[id] = { conversation, fields };
   store(attempts);
   captureBusiness('ai_conversation_started', {
@@ -77,6 +84,8 @@ export function bindChatMessage(
   const attempts = pending();
   const attempt = attempts[id];
   if (attempt) {
+    restoreErrorAttempt(id, attempt.fields);
+    bindErrorMessage(id, message);
     attempt[role === 'user' ? 'userMessage' : 'assistantMessage'] = message;
     store(attempts);
   }
@@ -91,6 +100,8 @@ export function finishChat(
   const attempts = pending();
   const attempt = attempts[id];
   if (!attempt) return;
+  restoreErrorAttempt(id, attempt.fields);
+  bindErrorMessage(id, attempt.assistantMessage ?? attempt.userMessage);
   delete attempts[id];
   store(attempts);
   captureBusiness(`ai_conversation_${status}`, {

@@ -243,7 +243,10 @@ describe('useContext conversation cache failures', () => {
     });
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_node_id: 'message-a' }, mute: true }
+      {
+        params: { branch_node_id: 'message-a' },
+        mute: true,
+      }
     );
     expect(mockResumeStart).toHaveBeenCalledTimes(1);
   });
@@ -283,7 +286,10 @@ describe('useContext conversation cache failures', () => {
     expect(mockResumeDestroy).toHaveBeenCalledTimes(1);
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_node_id: 'message-a' }, mute: true }
+      {
+        params: { branch_node_id: 'message-a' },
+        mute: true,
+      }
     );
   });
 
@@ -623,7 +629,10 @@ describe('useContext conversation cache failures', () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_node_id: 'message-a' }, mute: true }
+      {
+        params: { branch_node_id: 'message-a' },
+        mute: true,
+      }
     );
     const [rejectCall, askCall] = jest.mocked(ask).mock.calls;
     expect(rejectCall[5]).toBe('interrupt-x');
@@ -717,7 +726,18 @@ describe('useContext conversation cache failures', () => {
 
     expect(error).toEqual(expect.objectContaining({ stopped: false }));
     expect(jest.mocked(ask)).toHaveBeenCalledTimes(1);
-    expect(mockToastError).toHaveBeenCalledWith('chat.decision.reject_failed');
+    expect(mockToastError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({
+          children: 'chat.decision.reject_failed',
+          data: expect.objectContaining({
+            surface: 'toast',
+            text: 'chat.decision.reject_failed',
+          }),
+        }),
+      }),
+      undefined
+    );
     expect(
       mockGet.mock.calls.filter(
         ([, config]) => config?.params?.branch_node_id === 'interrupt'
@@ -916,7 +936,10 @@ describe('useContext conversation cache failures', () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_leaf_id: 'answer-2' }, mute: true }
+      {
+        params: { branch_leaf_id: 'answer-2' },
+        mute: true,
+      }
     );
     expect(context().conversation.mapping['answer-2']).toBeDefined();
     expect(context().conversation.current_node).toBe(before);
@@ -1356,7 +1379,7 @@ describe('useContext conversation cache failures', () => {
     });
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: {} }
+      { chatDisplay: { chatId: 'conversation-a' }, params: {} }
     );
     expect(
       mockGet.mock.calls.some(
@@ -2044,7 +2067,18 @@ describe('useContext conversation cache failures', () => {
     });
     expect(error).toBeInstanceOf(PendingDecisionNotRejected);
     expect(jest.mocked(ask)).toHaveBeenCalledTimes(1);
-    expect(mockToastError).toHaveBeenCalledWith('chat.decision.reject_failed');
+    expect(mockToastError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({
+          children: 'chat.decision.reject_failed',
+          data: expect.objectContaining({
+            surface: 'toast',
+            text: 'chat.decision.reject_failed',
+          }),
+        }),
+      }),
+      undefined
+    );
 
     await act(async () => {
       await context().retryDecision('decision-d');

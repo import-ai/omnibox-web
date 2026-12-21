@@ -133,7 +133,18 @@ describe('uploadConversationImages', () => {
         uploadConversationImage('ns', 'conv', new File(['png'], 'shot.png'))
       ).rejects.toThrow();
       expect(toast.error).toHaveBeenCalledTimes(1);
-      expect(toast.error).toHaveBeenCalledWith('chat.image.upload_failed');
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          props: expect.objectContaining({
+            children: 'chat.image.upload_failed',
+            data: expect.objectContaining({
+              surface: 'toast',
+              text: 'chat.image.upload_failed',
+            }),
+          }),
+        }),
+        undefined
+      );
     }
   );
 

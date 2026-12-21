@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/Button';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/Marker';
 import { Spinner } from '@/components/ui/Spinner';
+import { VisibleChatError } from '@/lib/VisibleChatError';
 import { AgentCredits } from '@/page/chat/agent-credits/AgentCredits';
 import { useAgentCredits } from '@/page/chat/agent-credits/useAgentCredits';
 import ChatArea from '@/page/chat/chat-input';
@@ -190,7 +191,15 @@ export function ConversationFooter({
               className="mb-1 truncate px-3 text-sm text-muted-foreground"
               title={item.error ?? item.query}
             >
-              {t('chat.delivery.send_failed')} · {item.query}
+              <VisibleChatError
+                data={{
+                  text: t('chat.delivery.send_failed'),
+                  surface: 'inline',
+                  chatId: context.conversation.id,
+                  requestId: item.client_request_id,
+                }}
+              />{' '}
+              · {item.query}
             </div>
           ))}
         {creditsEnabled && (

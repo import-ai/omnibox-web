@@ -2,7 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { reportChatErrorDisplay } from '@/lib/chatErrorDisplay';
+import { chatErrorDetails } from '@/lib/chatErrors';
 import { chatErrorKey } from '@/lib/chatErrors';
+import { VisibleChatError } from '@/lib/VisibleChatError';
 
 export interface ChatErrorTextProps {
   error?: unknown;
@@ -60,5 +62,17 @@ export default function ChatErrorText({
     clientState,
   ]);
 
-  return <>{text}</>;
+  return (
+    <VisibleChatError
+      key={JSON.stringify([conversationId, messageId, requestId])}
+      data={{
+        text,
+        surface: 'inline',
+        chatId: conversationId,
+        messageId,
+        requestId,
+        code: chatErrorDetails(error).code,
+      }}
+    />
+  );
 }
