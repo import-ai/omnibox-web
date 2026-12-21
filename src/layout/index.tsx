@@ -55,6 +55,8 @@ import {
 } from './authStorage';
 import { LAST_NAMESPACE_ID_KEY, resolveRootDestination } from './rootRedirect';
 
+const registrationRetryDelaysMs = [5000, 20000, 60000, 180000, 480000];
+
 function clearUserWorkspaceState() {
   clearConversationCache();
   useResourceStore.getState().resetFeaturePreviews();
@@ -332,16 +334,34 @@ export default function Layout() {
       userId: uid,
     });
     let active = true;
-    const retryRegistration = () => {
-      void retryPendingInviteRegistration(uid).then(result => {
+    let timer: number | undefined;
+    let attempt = 0;
+    let inFlight = false;
+    const retryRegistration = async (background = false) => {
+      if (inFlight || !active || localStorage.getItem('uid') !== uid) return;
+      window.clearTimeout(timer);
+      inFlight = true;
+      try {
+        const result = await retryPendingInviteRegistration(uid);
         if (!active || !result || isMiniProgramAuthPath(location.pathname))
           return;
+        if (result === 'retry') {
+          const delay = registrationRetryDelaysMs[attempt++];
+          if (delay !== undefined)
+            timer = window.setTimeout(() => retryRegistration(true), delay);
+          return;
+        }
+        // A delayed success must not interrupt the user's current page.
+        if (background) return;
         markInviteReferralLanding(result.requires_phone_binding);
         if (!isOAuthAuthorization) location.href = '/';
-      });
+      } finally {
+        inFlight = false;
+      }
     };
-    retryRegistration();
-    window.addEventListener('online', retryRegistration);
+    const retryNow = () => void retryRegistration();
+    retryNow();
+    window.addEventListener('online', retryNow);
 
     // Handle extension login - signal extension to close the tab
     const loginFromExtension = localStorage.getItem('extension_login');
@@ -351,7 +371,8 @@ export default function Layout() {
     }
     return () => {
       active = false;
-      window.removeEventListener('online', retryRegistration);
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retryNow);
     };
   }, [uid, isOAuthAuthorization, isMiniProgramAuth, isWechatOaComplete]);
 

@@ -152,7 +152,10 @@ export async function retryPendingInviteRegistration(userId: string) {
     sessionStorage.setItem(key, value);
     sessionStorage.removeItem(storedKey);
   }
-  return (await submitRegistration(pending)).result;
+  const { error, result } = await submitRegistration(pending);
+  if (error && isRetryableInviteRegistrationError(error))
+    return 'retry' as const;
+  return result;
 }
 
 export async function registerInviteAfterLogin(

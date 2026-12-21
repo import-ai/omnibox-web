@@ -162,6 +162,75 @@ describe('Layout authentication storage changes', () => {
     container.remove();
   });
 
+  it.each(['', '123456'])(
+    'recovers after two 503s without reconnecting (code: %s)',
+    async code => {
+      jest.useFakeTimers();
+      const registration = jest.requireActual<
+        typeof import('@/page/inviteReferral/registration')
+      >('@/page/inviteReferral/registration');
+      const retry = jest.mocked(retryPendingInviteRegistration);
+      retry.mockImplementation(registration.retryPendingInviteRegistration);
+      mockHttpGet.mockImplementation(async url =>
+        url === '/config' ? { commercial: true } : []
+      );
+      const endpoint = code
+        ? '/invite-referral/register'
+        : '/invite-referral/activate';
+      const requests = () =>
+        mockHttpPost.mock.calls.filter(([url]) => url === endpoint);
+      const failure = { response: { status: 503 } };
+      mockHttpPost
+        .mockRejectedValueOnce(failure)
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(code ? { requires_phone_binding: true } : null);
+      try {
+        registration.setStoredInviteRegistration({ code, source: 'link' });
+        await registration.registerInviteAfterLogin(true, 'user-a');
+        await act(async () => root.render(<Layout />));
+        expect(requests()).toHaveLength(2);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(4999);
+        });
+        expect(requests()).toHaveLength(2);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1);
+        });
+        expect(requests()).toHaveLength(3);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(60000);
+        });
+        expect(registration.consumeInviteReferralLanding()).toBeNull();
+        expect(retry).toHaveBeenCalledTimes(2);
+        expect(requests()).toHaveLength(3);
+      } finally {
+        retry.mockResolvedValue(null);
+        jest.useRealTimers();
+      }
+    }
+  );
+
+  it.each([true, false])(
+    'bounds retries and stops on account changes (switch: %s)',
+    async switchAccount => {
+      jest.useFakeTimers();
+      const retry = jest
+        .mocked(retryPendingInviteRegistration)
+        .mockResolvedValue('retry');
+      try {
+        await act(async () => root.render(<Layout />));
+        if (switchAccount) localStorage.setItem('uid', 'user-b');
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(900000);
+        });
+        expect(retry).toHaveBeenCalledTimes(switchAccount ? 1 : 6);
+      } finally {
+        retry.mockResolvedValue(null);
+        jest.useRealTimers();
+      }
+    }
+  );
+
   it('does not identify a cached user when session verification fails', async () => {
     mockEstablishServerSession.mockRejectedValue(new Error('unauthorized'));
     await act(async () => root.render(<Layout />));
