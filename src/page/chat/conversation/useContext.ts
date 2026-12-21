@@ -168,6 +168,7 @@ export default function useContext() {
     detachStreamRef.current?.();
     detachStreamRef.current = null;
   }, []);
+  const stoppingRef = useRef<Promise<LatestMessage | undefined> | null>(null);
   const regeneratingRef = useRef(false);
   // Set while a typed message first rejects a pending decision.
   const rejectPhaseRef = useRef<{ rejecting: boolean; stopped: boolean }>(null);
@@ -740,6 +741,8 @@ export default function useContext() {
     retryParentId?: string
   ) => {
     if (!params.query.trim() && !params.decisions?.length) return;
+    const stopping = stoppingRef.current;
+    const stoppedLeaf = stopping ? await stopping : undefined;
     if (retryId || params.decisions?.length) {
       const parentId = retryId ? retryParentId : messages.at(-1)?.id;
       const outcome = await sendTurn(params, parentId, { retryId });
@@ -748,6 +751,7 @@ export default function useContext() {
       return;
     }
     if (
+      !stopping &&
       mergedLoading &&
       (FORCE_ASK || params.mode === ChatMode.ASK) &&
       !messages.at(-1)?.attrs?.tool_call?.interrupts?.length
@@ -757,8 +761,8 @@ export default function useContext() {
     }
     // A failed local message is not a place to continue from.
     const base = lastServerMessage(messages);
-    let leaf = latestMessageOf(base, conversation.mapping);
-    if (base) {
+    let leaf = stoppedLeaf ?? latestMessageOf(base, conversation.mapping);
+    if (base && !stoppedLeaf) {
       const latest = await history.latestBelow(base.id).catch(() => undefined);
       // A question another client is still answering is neither shown nor
       // replied to: the view stays here, and the server waits for that reply
@@ -1208,6 +1212,11 @@ export default function useContext() {
       rejectPhaseRef.current.stopped = true;
       return;
     }
+    if (stoppingRef.current)
+      return stoppingRef.current.then(
+        () => undefined,
+        () => undefined
+      );
     const cancel = askAbortRef.current;
     const edit = editTransportRef.current;
     const editStopTarget =
@@ -1217,7 +1226,7 @@ export default function useContext() {
           edit.outcome.requestId)
         : undefined;
     askAbortRef.current = null;
-    try {
+    const stopping = (async () => {
       await stopStream({
         cancel,
         cancelUrl: `/namespaces/${namespaceId}/wizard/stream/cancel`,
@@ -1227,9 +1236,26 @@ export default function useContext() {
         setLoading,
       });
       recovery.stop();
+      const base = lastServerMessage(messages);
+      if (
+        base?.message.role === OpenAIMessageRole.USER &&
+        !base.attrs?.tool_call?.decisions?.length
+      ) {
+        const leaf = await history.syncBelow(base.id);
+        if (!leaf || isQuestion(leaf))
+          throw new Error('Stop has no confirmed reply');
+        return leaf;
+      }
+      return undefined;
+    })();
+    stoppingRef.current = stopping;
+    try {
+      await stopping;
     } catch {
       toast.error(t('chat.stop_failed'));
       void recovery.recover({ force: true });
+    } finally {
+      if (stoppingRef.current === stopping) stoppingRef.current = null;
     }
   };
 
