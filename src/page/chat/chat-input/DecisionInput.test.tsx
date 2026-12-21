@@ -4,7 +4,10 @@ import { act, type ButtonHTMLAttributes } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import * as buttons from '@/lib/buttonInteraction';
+
 import DecisionInput from './DecisionInput';
+import type { ApprovalMode } from './types';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -45,17 +48,21 @@ describe('DecisionInput keyboard shortcuts', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     act(() => root.unmount());
     container.remove();
     sendButton.remove();
   });
 
-  async function render(sendMessage: jest.Mock) {
+  async function render(
+    sendMessage: jest.Mock,
+    approvalMode: ApprovalMode = 'manual'
+  ) {
     await act(async () =>
       root.render(
         <DecisionInput
           interrupts={interrupts as never}
-          approvalMode="manual"
+          approvalMode={approvalMode}
           sendMessage={sendMessage}
         />
       )
@@ -69,6 +76,33 @@ describe('DecisionInput keyboard shortcuts', () => {
       );
     });
   }
+
+  it('uses the event that submits a manual decision', async () => {
+    jest.spyOn(buttons, 'currentClickId').mockReturnValue('approve-click');
+    const sendMessage = jest.fn();
+    await render(sendMessage);
+    const approve = [...container.querySelectorAll('button')].find(button =>
+      button.textContent?.includes('chat.decision.approve')
+    )!;
+    act(() => approve.click());
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decisions: [{ type: 'approve' }],
+        posthogEventId: 'approve-click',
+      })
+    );
+  });
+
+  it('does not borrow a click when auto-approving', async () => {
+    const click = jest
+      .spyOn(buttons, 'currentClickId')
+      .mockReturnValue('unrelated');
+    const sendMessage = jest.fn();
+    await render(sendMessage, 'auto_approve');
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0][0]).not.toHaveProperty('posthogEventId');
+    expect(click).not.toHaveBeenCalled();
+  });
 
   it('ignores Enter and Space pressed on a focused composer control', async () => {
     const sendMessage = jest.fn();
@@ -86,8 +120,11 @@ describe('DecisionInput keyboard shortcuts', () => {
     await render(sendMessage);
 
     (document.activeElement as HTMLElement | null)?.blur();
+    const track = jest.spyOn(buttons, 'trackProductAction');
     press('Enter');
 
+    expect(track).not.toHaveBeenCalled();
+    expect(sendMessage.mock.calls[0][0]).not.toHaveProperty('posthogEventId');
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ decisions: [{ type: 'approve' }] })
     );

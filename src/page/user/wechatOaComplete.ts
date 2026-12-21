@@ -323,16 +323,7 @@ export function getWechatJssdk(): WechatJssdk | undefined {
   return (window as unknown as { wx?: WechatJssdk }).wx;
 }
 
-/** WeChat's mini program web-view, where wx.closeWindow is not available. */
-export function isMiniProgramEnvironment(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return false;
-  }
-  const environment = (window as unknown as { __wxjs_environment?: unknown })
-    .__wxjs_environment;
-  if (environment === 'miniprogram') return true;
-  return /miniProgram/i.test(navigator.userAgent);
-}
+export { isMiniProgramEnvironment } from '@/lib/miniProgram';
 
 let wechatJssdkPromise: Promise<void> | null = null;
 
