@@ -1,10 +1,13 @@
 import { captureAtomic } from './atomicEvents';
+import { currentProductPage, pageNames } from './pageViews';
 
 type View = {
   elementId: string;
   viewId: string;
   parentEventId?: string;
   start: number;
+  /** The page the element was shown on; views can end after it changes. */
+  page?: string;
 };
 
 const views = new Map<Element, View>();
@@ -25,6 +28,10 @@ function end(el: Element, unload = false) {
       visible_ms: ended - view.start,
       started_at: new Date(view.start).toISOString(),
       ended_at: new Date(ended).toISOString(),
+      ...(view.page && {
+        page_id: view.page,
+        page_name: pageNames[view.page as keyof typeof pageNames],
+      }),
     },
     { parentEventId: view.parentEventId ?? null, unload }
   );
@@ -66,7 +73,13 @@ export function startElementView(
     for (const entry of entries)
       if (!entry.isIntersecting || !entry.target.isConnected) end(entry.target);
   });
-  views.set(el, { elementId, viewId, parentEventId, start: Date.now() });
+  views.set(el, {
+    elementId,
+    viewId,
+    parentEventId,
+    start: Date.now(),
+    page: currentProductPage(),
+  });
   observer.observe(el);
 }
 

@@ -83,3 +83,17 @@ it('ends a view when it scrolls out, is removed, or the page hides', () => {
     ],
   ]);
 });
+
+it('reports the page the element was shown on after the page changes', () => {
+  document.body.innerHTML = '<a id="a"></a>';
+  const a = document.getElementById('a')!;
+  startElementView(a, 'referral_entry', 'exp-a');
+  history.pushState({}, '', '/next');
+  a.remove();
+  sweepElementViews();
+  expect(capture.mock.calls[0][1]).toMatchObject({
+    element_id: 'referral_entry',
+    page_id: 'chat_home_page',
+    page_name: '对话首页',
+  });
+});
