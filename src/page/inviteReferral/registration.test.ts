@@ -1,7 +1,10 @@
 /** @jest-environment jsdom */
 
 import { captureBusiness } from '@/lib/businessEvents';
-import { registerInviteReferral } from '@/service/inviteReferral';
+import {
+  activateNewcomerGift,
+  registerInviteReferral,
+} from '@/service/inviteReferral';
 
 import {
   consumeInviteReferralLanding,
@@ -22,6 +25,7 @@ jest.mock('@/lib/businessEvents', () => ({
 }));
 
 jest.mock('@/service/inviteReferral', () => ({
+  activateNewcomerGift: jest.fn(),
   registerInviteReferral: jest.fn(),
 }));
 
@@ -31,6 +35,8 @@ describe('invite referral registration policy', () => {
   beforeEach(() => {
     sessionStorage.clear();
     localStorage.clear();
+    localStorage.setItem('uid', 'user-1');
+    jest.mocked(activateNewcomerGift).mockReset();
     mockedRegisterInviteReferral.mockReset();
     jest.mocked(captureBusiness).mockClear();
   });
@@ -58,10 +64,12 @@ describe('invite referral registration policy', () => {
     ).toBe(false);
   });
 
-  it('skips invite registration for a new user without a code', async () => {
+  it('activates a gift without redirecting a new user without a code', async () => {
     await expect(registerInviteAfterLogin(true, 'user-1')).resolves.toEqual({
       result: null,
     });
+    expect(activateNewcomerGift).toHaveBeenCalledWith('user-1');
+    expect(consumeInviteReferralLanding()).toBeNull();
     expect(mockedRegisterInviteReferral).not.toHaveBeenCalled();
   });
 
@@ -79,6 +87,7 @@ describe('invite referral registration policy', () => {
     await expect(registerInviteAfterLogin(false, 'user-1')).resolves.toEqual({
       result: null,
     });
+    expect(activateNewcomerGift).not.toHaveBeenCalled();
     expect(getStoredInviteRegistration()).toEqual({
       code: '',
       source: 'manual',
@@ -142,5 +151,71 @@ describe('invite referral registration policy', () => {
     await registerInviteAfterLogin(true, 'user-1');
     expect(getStoredInviteRegistration().code).toBe('');
     expect(await retryPendingInviteRegistration('user-1')).toBeNull();
+  });
+
+  it('retains the original attribution on timeout, including across account changes', async () => {
+    setStoredInviteRegistration({ code: '123456', source: 'qr_code' });
+    mockedRegisterInviteReferral.mockRejectedValueOnce({
+      code: 'ECONNABORTED',
+    });
+    await registerInviteAfterLogin(true, 'user-1');
+    localStorage.setItem('uid', 'user-2');
+    await retryPendingInviteRegistration('user-2');
+    await retryPendingInviteRegistration('user-1');
+    expect(mockedRegisterInviteReferral).toHaveBeenCalledTimes(1);
+    localStorage.setItem('uid', 'user-1');
+    await retryPendingInviteRegistration('user-1');
+    expect(mockedRegisterInviteReferral).toHaveBeenCalledTimes(2);
+    expect(mockedRegisterInviteReferral).toHaveBeenLastCalledWith(
+      '123456',
+      'qr_code'
+    );
+    expect(activateNewcomerGift).not.toHaveBeenCalled();
+  });
+  it('retries only the gift after a definitive invalid code', async () => {
+    setStoredInviteRegistration({ code: '123456', source: 'link' });
+    mockedRegisterInviteReferral.mockRejectedValueOnce({
+      response: { status: 400, data: { code: 'INVITE_CODE_INVALID' } },
+    });
+    jest
+      .mocked(activateNewcomerGift)
+      .mockRejectedValueOnce({ code: 'ERR_NETWORK' });
+    await registerInviteAfterLogin(true, 'user-1');
+    expect(await retryPendingInviteRegistration('user-1')).toBeNull();
+    await retryPendingInviteRegistration('user-1');
+    expect(mockedRegisterInviteReferral).toHaveBeenCalledTimes(1);
+    expect(activateNewcomerGift).toHaveBeenCalledTimes(2);
+  });
+  it('expires a failed gift signup after fifteen minutes', async () => {
+    jest
+      .mocked(activateNewcomerGift)
+      .mockRejectedValueOnce({ response: { status: 503 } });
+    await registerInviteAfterLogin(true, 'user-1');
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 900000);
+    try {
+      await retryPendingInviteRegistration('user-1');
+    } finally {
+      clock.mockRestore();
+    }
+    expect(activateNewcomerGift).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the gift when the account changes during enrollment', async () => {
+    jest.mocked(activateNewcomerGift).mockImplementationOnce(async () => {
+      localStorage.setItem('uid', 'user-2');
+    });
+    await registerInviteAfterLogin(true, 'user-1');
+    await retryPendingInviteRegistration('user-2');
+    expect(activateNewcomerGift).toHaveBeenCalledTimes(1);
+    localStorage.setItem('uid', 'user-1');
+    await retryPendingInviteRegistration('user-1');
+    expect(activateNewcomerGift).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not replay the signup while the layout observes new credentials', async () => {
+    const signup = registerInviteAfterLogin(true, 'user-1');
+    await retryPendingInviteRegistration('user-1');
+    await signup;
+    expect(activateNewcomerGift).toHaveBeenCalledTimes(1);
   });
 });

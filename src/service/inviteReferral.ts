@@ -87,6 +87,27 @@ export function validateInviteCode(inviteCode: string) {
 
 const taskHeaders = { 'X-Invite-Tasks-Version': '2' };
 
+const signupOptions = {
+  mute: true,
+  skipAuthRedirect: true,
+  headers: taskHeaders,
+  timeout: 2500,
+};
+
+export async function activateNewcomerGift(userId: string) {
+  const config = await http.get('/config', {
+    mute: true,
+    skipAuthRedirect: true,
+    timeout: 1500,
+  });
+  if (!config.commercial || localStorage.getItem('uid') !== userId) return;
+  await http.post(
+    '/invite-referral/activate',
+    { user_id: userId },
+    signupOptions
+  );
+}
+
 export function registerInviteReferral(
   inviteCode: string,
   source: InviteSource
@@ -97,7 +118,7 @@ export function registerInviteReferral(
       invite_code: inviteCode,
       source,
     },
-    { mute: true, headers: taskHeaders }
+    signupOptions
   );
 }
 

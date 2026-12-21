@@ -332,12 +332,16 @@ export default function Layout() {
       userId: uid,
     });
     let active = true;
-    void retryPendingInviteRegistration(uid).then(result => {
-      if (!active || !result || isMiniProgramAuthPath(location.pathname))
-        return;
-      markInviteReferralLanding(result.requires_phone_binding);
-      if (!isOAuthAuthorization) location.href = '/';
-    });
+    const retryRegistration = () => {
+      void retryPendingInviteRegistration(uid).then(result => {
+        if (!active || !result || isMiniProgramAuthPath(location.pathname))
+          return;
+        markInviteReferralLanding(result.requires_phone_binding);
+        if (!isOAuthAuthorization) location.href = '/';
+      });
+    };
+    retryRegistration();
+    window.addEventListener('online', retryRegistration);
 
     // Handle extension login - signal extension to close the tab
     const loginFromExtension = localStorage.getItem('extension_login');
@@ -347,6 +351,7 @@ export default function Layout() {
     }
     return () => {
       active = false;
+      window.removeEventListener('online', retryRegistration);
     };
   }, [uid, isOAuthAuthorization, isMiniProgramAuth, isWechatOaComplete]);
 

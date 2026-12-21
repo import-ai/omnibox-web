@@ -2,9 +2,13 @@ import type {
   InviteRegistrationResult,
   InviteSource,
 } from '@/service/inviteReferral';
-import { registerInviteReferral } from '@/service/inviteReferral';
+import {
+  activateNewcomerGift,
+  registerInviteReferral,
+} from '@/service/inviteReferral';
 
 import {
+  isInvalidInviteCodeError,
   isRetryableInviteRegistrationError,
   shouldRegisterInvite,
 } from './registrationPolicy';
@@ -81,75 +85,94 @@ export function clearInvitePhoneBinding() {
   sessionStorage.removeItem(INVITE_PHONE_BINDING_KEY);
 }
 
-function readPendingRegistration(): PendingInviteRegistration | null {
-  const value = sessionStorage.getItem(PENDING_REGISTRATION_KEY);
-  if (!value) return null;
-  try {
-    return JSON.parse(value) as PendingInviteRegistration;
-  } catch {
-    sessionStorage.removeItem(PENDING_REGISTRATION_KEY);
-    return null;
-  }
+// The layout can observe a credential change before the signup callback finishes.
+const signingUp = new Set<string>();
+
+function pendingKey(userId: string) {
+  return PENDING_REGISTRATION_KEY + ':' + userId;
 }
 
-async function submitPendingRegistration(
-  pending: PendingInviteRegistration,
-  userId: string
-) {
-  if (pending.userId !== userId || pending.expiresAt <= Date.now()) {
-    sessionStorage.removeItem(PENDING_REGISTRATION_KEY);
-    return null;
+async function submitRegistration(pending: PendingInviteRegistration): Promise<{
+  error?: unknown;
+  result: InviteRegistrationResult | null;
+}> {
+  const { userId, expiresAt, source } = pending;
+  const key = pendingKey(userId);
+  const current = () => localStorage.getItem('uid') === userId;
+  if (expiresAt <= Date.now()) {
+    sessionStorage.removeItem(key);
+    return { result: null };
   }
-  const result = await registerInviteReferral(pending.code, pending.source);
-  sessionStorage.removeItem(PENDING_REGISTRATION_KEY);
-  return result;
+  if (!current()) return { result: null };
+  try {
+    let result: InviteRegistrationResult | null = null;
+    if (pending.code) {
+      try {
+        result = await registerInviteReferral(pending.code, source);
+      } catch (error) {
+        // Ambiguous failures must keep the original attribution.
+        if (!isInvalidInviteCodeError(error)) throw error;
+        pending.code = '';
+        sessionStorage.setItem(key, JSON.stringify(pending));
+      }
+    }
+    if (!pending.code && current()) await activateNewcomerGift(userId);
+    if (current()) sessionStorage.removeItem(key);
+    return { result: current() ? result : null };
+  } catch (error) {
+    if (current() && !isRetryableInviteRegistrationError(error)) {
+      sessionStorage.removeItem(key);
+    }
+    return { error, result: null };
+  }
 }
 
 export async function retryPendingInviteRegistration(userId: string) {
-  const pending = readPendingRegistration();
-  if (!pending) return null;
+  if (signingUp.has(userId)) return null;
+  const key = pendingKey(userId);
+  const storedKey = sessionStorage.getItem(key)
+    ? key
+    : PENDING_REGISTRATION_KEY;
+  const value = sessionStorage.getItem(storedKey);
+  if (!value) return null;
+  let pending: PendingInviteRegistration;
   try {
-    return await submitPendingRegistration(pending, userId);
-  } catch (error) {
-    if (!isRetryableInviteRegistrationError(error)) {
-      sessionStorage.removeItem(PENDING_REGISTRATION_KEY);
-    }
+    pending = JSON.parse(value);
+  } catch {
+    sessionStorage.removeItem(storedKey);
     return null;
   }
+  if (
+    pending?.userId !== userId ||
+    typeof pending.code !== 'string' ||
+    !Number.isFinite(pending.expiresAt)
+  )
+    return null;
+  if (storedKey !== key) {
+    sessionStorage.setItem(key, value);
+    sessionStorage.removeItem(storedKey);
+  }
+  return (await submitRegistration(pending)).result;
 }
 
 export async function registerInviteAfterLogin(
   isNewUser: boolean,
   userId: string
-): Promise<{
-  error?: unknown;
-  result: InviteRegistrationResult | null;
-}> {
+) {
   const { code, source } = getStoredInviteRegistration();
-  if (!shouldRegisterInvite(isNewUser, code)) {
-    // Do not let an existing user's invite attribution leak into a later
-    // registration in the same browser session.
-    setStoredInviteRegistration({ code: '', source: 'manual' });
-    return { result: null };
-  }
+  setStoredInviteRegistration({ code: '', source: 'manual' });
+  if (!isNewUser || !userId) return { result: null };
+  const pending = {
+    code: shouldRegisterInvite(isNewUser, code) ? code : '',
+    source,
+    userId,
+    expiresAt: Date.now() + ATTRIBUTION_WINDOW_MS,
+  };
+  sessionStorage.setItem(pendingKey(userId), JSON.stringify(pending));
+  signingUp.add(userId);
   try {
-    setStoredInviteRegistration({ code: '', source: 'manual' });
-    const result = await registerInviteReferral(code, source);
-    sessionStorage.removeItem(INVITE_CODE_KEY);
-    sessionStorage.removeItem(INVITE_SOURCE_KEY);
-    return { result };
-  } catch (error) {
-    if (isRetryableInviteRegistrationError(error) && userId) {
-      sessionStorage.setItem(
-        PENDING_REGISTRATION_KEY,
-        JSON.stringify({
-          code,
-          expiresAt: Date.now() + ATTRIBUTION_WINDOW_MS,
-          source,
-          userId,
-        } satisfies PendingInviteRegistration)
-      );
-    }
-    return { error, result: null };
+    return await submitRegistration(pending);
+  } finally {
+    signingUp.delete(userId);
   }
 }

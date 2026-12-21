@@ -49,7 +49,8 @@ jest.mock('./InviteShareDialog', () => ({ InviteShareDialog: () => null }));
 jest.mock('./InviteTaskBindDialogs', () => ({
   InviteTaskBindDialogs: () => null,
 }));
-jest.mock('./CreditsHelp', () => ({ CreditsHelp: () => null }));
+
+jest.mock('@/components/omnibox/Dialog', () => ({ Dialog: () => null }));
 jest.mock('./InvitePhoneBindingDialog', () => ({
   InvitePhoneBindingDialog: ({ onBound }: { onBound: () => void }) => (
     <button id="bind" onClick={onBound} />
@@ -163,5 +164,33 @@ test.each(['success', 'failure'])(
     } finally {
       window.removeEventListener(overviewUpdated, listener);
     }
+  }
+);
+
+test.each([true, false])(
+  'only an organic OA credit reward has a help button (gift=%s)',
+  async gift => {
+    const data = snapshot('pending');
+    const tasks = data.newcomer_tasks!;
+    tasks.audience = gift ? 'activation' : 'invitee';
+    tasks.items = [
+      {
+        title: 'OA',
+        task_code: 'wechat_oa_followed',
+        status: 'pending',
+        action: 'wechat_oa_binding',
+        reward_text: gift ? '100' : '31 days',
+        reward_credits: gift ? 100 : undefined,
+      },
+    ];
+    fetchOverview.mockResolvedValue(data);
+    await act(async () => root.render(<InviteReferralContent />));
+    expect(host.textContent).toContain(
+      gift ? 'inviteReferral.tasks.giftTitle' : 'inviteReferral.tasks.title'
+    );
+    expect(task().disabled).toBe(false);
+    expect(
+      host.querySelectorAll('[data-product-button="credits_help"]')
+    ).toHaveLength(gift ? 1 : 0);
   }
 );
