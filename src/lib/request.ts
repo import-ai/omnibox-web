@@ -25,6 +25,7 @@ import {
   captureAtomic,
   httpRoute,
   isAtomicRequest,
+  isPageUnloading,
   requestOutcome,
 } from './atomicEvents';
 import { failAction } from './businessEvents';
@@ -80,7 +81,7 @@ function endAtomicRequest(
           : requestOutcome(error)),
       duration_ms: performance.now() - started.start,
     },
-    { parentEventId: started.parent ?? null }
+    { parentEventId: started.parent ?? null, unload: isPageUnloading() }
   );
 }
 

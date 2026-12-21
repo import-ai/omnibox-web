@@ -266,10 +266,33 @@ export function isAtomicRequest(method: string, url: string) {
   );
 }
 
+let unloadingSince: number | undefined;
+if (typeof window !== 'undefined') {
+  const markUnloading = () => {
+    unloadingSince = Date.now();
+  };
+  window.addEventListener('beforeunload', markUnloading);
+  window.addEventListener('pagehide', markUnloading);
+  window.addEventListener('pageshow', () => {
+    unloadingSince = undefined;
+  });
+}
+
+/**
+ * Whether the page is being left. A navigation can cancel in-flight requests
+ * before `pagehide` fires, so this starts at `beforeunload`. The flag expires
+ * in case the navigation turned into a download and the page stayed.
+ */
+export function isPageUnloading() {
+  return unloadingSince !== undefined && Date.now() - unloadingSince < 10_000;
+}
+
 export function requestOutcome(error: unknown): {
   outcome: 'error' | 'aborted' | 'timeout';
   error_type: string;
 } {
+  if (isPageUnloading())
+    return { outcome: 'aborted', error_type: 'page_unload' };
   const err = error as { name?: string; code?: string } | undefined;
   if (
     err?.name === 'AbortError' ||

@@ -1,7 +1,12 @@
 import { behaviorRequestHeaders } from '@/lib/behaviorRequest';
 import { chatErrorDetails, isChatCancellation } from '@/lib/chatErrors';
 
-import { captureAtomic, httpRoute, requestOutcome } from './atomicEvents';
+import {
+  captureAtomic,
+  httpRoute,
+  isPageUnloading,
+  requestOutcome,
+} from './atomicEvents';
 import { currentClickId } from './buttonInteraction';
 import { posthogEventHeaders } from './posthogEvent';
 
@@ -165,7 +170,7 @@ export function createStreamTransport(
                   : requestOutcome(failure)),
             duration_ms: performance.now() - started,
           },
-          { parentEventId: posthogEventId ?? null }
+          { parentEventId: posthogEventId ?? null, unload: isPageUnloading() }
         );
       }
     },

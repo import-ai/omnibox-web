@@ -6,6 +6,7 @@ import {
   captureAtomic,
   httpRoute,
   isAtomicRequest,
+  isPageUnloading,
   observePageActivity,
   requestOutcome,
 } from './atomicEvents';
@@ -135,6 +136,23 @@ it('covers writes only and classifies failures', () => {
     error_type: 'err_network',
   });
   expect(requestOutcome(new Error('x')).error_type).toBe('unknown');
+});
+
+it('treats requests cut off by leaving the page as aborted', () => {
+  jest.useFakeTimers({ now: 1_000 });
+  window.dispatchEvent(new Event('beforeunload'));
+  expect(isPageUnloading()).toBe(true);
+  expect(requestOutcome({ code: 'STREAM_READ_FAILED' })).toEqual({
+    outcome: 'aborted',
+    error_type: 'page_unload',
+  });
+  window.dispatchEvent(new Event('pageshow'));
+  expect(isPageUnloading()).toBe(false);
+  window.dispatchEvent(new Event('pagehide'));
+  jest.advanceTimersByTime(10_000);
+  expect(isPageUnloading()).toBe(false);
+  expect(requestOutcome({ code: 'ERR_NETWORK' }).outcome).toBe('error');
+  jest.useRealTimers();
 });
 
 it('records one active segment per visible, focused stretch', () => {
