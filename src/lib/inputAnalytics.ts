@@ -84,7 +84,7 @@ function onChange(event: Event) {
         : undefined);
   // Free text has no dictionary value and stays out of analytics.
   if (value === undefined) return;
-  captureElementValue(el.dataset.atomicInput!, value, focus?.eventId);
+  captureElementValue(el.dataset.atomicInput!, value, focus?.eventId ?? null);
 }
 
 function onInvalid(event: Event) {
@@ -94,16 +94,19 @@ function onInvalid(event: Event) {
   if (el && rule) captureValidationFailure(el.dataset.atomicInput!, rule);
 }
 
-/** For custom controls that do not fire DOM `change`. */
+/**
+ * For custom controls that do not fire DOM `change`. Omit the parent to link
+ * the change to the click that is being handled.
+ */
 export function captureElementValue(
   elementId: string,
   value: string | boolean,
-  parentEventId?: string
+  parentEventId?: string | null
 ) {
   return captureAtomic(
     'element_value_changed',
     { element_id: elementId, value },
-    { parentEventId: parentEventId ?? null }
+    { parentEventId }
   );
 }
 
@@ -138,4 +141,33 @@ export function observeElementInputs() {
     document.removeEventListener('change', onChange, options);
     document.removeEventListener('invalid', onInvalid, options);
   };
+}
+
+type FieldError = { type?: unknown } | undefined;
+
+/**
+ * Reports schema failures of a submitted form, one per field. The element ID
+ * is `<page_id>_<field>_input`; only the failed rule is sent, never the value.
+ */
+export function captureFormInvalid(
+  pageId: string,
+  errors: Record<string, FieldError>,
+  values: Record<string, unknown>,
+  parentEventId?: string
+) {
+  for (const [field, error] of Object.entries(errors)) {
+    if (!error) continue;
+    const value = values[field];
+    const rule =
+      value === undefined || value === null || String(value).trim() === ''
+        ? 'empty'
+        : error.type === 'too_big' || error.type === 'maxLength'
+          ? 'too_long'
+          : 'format';
+    captureAtomic(
+      'element_validation_failed',
+      { element_id: `${pageId}_${field}_input`, rule },
+      { parentEventId: parentEventId ?? null }
+    );
+  }
 }

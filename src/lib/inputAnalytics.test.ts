@@ -2,6 +2,8 @@
 import posthog from 'posthog-js';
 
 import {
+  captureElementValue,
+  captureFormInvalid,
   captureValidationFailure,
   inputType,
   observeElementInputs,
@@ -112,4 +114,51 @@ it('maps input and validity types', () => {
   );
   expect(validationRule({ tooLong: true } as ValidityState)).toBe('too_long');
   expect(validationRule({} as ValidityState)).toBeUndefined();
+});
+
+it('reports each failed form field with its rule and the submit click', () => {
+  captureFormInvalid(
+    'login_page',
+    {
+      email: { type: 'too_small' },
+      password: { type: 'too_small' },
+      phone: { type: 'too_big' },
+      code: undefined,
+    },
+    { email: ' ', password: 'short', phone: '1'.repeat(30) },
+    'submit-click'
+  );
+  captureElementValue('settings_font_select', 'serif');
+  expect(events()).toEqual([
+    [
+      'element_validation_failed',
+      expect.objectContaining({
+        element_id: 'login_page_email_input',
+        rule: 'empty',
+        parent_event_id: 'submit-click',
+      }),
+    ],
+    [
+      'element_validation_failed',
+      expect.objectContaining({
+        element_id: 'login_page_password_input',
+        rule: 'format',
+      }),
+    ],
+    [
+      'element_validation_failed',
+      expect.objectContaining({
+        element_id: 'login_page_phone_input',
+        rule: 'too_long',
+      }),
+    ],
+    [
+      'element_value_changed',
+      expect.objectContaining({
+        element_id: 'settings_font_select',
+        value: 'serif',
+      }),
+    ],
+  ]);
+  expect(JSON.stringify(events())).not.toContain('short');
 });

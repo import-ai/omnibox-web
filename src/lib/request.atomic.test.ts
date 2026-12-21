@@ -64,7 +64,7 @@ it('records write requests with their route, status and parent click', async () 
   await expect(
     request.put('/user/option', {}, {
       mute: true,
-      adapter: async config =>
+      adapter: async (config: unknown) =>
         Promise.reject(
           Object.assign(new Error('timeout'), { code: 'ECONNABORTED', config })
         ),
