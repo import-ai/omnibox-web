@@ -1,6 +1,12 @@
 import { behaviorRequestHeaders } from '@/lib/behaviorRequest';
 import { chatErrorDetails, isChatCancellation } from '@/lib/chatErrors';
 
+import {
+  captureAtomic,
+  httpRoute,
+  isPageUnloading,
+  requestOutcome,
+} from './atomicEvents';
 import { currentClickId } from './buttonInteraction';
 import { posthogEventHeaders } from './posthogEvent';
 
@@ -61,8 +67,11 @@ export function createStreamTransport(
 
   return {
     start: async () => {
+      if (isAborted) return;
+      const started = performance.now();
+      let status: number | undefined;
+      let failure: unknown;
       try {
-        if (isAborted) return;
         behaviorHeaders ??= behaviorRequestHeaders('POST', url, body);
         const token = localStorage.getItem('token') || '';
         controller = new AbortController();
@@ -89,6 +98,7 @@ export function createStreamTransport(
         }).catch(error => {
           throw networkFailure(error, 'STREAM_CONNECTION_FAILED');
         });
+        status = response.status;
         if (!response.ok) {
           let payload: unknown;
           try {
@@ -141,7 +151,27 @@ export function createStreamTransport(
           }
         }
       } catch (error) {
+        failure = error;
         if (!isAborted) throw error;
+      } finally {
+        captureAtomic(
+          'api_request_ended',
+          {
+            http_request_method: 'POST',
+            http_route: httpRoute(url),
+            http_response_status_code: status,
+            transport: 'stream',
+            ...(isAborted
+              ? { outcome: 'aborted' as const, error_type: 'aborted' }
+              : failure === undefined
+                ? { outcome: 'ok' as const }
+                : status && status >= 400
+                  ? { outcome: 'error' as const, error_type: `http_${status}` }
+                  : requestOutcome(failure)),
+            duration_ms: performance.now() - started,
+          },
+          { parentEventId: posthogEventId ?? null, unload: isPageUnloading() }
+        );
       }
     },
     destroy: () => {

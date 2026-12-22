@@ -1,0 +1,138 @@
+/** @jest-environment jsdom */
+import { ReadableStream } from 'node:stream/web';
+import { TextDecoder, TextEncoder } from 'node:util';
+
+import type { AxiosAdapter } from 'axios';
+import posthog from 'posthog-js';
+
+import request, { http } from './request';
+import { createStreamTransport } from './streamTransport';
+
+jest.mock('posthog-js', () => ({
+  __loaded: true,
+  capture: jest.fn(() => ({ uuid: 'u' })),
+}));
+jest.mock('lodash-es', () => ({
+  isUndefined: (value: unknown) => value === undefined,
+}));
+jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
+jest.mock('i18next', () => ({
+  __esModule: true,
+  default: { t: (key: string) => key },
+}));
+jest.mock('@/const', () => ({ API_BASE_URL: '/api/v1' }));
+jest.mock('@/page/user/util', () => ({ removeGlobalCredential: jest.fn() }));
+jest.mock('@/lib/detectLanguage', () => ({
+  detectBrowserLanguage: () => 'en',
+}));
+Object.assign(globalThis, { TextDecoder, TextEncoder });
+const capture = posthog.capture as jest.Mock;
+const ended = () =>
+  capture.mock.calls
+    .filter(([event]) => event === 'api_request_ended')
+    .map(([, props]) => props);
+
+const ok: AxiosAdapter = async config => ({
+  data: {},
+  status: 201,
+  statusText: 'Created',
+  headers: {},
+  config,
+});
+
+beforeEach(() => capture.mockClear());
+
+it('records write requests with their route, status and parent click', async () => {
+  await http.get('/namespaces/n1/resources', { adapter: ok, mute: true });
+  await http.post(
+    '/namespaces/DfteR9/resources?x=1',
+    {},
+    { adapter: ok, posthogEventId: 'click-1' }
+  );
+  await http.post('/trace', {}, { adapter: ok });
+  await expect(
+    http.delete('/api-keys/Key12', {
+      mute: true,
+      adapter: async config =>
+        Promise.reject({
+          status: 409,
+          response: { status: 409, data: {} },
+          config,
+        }),
+    })
+  ).rejects.toBeTruthy();
+  await expect(
+    request.put('/user/option', {}, {
+      mute: true,
+      adapter: async (config: unknown) =>
+        Promise.reject(
+          Object.assign(new Error('timeout'), { code: 'ECONNABORTED', config })
+        ),
+    } as never)
+  ).rejects.toBeTruthy();
+  expect(
+    ended().map(p => [
+      p.http_request_method,
+      p.http_route,
+      p.http_response_status_code,
+      p.outcome,
+      p.error_type,
+      p.parent_event_id,
+      p.transport,
+    ])
+  ).toEqual([
+    [
+      'POST',
+      '/namespaces/:id/resources',
+      201,
+      'ok',
+      undefined,
+      'click-1',
+      'http',
+    ],
+    ['DELETE', '/api-keys/:id', 409, 'error', 'http_409', undefined, 'http'],
+    ['PUT', '/user/option', undefined, 'timeout', 'timeout', undefined, 'http'],
+  ]);
+  expect(typeof ended()[0].duration_ms).toBe('number');
+});
+
+it('records stream requests once they end', async () => {
+  const encoder = new TextEncoder();
+  globalThis.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {}\n'));
+        controller.close();
+      },
+    }),
+  }) as never;
+  const transport = createStreamTransport(
+    '/api/v1/namespaces/n1/wizard/ask',
+    { conversation_id: 'c' },
+    async () => undefined,
+    '/api/v1/cancel',
+    undefined,
+    'click-2'
+  );
+  await transport.start();
+  globalThis.fetch = jest.fn().mockResolvedValue({
+    ok: false,
+    status: 402,
+    json: async () => ({}),
+  }) as never;
+  await expect(transport.start()).rejects.toBeTruthy();
+  expect(
+    ended().map(p => [
+      p.http_route,
+      p.transport,
+      p.outcome,
+      p.error_type,
+      p.parent_event_id,
+    ])
+  ).toEqual([
+    ['/namespaces/:id/wizard/ask', 'stream', 'ok', undefined, 'click-2'],
+    ['/namespaces/:id/wizard/ask', 'stream', 'error', 'http_402', 'click-2'],
+  ]);
+});
