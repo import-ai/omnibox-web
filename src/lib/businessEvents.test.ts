@@ -242,3 +242,30 @@ test('records the invitation task and copy target without the copied content', (
     }),
   ]);
 });
+
+test('reports a recovered filter code once without sending the error text', () => {
+  beginChat('retry', 'conv', 'conversation');
+  bindChatMessage('retry', 'answer', 'assistant');
+  const page = {
+    current_node: 'answer',
+    mapping: {
+      answer: {
+        id: 'answer',
+        message: { role: 'assistant' },
+        status: 'failed',
+        attrs: {
+          error_code: 'content_filter_output',
+          error_message: 'private',
+        },
+      },
+    },
+  } as unknown as ConversationDetail;
+  reconcileChatHistory('conv', page);
+  reconcileChatHistory('conv', page);
+  expect(events()).toHaveLength(2);
+  expect(events()[1]).toMatchObject({
+    event: 'ai_conversation_failed',
+    error_code: 'content_filter_output',
+  });
+  expect(JSON.stringify(events())).not.toContain('private');
+});
