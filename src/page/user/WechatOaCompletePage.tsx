@@ -27,6 +27,7 @@ import {
   isMiniProgramEnvironment,
   isUnauthorized,
   markHandoffRedeemed,
+  prepareMiniProgramReturn,
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
@@ -35,6 +36,7 @@ import {
   redeemWechatOaHandoff,
   rememberCurrentHandoff,
   restartWechatOaOnboarding,
+  returnToWechatChat,
   storeHandoffToken,
   switchAccountToOnboarding,
   type WechatOaCompleteError,
@@ -45,6 +47,8 @@ import WrapperPage from './WrapperPage';
 
 type PageFailure = WechatOaCompleteError | WechatOaCompletionFailure;
 type RowTone = 'success' | 'warning' | 'error';
+
+const RETURN_REDIRECT_COOLDOWN_MS = 1000;
 
 interface Row {
   tone: RowTone;
@@ -158,6 +162,8 @@ export default function WechatOaCompletePage() {
   const exchangeAbortRef = useRef<AbortController | null>(null);
   const beginning = useRef(false);
   const mountedRef = useRef(false);
+  const returningRef = useRef(false);
+  const returnCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const complete = useCallback(() => {
     if (!token) return Promise.resolve();
@@ -217,7 +223,8 @@ export default function WechatOaCompletePage() {
   }, [token, switching]);
 
   useEffect(() => {
-    if (!miniProgram) void prepareWechatCloseWindow();
+    if (miniProgram) void prepareMiniProgramReturn();
+    else void prepareWechatCloseWindow();
   }, [miniProgram]);
 
   const begin = useCallback(async () => {
@@ -318,6 +325,10 @@ export default function WechatOaCompletePage() {
       mountedRef.current = false;
       exchangeAbortRef.current?.abort();
       exchangeAbortRef.current = null;
+      if (returnCooldownRef.current !== null) {
+        clearTimeout(returnCooldownRef.current);
+        returnCooldownRef.current = null;
+      }
     };
   }, []);
 
@@ -564,6 +575,29 @@ export default function WechatOaCompletePage() {
     };
   };
 
+  const returnToChat = () => {
+    if (!miniProgram) {
+      closeWechatWindow();
+      return;
+    }
+    if (returningRef.current) return;
+    returningRef.current = true;
+    void returnToWechatChat()
+      .catch(() => false)
+      .then(invoked => {
+        if (!mountedRef.current) return;
+        if (!invoked) {
+          returningRef.current = false;
+          return;
+        }
+        returnCooldownRef.current = setTimeout(() => {
+          returnCooldownRef.current = null;
+          if (!mountedRef.current) return;
+          returningRef.current = false;
+        }, RETURN_REDIRECT_COOLDOWN_MS);
+      });
+  };
+
   const showCard = Boolean(result || failure);
 
   return (
@@ -584,11 +618,7 @@ export default function WechatOaCompletePage() {
           </div>
         )}
         <div className="flex w-full flex-col items-center gap-2">
-          <Button
-            className="w-full"
-            type="button"
-            onClick={() => closeWechatWindow()}
-          >
+          <Button className="w-full" type="button" onClick={returnToChat}>
             {t('wechat_oa_onboarding.return_button')}
           </Button>
           <p className="text-xs text-muted-foreground">

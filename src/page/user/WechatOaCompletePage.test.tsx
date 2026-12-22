@@ -16,6 +16,7 @@ import {
   isMiniProgramEnvironment,
   isUnauthorized,
   markHandoffRedeemed,
+  prepareMiniProgramReturn,
   prepareWechatCloseWindow,
   readHandoffFromHistory,
   readHandoffToken,
@@ -24,6 +25,7 @@ import {
   redeemWechatOaHandoff,
   rememberCurrentHandoff,
   restartWechatOaOnboarding,
+  returnToWechatChat,
   storeHandoffToken,
   switchAccountToOnboarding,
 } from './wechatOaComplete';
@@ -79,7 +81,9 @@ jest.mock('./wechatOaComplete', () => ({
   completionFailure: jest.fn(),
   isMiniProgramEnvironment: jest.fn(),
   isUnauthorized: jest.fn(),
+  prepareMiniProgramReturn: jest.fn(),
   prepareWechatCloseWindow: jest.fn(),
+  returnToWechatChat: jest.fn(),
   closeWechatWindow: jest.fn(),
 }));
 
@@ -104,7 +108,9 @@ const mocked = {
   completionFailure: jest.mocked(completionFailure),
   isMiniProgramEnvironment: jest.mocked(isMiniProgramEnvironment),
   isUnauthorized: jest.mocked(isUnauthorized),
+  prepareMiniProgramReturn: jest.mocked(prepareMiniProgramReturn),
   prepareWechatCloseWindow: jest.mocked(prepareWechatCloseWindow),
+  returnToWechatChat: jest.mocked(returnToWechatChat),
   closeWechatWindow: jest.mocked(closeWechatWindow),
 };
 
@@ -165,7 +171,9 @@ describe('WechatOaCompletePage', () => {
     mocked.isMiniProgramEnvironment.mockReturnValue(false);
     mocked.isUnauthorized.mockReturnValue(false);
     mocked.completionFailure.mockReturnValue('unavailable');
+    mocked.prepareMiniProgramReturn.mockResolvedValue(true);
     mocked.prepareWechatCloseWindow.mockResolvedValue(true);
+    mocked.returnToWechatChat.mockResolvedValue(true);
     mocked.closeWechatWindow.mockReturnValue(true);
     mocked.rebindWechatOaOnboarding.mockResolvedValue(linkedBound);
     mocked.restartWechatOaOnboarding.mockResolvedValue({
@@ -907,6 +915,7 @@ describe('WechatOaCompletePage', () => {
     expect(button).toBeTruthy();
     await act(async () => button?.click());
     expect(mocked.closeWechatWindow).toHaveBeenCalledTimes(1);
+    expect(mocked.returnToWechatChat).not.toHaveBeenCalled();
   });
 
   it('uses the mini program hint and keeps the return button', async () => {
@@ -915,11 +924,16 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
+    expect(mocked.prepareMiniProgramReturn).toHaveBeenCalled();
     expect(mocked.prepareWechatCloseWindow).not.toHaveBeenCalled();
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.return_hint_mp'
     );
-    expect(findButton('wechat_oa_onboarding.return_button')).toBeTruthy();
+    const button = findButton('wechat_oa_onboarding.return_button');
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+    expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
   });
 
   it('uses the mini program mode from the environment', async () => {
@@ -928,10 +942,135 @@ describe('WechatOaCompletePage', () => {
 
     await render();
 
+    expect(mocked.prepareMiniProgramReturn).toHaveBeenCalled();
     expect(mocked.prepareWechatCloseWindow).not.toHaveBeenCalled();
     expect(container.textContent).toContain(
       'wechat_oa_onboarding.return_hint_mp'
     );
+    const button = findButton('wechat_oa_onboarding.return_button');
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+    expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
+  });
+
+  it('returns to the chat from a mini program error state', async () => {
+    mockSearch = '?error=expired&mp=1';
+    mocked.completePageError.mockReturnValue('expired');
+
+    await render();
+
+    const button = findButton('wechat_oa_onboarding.return_button');
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+    expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
+  });
+
+  it('returns to the chat from a mini program conflict state', async () => {
+    mockSearch = '?handoff=code-1&mp=1';
+    mocked.completeWechatOaOnboarding.mockResolvedValue(conflictAccount);
+
+    await render();
+
+    expect(container.textContent).toContain(
+      'wechat_oa_onboarding.wechat.conflict_account_title'
+    );
+    const button = findButton('wechat_oa_onboarding.return_button');
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+    expect(mocked.closeWechatWindow).not.toHaveBeenCalled();
+  });
+
+  describe('mini program return guard', () => {
+    beforeEach(() => {
+      mockSearch = '?handoff=code-1&mp=1';
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('coalesces rapid clicks while the redirect is in flight and retries after a false result', async () => {
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      const first = deferred<boolean>();
+      mocked.returnToWechatChat
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(true);
+
+      await render();
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+
+      await act(async () => button?.click());
+      await act(async () => button?.click());
+      expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+
+      await act(async () => first.resolve(false));
+      await act(async () => undefined);
+
+      await act(async () => button?.click());
+      expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(2);
+    });
+
+    it('suppresses clicks during the cooldown after an invoked redirect', async () => {
+      jest.useFakeTimers();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.returnToWechatChat.mockResolvedValue(true);
+
+      await render();
+      const button = findButton('wechat_oa_onboarding.return_button');
+      expect(button).toBeTruthy();
+
+      await act(async () => button?.click());
+      await act(async () => undefined);
+      expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+
+      await act(async () => button?.click());
+      expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      await act(async () => button?.click());
+      expect(mocked.returnToWechatChat).toHaveBeenCalledTimes(2);
+    });
+
+    it('clears the return cooldown timer on unmount', async () => {
+      jest.useFakeTimers();
+      mocked.completeWechatOaOnboarding.mockResolvedValue(linkedBound);
+      mocked.returnToWechatChat.mockResolvedValue(true);
+
+      const originalSetTimeout = global.setTimeout;
+      const originalClearTimeout = global.clearTimeout;
+      let cooldownHandle: ReturnType<typeof setTimeout> | undefined;
+      const cleared: Array<ReturnType<typeof setTimeout> | undefined> = [];
+      global.setTimeout = ((handler: () => void, ms?: number) => {
+        const handle = originalSetTimeout(handler, ms);
+        if (ms === 1000) cooldownHandle = handle;
+        return handle;
+      }) as typeof setTimeout;
+      global.clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
+        cleared.push(handle);
+        return originalClearTimeout(handle);
+      }) as typeof clearTimeout;
+
+      try {
+        await render();
+        const button = findButton('wechat_oa_onboarding.return_button');
+        expect(button).toBeTruthy();
+        await act(async () => button?.click());
+        await act(async () => undefined);
+        expect(cooldownHandle).toBeDefined();
+
+        await unmountPage();
+        expect(cleared).toContain(cooldownHandle);
+      } finally {
+        global.setTimeout = originalSetTimeout;
+        global.clearTimeout = originalClearTimeout;
+      }
+    });
   });
 
   describe('unmount lifecycle', () => {
