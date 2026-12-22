@@ -1927,6 +1927,7 @@
       "expires": "{{count}} 天后过期",
       "completed": "已完成",
       "action": "去完成",
+      "granting": "发放中",
       "phoneRequired": "请先绑定手机号"
     },
     "rules": {
@@ -1971,8 +1972,7 @@
       "rewards": "活动赠送的猫粮永久有效，不占订阅额度；先用订阅猫粮，再用奖励猫粮。",
       "details": "到账与消耗明细：设置 → 用量",
       "confirm": "知道了",
-      "examples600": "600 猫粮能做什么？\n解析 120 分钟音视频\n或解析 1,500 页 PDF\n或生成约 537 万字 AI 输出",
-      "examples1000": "1,000 猫粮能做什么？\n解析 200 分钟音视频\n或解析 2,500 页 PDF\n或生成约 896 万字 AI 输出",
+      "examples": "{{amount}} 猫粮能做什么？\n解析 {{minutes}} 分钟音视频\n或解析 {{pages}} 页 PDF\n或生成约 {{words}} 万字 AI 输出",
       "label": "查看 {{amount}} 猫粮权益"
     }
   },

@@ -11,6 +11,7 @@ import { referralInteraction } from './businessEvents';
 import { CreditsHelp } from './CreditsHelp';
 import { InviteNote } from './InviteNote';
 import { InviteRuleArrow } from './InviteRuleArrow';
+import { taskState } from './taskState';
 import {
   trackInviteReferralInviteNowClick,
   trackInviteReferralTaskClick,
@@ -42,10 +43,6 @@ function NewcomerTasks({
   const tasks = overview.newcomer_tasks;
   if (!tasks) return null;
   const activation = tasks.audience === 'activation';
-  const phoneBound = tasks.items.some(
-    task => task.task_code === 'phone_bound' && task.status === 'completed'
-  );
-
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex items-center justify-between px-4 pt-[23px]">
@@ -62,9 +59,10 @@ function NewcomerTasks({
       </div>
       <div className="mt-2">
         {tasks.items.map((task, index) => {
-          const completed = task.status === 'completed';
-          const locked =
-            !completed && task.task_code !== 'phone_bound' && !phoneBound;
+          const status = taskState(tasks, task);
+          const completed = status === 'completed';
+          const locked = status === 'locked';
+          const granting = status === 'granting';
           const wechatBusy =
             wechatBinding &&
             (task.action === 'wechat_assistant_binding' ||
@@ -89,24 +87,44 @@ function NewcomerTasks({
                   <p className="text-sm font-medium leading-5">{task.title}</p>
                   <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                     <span>{task.reward_text}</span>
-                    <CreditsHelp taskCode={task.task_code} />
+                    <CreditsHelp
+                      taskCode={task.task_code}
+                      credits={task.reward_credits}
+                      split={tasks.campaign_version === 2}
+                    />
                   </div>
                 </div>
                 <Button
                   type="button"
                   size="sm"
-                  variant={completed || locked ? 'outline' : 'default'}
+                  variant={
+                    completed || granting || locked ? 'outline' : 'default'
+                  }
                   className={cn(
-                    'h-[25px] min-w-[67px] px-3 text-xs shadow-none',
+                    'px-3 text-xs shadow-none disabled:pointer-events-auto disabled:cursor-default',
+                    tasks.campaign_version === 2
+                      ? 'h-8 min-w-16'
+                      : 'h-[25px] min-w-[67px]',
                     completed &&
                       'border-border bg-background text-muted-foreground hover:bg-accent disabled:bg-background',
                     locked &&
                       'border-border bg-background text-muted-foreground hover:bg-background hover:text-muted-foreground'
                   )}
+                  key={status}
+                  data-business-target="referral_task"
+                  data-task-status={status}
+                  data-code-type={tasks.code_type}
+                  data-campaign-version={tasks.campaign_version}
                   data-product-button="task"
                   data-product-value={task.task_code}
-                  disabled={completed || wechatBusy}
-                  onClick={() => {
+                  disabled={
+                    completed ||
+                    granting ||
+                    (locked && !!tasks.campaign_version) ||
+                    wechatBusy ||
+                    (!locked && !task.action)
+                  }
+                  onClick={event => {
                     referralInteraction(
                       'invite_referral_page_task_button',
                       'task',
@@ -114,6 +132,10 @@ function NewcomerTasks({
                         task_module:
                           tasks.audience === 'activation' ? 'gift' : 'tasks',
                         task_code: task.task_code,
+                        task_status: status,
+                        code_type: tasks.code_type,
+                        campaign_version: tasks.campaign_version,
+                        exposure_id: event.currentTarget.dataset.exposureId,
                       }
                     );
                     trackInviteReferralTaskClick(
@@ -132,7 +154,9 @@ function NewcomerTasks({
                   {t(
                     completed
                       ? 'inviteReferral.tasks.completed'
-                      : 'inviteReferral.tasks.action'
+                      : granting
+                        ? 'inviteReferral.tasks.granting'
+                        : 'inviteReferral.tasks.action'
                   )}
                 </Button>
               </div>
