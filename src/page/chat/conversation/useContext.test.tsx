@@ -107,7 +107,15 @@ jest.mock('@/page/chat/core/messageOperator.ts', () => ({
 
 jest.mock('@/page/chat/conversation/utils.ts', () => ({
   ask: jest.fn(),
-  prepareBody: (conversation_id: string, query: string) => ({
+  prepareBody: (
+    conversation_id: string,
+    query: string,
+    _tools: unknown,
+    _resources: unknown,
+    _channel: unknown,
+    parent_message_id?: string
+  ) => ({
+    parent_message_id,
     conversation_id,
     query,
   }),
@@ -501,6 +509,48 @@ describe('useContext conversation cache failures', () => {
     selectedResources: [],
     mode: ChatMode.WRITE,
   };
+
+  it('queues the next question behind a pending stop and uses the persisted anchor', async () => {
+    const loaded = cachedConversation();
+    const first = loaded.mapping['message-a'];
+    first.status = 'success' as typeof first.status;
+    setCachedConversation(cacheScope, loaded);
+    mockGet.mockResolvedValue(loaded);
+    const context = await renderContext();
+    const cancellation = deferred<void>();
+    jest.mocked(stopStream).mockReturnValueOnce(cancellation.promise);
+    mockPost.mockResolvedValue({
+      disposition: 'queued',
+      client_request_id: 'receipt',
+    });
+    const anchor = {
+      ...first,
+      id: 'anchor',
+      parent_id: first.id,
+      status: 'stopped',
+      message: { role: 'assistant', content: '' },
+      attrs: { stopped_before_output: true },
+    };
+    mockGet.mockResolvedValue({
+      ...loaded,
+      current_node: 'anchor',
+      mapping: {
+        [first.id]: { ...first, children: ['anchor'] },
+        anchor,
+      },
+    });
+    await act(async () => {
+      const stop = context().onStop();
+      const send = context().sendMessage({ ...typed, mode: ChatMode.ASK });
+      await Promise.resolve();
+      expect(mockPost).not.toHaveBeenCalled();
+      cancellation.resolve();
+      await Promise.all([stop, send]);
+    });
+    expect(mockPost.mock.calls[0][1]).toMatchObject({
+      parent_message_id: 'anchor',
+    });
+  });
 
   it.each(['streaming', 'success'] as const)(
     'submits an Ask message without a run ID when the previous reply is %s',

@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { createMessageOperator } from './messageOperator';
 import { useMessageSiblings } from './useMessageSiblings';
 
 (
@@ -33,5 +34,41 @@ it('renders an unsaved user message without conversation navigation', async () =
     expect(container.textContent).toBe('Pending');
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it('pages back and forward and never activates the first branch for an unknown ID', () => {
+  const root = createRoot(document.createElement('div'));
+  let nav!: ReturnType<typeof useMessageSiblings>;
+  const activate = jest.fn();
+  const operator = {
+    ...createMessageOperator({ id: 'c', mapping: {} }, () => undefined),
+    getSiblings: () => ['a', 'b'],
+    activate,
+  };
+  function Page({ id }: { id: string }) {
+    nav = useMessageSiblings(id, operator);
+    return null;
+  }
+  const show = (id: string) =>
+    act(() => {
+      root.render(<Page id={id} />);
+    });
+  try {
+    show('b');
+    expect(nav.currentIndex).toBe(1);
+    nav.handleNext();
+    nav.handlePrevious();
+    show('a');
+    expect(nav.currentIndex).toBe(0);
+    nav.handlePrevious();
+    nav.handleNext();
+    show('stale');
+    expect(nav.hasSiblings).toBe(false);
+    nav.handlePrevious();
+    nav.handleNext();
+    expect(activate.mock.calls).toEqual([['a'], ['b']]);
+  } finally {
+    act(() => root.unmount());
   }
 });
