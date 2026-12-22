@@ -323,6 +323,7 @@ export default function Actions(props: IProps) {
         open={removeOpen}
         targetName={t('chat.conversations.name')}
         itemTitle={removeTarget?.title ?? ''}
+        chatId={removeTarget?.conversationId ?? conversationId}
         deleteUrl={`/namespaces/${removeTarget?.namespaceId ?? namespaceId}/conversations/${removeTarget?.conversationId ?? ''}`}
         successMessage={t('chat.conversations.deleted')}
         successDescription={t('chat.conversations.deleted_description')}

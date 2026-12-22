@@ -197,6 +197,7 @@ export function ConversationFooter({
                   surface: 'inline',
                   chatId: context.conversation.id,
                   requestId: item.client_request_id,
+                  messageId: item.id,
                 }}
               />{' '}
               · {item.query}

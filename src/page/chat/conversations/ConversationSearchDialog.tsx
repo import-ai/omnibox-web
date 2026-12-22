@@ -136,12 +136,16 @@ export default function ConversationSearchDialog({
     setLoading(true);
     debounceTimeout.current = setTimeout(() => {
       http
-        .post(`/namespaces/${namespaceId}/search`, {
-          query: normalizedKeywords,
-          type: 'message',
-          offset: 0,
-          limit: SEARCH_LIMIT,
-        })
+        .post(
+          `/namespaces/${namespaceId}/search`,
+          {
+            query: normalizedKeywords,
+            type: 'message',
+            offset: 0,
+            limit: SEARCH_LIMIT,
+          },
+          { chatDisplay: {} }
+        )
         .then(data => {
           if (requestIdRef.current !== requestId) return;
           setResults(Array.isArray(data?.items) ? data.items : []);

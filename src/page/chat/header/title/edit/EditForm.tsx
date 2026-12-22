@@ -45,9 +45,13 @@ export default function EditForm(props: IProps) {
   const handleSubmit = (val: FormValues) => {
     setLoading(true);
     http
-      .patch(`namespaces/${namespaceId}/conversations/${data.id}`, {
-        title: val.title,
-      })
+      .patch(
+        `namespaces/${namespaceId}/conversations/${data.id}`,
+        {
+          title: val.title,
+        },
+        { chatDisplay: { chatId: data.id } }
+      )
       .then(() => {
         onFinish(val.title);
       })

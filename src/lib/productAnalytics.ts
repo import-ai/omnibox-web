@@ -73,6 +73,7 @@ export function initProductAnalytics(
 
   try {
     posthog.init(projectToken, {
+      loaded: () => window.dispatchEvent(new Event('chat-analytics-ready')),
       api_host: host,
       defaults: '2026-08-30',
       person_profiles: 'identified_only',

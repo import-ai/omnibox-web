@@ -17,6 +17,13 @@ import type {
   MessageDetail,
 } from '../core/types/conversation';
 import { Messages } from './index';
+const mockVisible = jest.fn();
+jest.mock('@/lib/VisibleChatError', () => ({
+  VisibleChatError: ({ data }: { data: { text: string } }) => {
+    mockVisible(data);
+    return data.text;
+  },
+}));
 let mockLanguage = 'en';
 let mockChatOnly = false;
 jest.mock('react-i18next', () => ({
@@ -787,7 +794,10 @@ describe('decision receipt', () => {
       parent_id: 'd',
       status: MessageStatus.FAILED,
       message: { role: OpenAIMessageRole.ASSISTANT, content: '' },
-      attrs: { error_message: 'gateway timeout' },
+      attrs: {
+        error_message: 'gateway timeout',
+        error_code: 'upstream_timeout',
+      },
     });
     const html = renderReceipt(
       [interruptAssistant(), decisionMessage(), failed],
@@ -797,6 +807,16 @@ describe('decision receipt', () => {
     );
     expect(html).toContain('chat.delivery.decision_failed');
     expect(html).toContain('chat.delivery.decision_retry');
+    expect(mockVisible).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notice: 'decision',
+        code: 'upstream_timeout',
+        messageId: 'd',
+        chatId: 'c',
+        surface: 'inline',
+        text: 'chat.delivery.decision_failed',
+      })
+    );
   });
 
   test('shows a failed tool result without a retry', () => {

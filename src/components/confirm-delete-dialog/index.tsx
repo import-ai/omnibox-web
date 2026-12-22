@@ -28,6 +28,7 @@ interface IProps {
   targetName?: string;
   itemTitle: string;
   deleteUrl: string;
+  chatId?: string;
   restoreUrl?: string;
   successMessage?: string;
   successDescription?: string;
@@ -62,8 +63,10 @@ export default function ConfirmDeleteDialog(props: IProps) {
 
   const handleConfirm = () => {
     setLoading(true);
-    http
-      .delete(deleteUrl)
+    const deletion = props.chatId
+      ? http.delete(deleteUrl, { chatDisplay: { chatId: props.chatId } })
+      : http.delete(deleteUrl);
+    deletion
       .then(() => {
         onSuccess?.();
 

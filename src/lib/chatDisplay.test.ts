@@ -2,6 +2,7 @@
 import {
   bindErrorMessage,
   recordDisplay,
+  restartDecisionDisplay,
   startErrorAttempt,
 } from './chatDisplay';
 
@@ -58,4 +59,58 @@ test('never sends unrecognized raw error details', () => {
     send
   );
   expect(send.mock.calls[0][0].error_code).toBe('unknown');
+});
+
+test('distinct notices survive row recycling, late message IDs and unrelated attempts', () => {
+  const seen: string[] = [];
+  const send = (p: { display_message: string }) => seen.push(p.display_message);
+  const row = {
+    surface: 'inline' as const,
+    chatId: 'thread',
+    requestId: 'pending-3471',
+    text: 'send failed',
+  };
+  startErrorAttempt(row.requestId, { action_id: 'first' });
+  recordDisplay(row, send);
+  const bound = { ...row, messageId: 'bound-3471' };
+  bindErrorMessage(row.requestId, bound.messageId);
+  recordDisplay(bound, send);
+  for (const notice of ['decision', 'image:0', 'image:1']) {
+    const other = { ...bound, notice, text: notice };
+    recordDisplay(other, send);
+    recordDisplay(other, send);
+  }
+  for (let i = 0; i < 513; i++)
+    startErrorAttempt('other-' + i, { action_id: 'other-' + i });
+  recordDisplay(bound, send);
+  expect(seen).toEqual(['send failed', 'decision', 'image:0', 'image:1']);
+});
+test('a rejected capture does not consume the row', () => {
+  const row = {
+    surface: 'inline' as const,
+    messageId: 'sdk-3471',
+    text: 'safe',
+  };
+  let calls = 0;
+  for (let i = 0; i < 3; i++) recordDisplay(row, () => ++calls > 1);
+  expect(calls).toBe(2);
+});
+
+test('only a new decision attempt reopens its own notice', () => {
+  const row = {
+    surface: 'inline' as const,
+    chatId: 'c',
+    messageId: 'd',
+    notice: 'decision',
+    text: 'failed',
+  };
+  const seen: unknown[] = [];
+  startErrorAttempt('parent', { action_id: 'unrelated' });
+  bindErrorMessage('parent', 'd');
+  const send = (p: { action_id?: string }) => seen.push(p.action_id);
+  recordDisplay(row, send);
+  recordDisplay(row, send);
+  restartDecisionDisplay('c', 'd');
+  recordDisplay(row, send);
+  expect(seen).toEqual([undefined, undefined]);
 });

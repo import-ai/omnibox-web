@@ -83,6 +83,7 @@ export async function uploadConversationImage(
     if (reportError)
       chatErrorToast(i18next.t('chat.image.upload_failed'), error, {
         chatId: conversationId,
+        requestId: tracking.requestId,
       });
     throw error;
   }

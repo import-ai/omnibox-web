@@ -132,6 +132,7 @@ it('preserves shared home selection, ongoing selection, and original edit/regene
     );
     expect(jest.mocked(http.post).mock.calls.at(-1)?.[2]).toEqual({
       posthogEventId: 'original-send',
+      chatDisplay: { requestId: undefined },
     });
     expect(
       JSON.parse(sessionStorage.getItem('shared-chat-create-payload')!)

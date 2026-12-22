@@ -23,6 +23,7 @@ export interface DecisionTurn {
   hasRejectedResult: boolean;
   // The resume produced no result and only failed empty replies, the same
   // evidence the backend accepts for sending the decision again.
+  failureCode?: string;
   canRetry: boolean;
 }
 
@@ -251,16 +252,25 @@ export function resolveDecisionTurn(
     return { state: 'executing', ...turn, canRetry: false };
 
   if (definedResults.length === 0) {
-    if (
-      segment.some(
-        message =>
-          message.message.role === OpenAIMessageRole.ASSISTANT &&
-          message.status === MessageStatus.FAILED
-      )
-    ) {
+    const replies = segment.filter(
+      reply =>
+        reply.message.role === OpenAIMessageRole.ASSISTANT &&
+        reply.status === MessageStatus.FAILED
+    );
+    if (replies.length) {
       const canRetry =
         segmentTools.length === 0 && segment.every(isFailedEmptyReply);
-      return { state: 'failed', ...turn, canRetry };
+      const code = replies[0]?.attrs?.error_code;
+      const failureCode =
+        code && replies.every(reply => reply.attrs?.error_code === code)
+          ? code
+          : undefined;
+      return {
+        state: 'failed',
+        ...turn,
+        canRetry,
+        ...(failureCode ? { failureCode } : {}),
+      };
     }
     if (settledAssistant)
       return { state: 'completed', ...turn, canRetry: false };

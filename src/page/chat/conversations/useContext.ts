@@ -168,7 +168,7 @@ export default function useContext(
           source.token.throwIfRequested();
           return http.get(
             `/namespaces/${namespaceId}/conversations?offset=${offset}&limit=${limit}&order=desc`,
-            { cancelToken: source.token }
+            { cancelToken: source.token, chatDisplay: {} }
           );
         })
         .then((response: ConversationPage) => {

@@ -17,6 +17,7 @@ import {
   bindChatMessage,
   finishChat,
 } from '@/lib/chatBusinessEvents';
+import { restartDecisionDisplay } from '@/lib/chatDisplay';
 import {
   chatErrorDetails,
   isChatCancellation,
@@ -375,6 +376,7 @@ export default function useContext() {
         originalEnableThinking,
       } = extractOriginalMessageSettings(target);
       decisionAttempts.current.set(messageId, decisions);
+      if (kind === 'retry') restartDecisionDisplay(conversationId, messageId);
       setBusyDecision({ id: messageId, kind });
       setLoading(true);
       const scopedOperator: MessageOperator = {
@@ -966,7 +968,7 @@ export default function useContext() {
         conversationId,
         params.images,
         true,
-        { posthogEventId }
+        { posthogEventId, requestId: retry.id }
       );
       const saved = await http.post(
         submissionUrl + '/messages',
@@ -977,6 +979,7 @@ export default function useContext() {
         },
         {
           posthogEventId,
+          chatDisplay: { chatId: conversationId, requestId: retry.id },
           headers: restoreBehaviorHeaders(retry.behavior),
         }
       );
@@ -1196,6 +1199,7 @@ export default function useContext() {
           !askFN.outcome.acceptedMessageId
         ) {
           chatErrorToast(t('chat.delivery.send_failed'), undefined, {
+            requestId,
             chatId: conversationId,
           });
         }

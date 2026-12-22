@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom';
 
 import { ImagePreviewDialog } from '@/components/ImagePreviewDialog';
 import { trackButtonClick } from '@/lib/trackButtonClick';
+import { VisibleChatError } from '@/lib/VisibleChatError';
 import { useShareChatOnly } from '@/page/share/ShareChatOnlyContext';
 
 import { resolveChatImageUrl } from './chatImageUrl';
@@ -14,12 +15,14 @@ export function ChatMarkdownImage({
   src,
   alt,
   node,
+  messageId,
 }: {
+  messageId?: string;
   src?: string;
   alt?: string;
 } & ExtraProps) {
   const { t } = useTranslation();
-  const { share_id: shareId } = useParams();
+  const { share_id: shareId, conversation_id: chatId } = useParams();
   const chatOnly = useShareChatOnly();
   const url = resolveChatImageUrl(src, shareId);
   const [failedUrl, setFailedUrl] = useState<string>();
@@ -30,7 +33,19 @@ export function ChatMarkdownImage({
   if (!url || failedUrl === url) {
     return (
       <span className="text-sm text-muted-foreground" role="status">
-        {t('chat.image.load_failed')}
+        <VisibleChatError
+          data={{
+            surface: 'inline',
+            text: t('chat.image.load_failed'),
+            chatId,
+            messageId,
+            notice:
+              'image:' +
+              (getMarkdownImageGallery(node)?.index ??
+                node?.position?.start.offset ??
+                0),
+          }}
+        />
         {alt ? ` (${alt})` : ''}
       </span>
     );
