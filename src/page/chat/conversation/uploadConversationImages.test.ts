@@ -130,10 +130,31 @@ describe('uploadConversationImages', () => {
         fetchMock.mockRejectedValue(new TypeError('Network failure'));
       else fetchMock.mockResolvedValue({ ok: false });
       await expect(
-        uploadConversationImage('ns', 'conv', new File(['png'], 'shot.png'))
+        uploadConversationImage(
+          'ns',
+          'conv',
+          new File(['png'], 'shot.png'),
+          true,
+          {
+            requestId: 'upload-attempt',
+          }
+        )
       ).rejects.toThrow();
       expect(toast.error).toHaveBeenCalledTimes(1);
-      expect(toast.error).toHaveBeenCalledWith('chat.image.upload_failed');
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          props: expect.objectContaining({
+            children: 'chat.image.upload_failed',
+            data: expect.objectContaining({
+              surface: 'toast',
+              chatId: 'conv',
+              requestId: 'upload-attempt',
+              text: 'chat.image.upload_failed',
+            }),
+          }),
+        }),
+        undefined
+      );
     }
   );
 

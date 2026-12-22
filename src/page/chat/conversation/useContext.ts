@@ -17,6 +17,7 @@ import {
   bindChatMessage,
   finishChat,
 } from '@/lib/chatBusinessEvents';
+import { restartDecisionDisplay } from '@/lib/chatDisplay';
 import {
   chatErrorDetails,
   isChatCancellation,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
 import { http } from '@/lib/request';
+import { chatErrorToast } from '@/lib/VisibleChatError';
 import { getWizardLang } from '@/lib/wizardLang';
 import { beginChatSubmissionPreparation } from '@/page/chat/chat-input/chatSubmissionStore';
 import {
@@ -374,6 +376,7 @@ export default function useContext() {
         originalEnableThinking,
       } = extractOriginalMessageSettings(target);
       decisionAttempts.current.set(messageId, decisions);
+      if (kind === 'retry') restartDecisionDisplay(conversationId, messageId);
       setBusyDecision({ id: messageId, kind });
       setLoading(true);
       const scopedOperator: MessageOperator = {
@@ -802,7 +805,12 @@ export default function useContext() {
           // Accepted decisions were renamed to their server ID.
           discardLocalMessage(outcome?.requestId);
           discardLocalMessage(outcome?.acceptedMessageId);
-          if (!stopped) toast.error(i18n.t('chat.decision.reject_failed'));
+          if (!stopped)
+            chatErrorToast(i18n.t('chat.decision.reject_failed'), undefined, {
+              chatId: conversationId,
+              requestId: outcome?.requestId,
+              messageId: outcome?.acceptedMessageId,
+            });
           // The rejection may have reached the server even though this page
           // saw an error; sync from the interrupted message to find out.
           void history.syncBelow(nodeId).catch(() => undefined);
@@ -960,7 +968,7 @@ export default function useContext() {
         conversationId,
         params.images,
         true,
-        { posthogEventId }
+        { posthogEventId, requestId: retry.id }
       );
       const saved = await http.post(
         submissionUrl + '/messages',
@@ -971,6 +979,7 @@ export default function useContext() {
         },
         {
           posthogEventId,
+          chatDisplay: { chatId: conversationId, requestId: retry.id },
           headers: restoreBehaviorHeaders(retry.behavior),
         }
       );
@@ -1055,7 +1064,12 @@ export default function useContext() {
         if (isTransientChatError(error))
           void recovery.recover({ cursor: askFN?.getLastEventId?.() });
         else
-          toast.error(error instanceof Error ? error.message : String(error));
+          chatErrorToast(
+            error instanceof Error ? error.message : String(error),
+            error,
+            { chatId: conversationId },
+            true
+          );
       }
     } finally {
       if (askFN) recovery.untrack(askFN);
@@ -1184,7 +1198,10 @@ export default function useContext() {
           askFN.outcome.failed &&
           !askFN.outcome.acceptedMessageId
         ) {
-          toast.error(t('chat.delivery.send_failed'));
+          chatErrorToast(t('chat.delivery.send_failed'), undefined, {
+            requestId,
+            chatId: conversationId,
+          });
         }
       }
     } finally {
@@ -1227,8 +1244,8 @@ export default function useContext() {
         setLoading,
       });
       recovery.stop();
-    } catch {
-      toast.error(t('chat.stop_failed'));
+    } catch (error) {
+      chatErrorToast(t('chat.stop_failed'), error, { chatId: conversationId });
       void recovery.recover({ force: true });
     }
   };

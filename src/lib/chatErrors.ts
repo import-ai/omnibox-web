@@ -86,6 +86,9 @@ export function chatErrorDetails(error: unknown): ChatErrorDetails {
 }
 
 // Explicit backend codes take precedence over lossy or previously translated text.
+export const safeCode = (code: string) =>
+  Object.prototype.hasOwnProperty.call(codes, code.toLowerCase()) ||
+  chatErrorNames.some(name => name === code);
 const codes: Record<string, ChatErrorName> = {
   not_authorized: 'unauthorized',
   invalid_client_request_id: 'invalid_request',

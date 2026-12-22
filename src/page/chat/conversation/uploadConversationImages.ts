@@ -1,9 +1,9 @@
 import i18next from 'i18next';
-import { toast } from 'sonner';
 
 import { chatErrorDetails } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
 import { posthogEventHeaders } from '@/lib/posthogEvent';
+import { chatErrorToast } from '@/lib/VisibleChatError';
 import {
   ChatImageInput,
   ChatMessageDisplayPart,
@@ -80,7 +80,11 @@ export async function uploadConversationImage(
       stage: 'upload',
       clientState: 'uploading',
     });
-    if (reportError) toast.error(i18next.t('chat.image.upload_failed'));
+    if (reportError)
+      chatErrorToast(i18next.t('chat.image.upload_failed'), error, {
+        chatId: conversationId,
+        requestId: tracking.requestId,
+      });
     throw error;
   }
 }

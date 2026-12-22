@@ -162,6 +162,7 @@ async function loadConversation(
     const response: ConversationDetail = await http.get(
       `/namespaces/${namespaceId}/conversations/${conversationId}/messages`,
       {
+        chatDisplay: { chatId: conversationId },
         params: branchLeafId ? { branch_leaf_id: branchLeafId } : {},
       }
     );

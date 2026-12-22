@@ -184,7 +184,8 @@ describe('confirmed conversation deletion', () => {
 
       expect(http.delete).toHaveBeenCalledTimes(1);
       expect(http.delete).toHaveBeenCalledWith(
-        `${entry === 'header' ? '/' : ''}namespaces/space/conversations/conversation`
+        `${entry === 'header' ? '/' : ''}namespaces/space/conversations/conversation`,
+        { chatDisplay: { chatId: 'conversation' } }
       );
       expect(toast).not.toHaveBeenCalled();
       expect(toast.success).toHaveBeenCalledTimes(1);
@@ -291,11 +292,13 @@ describe('confirmed conversation deletion', () => {
 
     expect(http.delete).toHaveBeenNthCalledWith(
       1,
-      '/namespaces/space/conversations/conversation'
+      '/namespaces/space/conversations/conversation',
+      { chatDisplay: { chatId: 'conversation' } }
     );
     expect(http.delete).toHaveBeenNthCalledWith(
       2,
-      '/namespaces/space/conversations/next-conversation'
+      '/namespaces/space/conversations/next-conversation',
+      { chatDisplay: { chatId: 'next-conversation' } }
     );
 
     const conversations = {
@@ -348,7 +351,8 @@ describe('confirmed conversation deletion', () => {
     await click('delete');
 
     expect(http.delete).toHaveBeenCalledWith(
-      '/namespaces/space/conversations/conversation'
+      '/namespaces/space/conversations/conversation',
+      { chatDisplay: { chatId: 'conversation' } }
     );
     expect(navigate).not.toHaveBeenCalled();
     expect(mockFire).toHaveBeenCalledWith('chat:conversation:deleted', {

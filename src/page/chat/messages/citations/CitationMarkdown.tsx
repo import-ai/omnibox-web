@@ -160,7 +160,12 @@ export function CitationMarkdown(props: IProps) {
     : null;
 
   const components = {
-    img: ChatMarkdownImage,
+    img: React.useCallback(
+      (image: React.ComponentProps<typeof ChatMarkdownImage>) => (
+        <ChatMarkdownImage {...image} messageId={messageId} />
+      ),
+      [messageId]
+    ),
     a: MarkdownAnchor,
     table: MarkdownTable,
     code({

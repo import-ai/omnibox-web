@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
-import { toast } from 'sonner';
 
 import { ShareResourcePicker } from '@/components/resourcePicker';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/Marker';
@@ -10,6 +9,7 @@ import { currentClickId } from '@/lib/buttonInteraction';
 import { reportChatError } from '@/lib/chatErrorTracking';
 import { http } from '@/lib/request';
 import { setDocumentTitle } from '@/lib/utils';
+import { chatErrorToast } from '@/lib/VisibleChatError';
 import { getWizardLang } from '@/lib/wizardLang';
 import ChatArea from '@/page/chat/chat-input';
 import {
@@ -341,7 +341,9 @@ export default function SharedChatConversationPage() {
     let destroyed = false;
     const loadConversation = () =>
       http
-        .get(`/shares/${shareId}/conversations/${conversationId}`)
+        .get(`/shares/${shareId}/conversations/${conversationId}`, {
+          chatDisplay: { chatId: conversationId },
+        })
         .then((response: ConversationDetail) => {
           if (destroyed) return response;
           setConversation(previous =>
@@ -397,7 +399,7 @@ export default function SharedChatConversationPage() {
         shareId,
         clientState: 'stopping',
       });
-      toast.error(t('chat.stop_failed'));
+      chatErrorToast(t('chat.stop_failed'), error, { chatId: conversationId });
       void recovery.recover({ force: true });
     }
   };

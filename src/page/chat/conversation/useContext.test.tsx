@@ -243,7 +243,10 @@ describe('useContext conversation cache failures', () => {
     });
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_node_id: 'message-a' }, mute: true }
+      {
+        params: { branch_node_id: 'message-a' },
+        mute: true,
+      }
     );
     expect(mockResumeStart).toHaveBeenCalledTimes(1);
   });
@@ -283,7 +286,10 @@ describe('useContext conversation cache failures', () => {
     expect(mockResumeDestroy).toHaveBeenCalledTimes(1);
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_node_id: 'message-a' }, mute: true }
+      {
+        params: { branch_node_id: 'message-a' },
+        mute: true,
+      }
     );
   });
 
@@ -524,7 +530,11 @@ describe('useContext conversation cache failures', () => {
       });
 
       expect(mockPost).toHaveBeenCalledTimes(1);
-      const [url, body] = mockPost.mock.calls[0];
+      const [url, body, config] = mockPost.mock.calls[0];
+      expect(config.chatDisplay).toEqual({
+        chatId: 'conversation-a',
+        requestId: body.client_request_id,
+      });
       expect(url).toBe(
         '/namespaces/namespace-a/wizard/conversations/conversation-a/messages'
       );
@@ -544,6 +554,7 @@ describe('useContext conversation cache failures', () => {
   ] as const)(
     'keeps the submission id and uses the correct event on text retry (%s)',
     async (_kind, trigger, expectedEventId) => {
+      const uploads = jest.spyOn(imageUploads, 'resolveConversationImages');
       const begin = jest.spyOn(chatEvents, 'beginChat');
       const loaded = cachedConversation();
       loaded.mapping['message-a'].message.role = 'assistant' as never;
@@ -566,6 +577,19 @@ describe('useContext conversation cache failures', () => {
       });
       expect(mockPost).toHaveBeenCalledTimes(2);
       expect(mockPost.mock.calls[0][1]).toEqual(mockPost.mock.calls[1][1]);
+      const requestId = mockPost.mock.calls[0][1].client_request_id;
+      expect(uploads).toHaveBeenCalledWith(
+        'namespace-a',
+        'conversation-a',
+        undefined,
+        true,
+        { posthogEventId, requestId }
+      );
+      uploads.mockRestore();
+      expect(mockPost.mock.calls[1][2].chatDisplay).toEqual({
+        chatId: 'conversation-a',
+        requestId,
+      });
       // The retry reuses the original behavior action instead of starting a
       // second one that nothing would ever complete.
       expect(mockPost.mock.calls[1][2]).toEqual({
@@ -623,7 +647,10 @@ describe('useContext conversation cache failures', () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_node_id: 'message-a' }, mute: true }
+      {
+        params: { branch_node_id: 'message-a' },
+        mute: true,
+      }
     );
     const [rejectCall, askCall] = jest.mocked(ask).mock.calls;
     expect(rejectCall[5]).toBe('interrupt-x');
@@ -717,7 +744,18 @@ describe('useContext conversation cache failures', () => {
 
     expect(error).toEqual(expect.objectContaining({ stopped: false }));
     expect(jest.mocked(ask)).toHaveBeenCalledTimes(1);
-    expect(mockToastError).toHaveBeenCalledWith('chat.decision.reject_failed');
+    expect(mockToastError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({
+          children: 'chat.decision.reject_failed',
+          data: expect.objectContaining({
+            surface: 'toast',
+            text: 'chat.decision.reject_failed',
+          }),
+        }),
+      }),
+      undefined
+    );
     expect(
       mockGet.mock.calls.filter(
         ([, config]) => config?.params?.branch_node_id === 'interrupt'
@@ -916,7 +954,10 @@ describe('useContext conversation cache failures', () => {
 
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: { branch_leaf_id: 'answer-2' }, mute: true }
+      {
+        params: { branch_leaf_id: 'answer-2' },
+        mute: true,
+      }
     );
     expect(context().conversation.mapping['answer-2']).toBeDefined();
     expect(context().conversation.current_node).toBe(before);
@@ -1271,6 +1312,11 @@ describe('useContext conversation cache failures', () => {
       await context().sendMessage({ ...payload, query: draft!.query.trim() });
     });
     expect(mockPost).toHaveBeenNthCalledWith(2, url, original, {
+      chatDisplay: {
+        chatId: 'conversation-a',
+        requestId: original.client_request_id,
+      },
+      posthogEventId: undefined,
       headers: mockPost.mock.calls[0][2].headers,
     });
   });
@@ -1356,7 +1402,7 @@ describe('useContext conversation cache failures', () => {
     });
     expect(mockGet).toHaveBeenCalledWith(
       '/namespaces/namespace-a/conversations/conversation-a/messages',
-      { params: {} }
+      { chatDisplay: { chatId: 'conversation-a' }, params: {} }
     );
     expect(
       mockGet.mock.calls.some(
@@ -2044,7 +2090,18 @@ describe('useContext conversation cache failures', () => {
     });
     expect(error).toBeInstanceOf(PendingDecisionNotRejected);
     expect(jest.mocked(ask)).toHaveBeenCalledTimes(1);
-    expect(mockToastError).toHaveBeenCalledWith('chat.decision.reject_failed');
+    expect(mockToastError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({
+          children: 'chat.decision.reject_failed',
+          data: expect.objectContaining({
+            surface: 'toast',
+            text: 'chat.decision.reject_failed',
+          }),
+        }),
+      }),
+      undefined
+    );
 
     await act(async () => {
       await context().retryDecision('decision-d');

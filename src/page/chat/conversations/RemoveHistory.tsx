@@ -29,6 +29,7 @@ export default function RemoveHistory(props: IProps) {
       open={data.open}
       targetName={t('chat.conversations.name')}
       itemTitle={data.title}
+      chatId={data.id}
       deleteUrl={`namespaces/${namespaceId}/conversations/${data.id}`}
       successMessage={t('chat.conversations.deleted')}
       successDescription={t('chat.conversations.deleted_description')}

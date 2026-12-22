@@ -27,6 +27,7 @@ const businessEventNames = {
   resource_edit_cancelled: '资源编辑取消',
   ai_conversation_started: 'AI 对话发起',
   ai_conversation_success: 'AI 对话成功',
+  chat_error: 'AI 对话错误展示',
   ai_conversation_failed: 'AI 对话失败',
   ai_conversation_cancelled: 'AI 对话取消',
   comment_submit_success: '标注／文档评论提交成功',

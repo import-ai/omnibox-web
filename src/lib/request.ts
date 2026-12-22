@@ -26,10 +26,12 @@ import { currentClickId } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
 import { POSTHOG_EVENT_HEADER, posthogEventHeaders } from './posthogEvent';
 import { resourceWrite } from './resourceBusinessEvents';
+import { chatErrorToast } from './VisibleChatError';
 
 export interface RequestConfig extends AxiosRequestConfig {
   // Explicitly carry the original activation across awaits and retries.
   posthogEventId?: string;
+  chatDisplay?: { chatId?: string; requestId?: string };
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
   mute?: boolean;
@@ -187,6 +189,7 @@ request.interceptors.response.use(
       !mutedByCode &&
       !mutedByPredicate
     ) {
+      let raw = false;
       let errorMessage = i18next.t('request.failed');
       if (errorCode === 'user_not_owner_or_admin') {
         errorMessage = i18next.t('permission.invite_owner_or_admin_required');
@@ -198,6 +201,7 @@ request.interceptors.response.use(
       ) {
         // @ts-ignore
         errorMessage = err.response.data.message;
+        raw = true;
       } else {
         switch (err.status) {
           case 400:
@@ -226,7 +230,11 @@ request.interceptors.response.use(
       ) {
         handleTokenError(false);
       }
-      toast.error(errorMessage, { position: 'bottom-right' });
+      if (config.chatDisplay)
+        chatErrorToast(errorMessage, err, config.chatDisplay, raw, {
+          position: 'bottom-right',
+        });
+      else toast.error(errorMessage, { position: 'bottom-right' });
     }
     if (!skipAuthRedirect) {
       if (errorCode === 'token_expired') {

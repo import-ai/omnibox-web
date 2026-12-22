@@ -120,7 +120,10 @@ export default function useConversationHistory(
             offset: (before.offset ?? 0) + (before.limit ?? 10),
           };
       const request = http
-        .get<ConversationDetail>(baseUrl, { params })
+        .get<ConversationDetail>(baseUrl, {
+          params,
+          chatDisplay: { chatId: conversation.id },
+        })
         .then((page: ConversationDetail) => {
           if (!valid(token)) return;
           setConversation(prev => {
@@ -293,6 +296,7 @@ export default function useConversationHistory(
     let page: ConversationDetail;
     try {
       page = await http.get(baseUrl, {
+        chatDisplay: { chatId: conversation.id },
         params: { branch_leaf_id: before.current_node },
       });
     } catch (error) {

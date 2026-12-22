@@ -6,6 +6,8 @@ import { Button } from '@/components/Button';
 import ChatErrorText from '@/components/omnibox/ChatErrorText';
 import { Separator } from '@/components/ui/Separator';
 import { Spinner } from '@/components/ui/Spinner';
+import { retainDisplayChat } from '@/lib/chatDisplay';
+import { VisibleChatError } from '@/lib/VisibleChatError';
 import { MessageOperator } from '@/page/chat/core/messageOperator.ts';
 import {
   type Citation,
@@ -57,11 +59,13 @@ interface IProps {
 }
 
 function DecisionReceipt({
+  chatId,
   message,
   messages,
   busy,
   onRetryDecision,
 }: {
+  chatId: string;
   message: MessageDetail;
   messages: MessageDetail[];
   busy?: 'retry' | 'reject';
@@ -115,7 +119,21 @@ function DecisionReceipt({
       className="flex items-center gap-2 text-sm text-muted-foreground"
     >
       {spinner && <Spinner className="size-4" />}
-      {t(text)}
+      {text === 'chat.delivery.decision_failed' ? (
+        <VisibleChatError
+          data={{
+            surface: 'inline',
+            notice: 'decision',
+            chatId,
+            messageId: message.id,
+            requestId: message.attrs?.client_request_id,
+            code: turn.failureCode ?? message.attrs?.error_code,
+            text: t(text),
+          }}
+        />
+      ) : (
+        t(text)
+      )}
       {canRetry && (
         <Button
           trackName="chat_decision_retry"
@@ -155,6 +173,7 @@ function renderMessage(
   ) {
     return (
       <DecisionReceipt
+        chatId={conversation.id}
         message={message}
         messages={messages}
         busy={decisionBusy?.id === message.id ? decisionBusy.kind : undefined}
@@ -308,6 +327,7 @@ export function Messages(props: IProps) {
     };
   }, [conversation.id, messages.length]);
 
+  useEffect(() => retainDisplayChat(conversation.id), [conversation.id]);
   const citations = useMemo((): Citation[] => {
     if (conversation.citations) {
       const result = conversation.citations.map(citation => {
