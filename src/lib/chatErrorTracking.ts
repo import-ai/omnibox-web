@@ -1,3 +1,4 @@
+import { captureBusiness } from '@/lib/businessEvents';
 import {
   type ChatErrorDetails,
   chatErrorDetails,
@@ -208,6 +209,17 @@ export function reportChatErrorDisplay(
   };
 
   void tracking.track('chat_error', props).catch(() => undefined);
+  // The copy is sent exactly as rendered; the underlying error message is not.
+  captureBusiness('chat_error', {
+    display_message: displayMessage,
+    error_code: details.code,
+    error_category: name,
+    http_status: details.status,
+    chat_id: context.conversationId,
+    message_id: context.messageId,
+    request_id: context.requestId,
+    client_state: props.client_state,
+  });
 }
 
 export function reportChatError(error: unknown, context: ChatErrorContext) {
