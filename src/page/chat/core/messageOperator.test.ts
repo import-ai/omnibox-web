@@ -1,5 +1,6 @@
 import type { SetStateAction } from 'react';
 
+import { mergeHistoryPage } from '../conversation/conversationHistory';
 import { buildMessageDisplayItems } from '../messages/messageGroups';
 import { createMessageOperator } from './messageOperator';
 import { messageProcessor } from './messageProcessor';
@@ -756,6 +757,85 @@ describe('regenerated answer navigation', () => {
     delete mapping.p1;
     delete mapping.a;
     mapping.d.sibling_ids = ['a', 'b', 'c', 'd'];
+    expect(operator.getSiblings('d')).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  for (const oldServer of [false, true]) {
+    it(
+      'retains unloaded versions after switching and regenerating through 5/5 (legacy=' +
+        oldServer +
+        ')',
+      () => {
+        const { mapping, add } = fixture();
+        const seed = {
+          id: 'chat',
+          created_at: '',
+          updated_at: '',
+          current_node: 'b',
+          mapping,
+        };
+        const ids = ['a', 'b', 'c', 'd', 'e'];
+        for (const count of [2, 3, 4]) {
+          // Regenerate from the first or second answer with other branches unloaded.
+          const selected = count === 3 ? 'a' : 'b';
+          const process = mapping[selected].parent_id;
+          const known = ids
+            .slice(0, count)
+            .map(id => (oldServer ? mapping[id].parent_id : id));
+          const page = mergeHistoryPage(
+            seed,
+            {
+              ...seed,
+              current_node: selected,
+              mapping: {
+                q: mapping.q,
+                [process]: mapping[process],
+                [selected]: { ...mapping[selected], sibling_ids: known },
+              },
+            },
+            true
+          );
+          const next = ids[count];
+          const frame = 'p' + (count + 1);
+          add(frame, 'q', 'process');
+          add(next, frame, 'answer');
+          const live = {
+            ...page,
+            current_node: next,
+            mapping: {
+              ...page.mapping,
+              q: mapping.q,
+              [frame]: mapping[frame],
+              [next]: mapping[next],
+            },
+          };
+          const result = createMessageOperator(
+            live,
+            () => undefined
+          ).getSiblings(next);
+          const expected = [
+            ...known.map(id => (id === process ? selected : id)),
+            next,
+          ];
+          expect(result).toEqual(expected);
+        }
+      }
+    );
+  }
+  it('does not count a late local answer twice when its process ID is already known', () => {
+    const { operator, mapping } = fixture();
+    mapping.a.sibling_ids = ['p1', 'p2'];
+    expect(operator.getSiblings('b')).toEqual(['a', 'b']);
+  });
+  it('keeps successive local retries while the history refresh is pending', () => {
+    const { operator, mapping, add } = fixture();
+    mapping.b.sibling_ids = ['a', 'b'];
+    delete mapping.p1;
+    delete mapping.a;
+    add('p3', 'q', 'process');
+    add('c', 'p3', 'answer');
+    add('p4', 'q', 'process');
+    add('d', 'p4', 'answer');
     expect(operator.getSiblings('d')).toEqual(['a', 'b', 'c', 'd']);
   });
   it('keeps stopped continuations but excludes bare stops', () => {

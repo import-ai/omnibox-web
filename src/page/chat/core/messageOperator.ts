@@ -65,6 +65,25 @@ function answerSiblings(
   return ids;
 }
 
+// A branch page loads only one path. Preserve its ordered alternatives
+// while a regenerated answer has not yet received its own history page.
+function liveAnswerSiblings(conversation: ConversationDetail, local: string[]) {
+  for (let i = local.length - 1; i >= 0; i--) {
+    const previous = conversation.mapping[local[i]];
+    const ids = previous?.sibling_ids;
+    if (!ids?.length) continue;
+    let known = answerSiblings(conversation, previous, ids);
+    if (!known.includes(previous.id)) continue;
+    const newer = local.slice(i + 1);
+    // Resolve old process aliases before deduplicating late stream frames.
+    for (const id of newer) {
+      known = answerSiblings(conversation, conversation.mapping[id], known);
+    }
+    return [...new Set([...known, ...newer])];
+  }
+  return local;
+}
+
 function getChildren(
   conversation: ConversationDetail,
   id: string,
@@ -422,7 +441,10 @@ export function createMessageOperator(
           parentNode = conversation.mapping[parentNode.parent_id];
           if (!parentNode) return [];
         }
-        return getChildren(conversation, parentNode.id, currentRole);
+        const local = getChildren(conversation, parentNode.id, currentRole);
+        return currentRole === OpenAIMessageRole.ASSISTANT && local.includes(id)
+          ? liveAnswerSiblings(conversation, local)
+          : local;
       }
       return [];
     },
