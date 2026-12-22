@@ -17,6 +17,13 @@ import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
 import { prepareViewedEvent } from './webExposures';
 
+export function isCaptchaUtilityPage() {
+  return (
+    typeof window !== 'undefined' &&
+    /^\/captcha\/*$/i.test(window.location.pathname)
+  );
+}
+
 let enabled = false;
 let usernameRevision = 0;
 const authButtonLabels = {
@@ -95,6 +102,7 @@ export function initProductAnalytics(
         '$external_click_url',
       ],
       before_send: event => {
+        if (isCaptchaUtilityPage()) return null;
         if (!event) return event;
         for (const properties of [event.properties, event.$set_once]) {
           if (!properties) continue;
@@ -157,7 +165,7 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
   button: keyof (typeof authButtonLabels)[M] & string,
   method?: 'phone' | 'email'
 ): AuthTraceHeaders | undefined {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
   try {
     const pageId = `${mode}_page` as const;
     const pageName = pageNames[pageId];
@@ -182,7 +190,7 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
 }
 
 export function reconcileProductAnalyticsUser(userId: string | null) {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
   try {
     const previousUserId = posthog.get_property('$user_id');
     if (previousUserId && previousUserId !== userId) posthog.reset();
@@ -192,7 +200,7 @@ export function reconcileProductAnalyticsUser(userId: string | null) {
 }
 
 export function restoreProductAnalyticsUser(sessionUid: string) {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
   try {
     const previousUserId = posthog.get_property('$user_id');
     if (previousUserId === sessionUid) return;
@@ -221,6 +229,7 @@ function readLoginUsername(token: string, userId: string): string | undefined {
 }
 
 function identifySignedInUser() {
+  if (isCaptchaUtilityPage()) return;
   try {
     const userId = localStorage.getItem('uid');
     const token = localStorage.getItem('token');
@@ -240,7 +249,7 @@ export async function syncProductAnalyticsUsername(
   userId: string,
   savedUsername?: string
 ) {
-  if (!enabled || !userId) return;
+  if (!enabled || isCaptchaUtilityPage() || !userId) return;
   try {
     const isCurrentPerson = () =>
       localStorage.getItem('uid') === userId &&
@@ -260,6 +269,7 @@ export async function syncProductAnalyticsUsername(
       timeout: 3_000,
     });
     if (
+      !isCaptchaUtilityPage() &&
       revision === usernameRevision &&
       isCurrentPerson() &&
       String(user.id) === userId &&
@@ -273,7 +283,7 @@ export async function syncProductAnalyticsUsername(
 }
 
 export function captureProductException(error: unknown) {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
 
   try {
     posthog.captureException(error);

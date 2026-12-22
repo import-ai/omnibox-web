@@ -3,6 +3,7 @@ import { captureMiniProgramLaunch } from '@/lib/miniProgram';
 import { track } from '@/lib/sendTrackEvent';
 import { startWebAnalytics } from '@/lib/startWebAnalytics';
 
+import { onRouteChange } from './App';
 import { mountApp } from './Bootstrap';
 
 captureMiniProgramLaunch();
@@ -13,6 +14,7 @@ configureBehaviorTracking(
 );
 
 startWebAnalytics();
+onRouteChange(startWebAnalytics);
 
 mountApp(document.getElementById('root')!);
 

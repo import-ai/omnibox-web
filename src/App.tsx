@@ -115,9 +115,7 @@ const router = createBrowserRouter([
     path: '/captcha',
     element: (
       <Suspense fallback={<Loading />}>
-        <PageView page="captcha_page">
-          <CaptchaPage />
-        </PageView>
+        <CaptchaPage />
       </Suspense>
     ),
     errorElement: <Error />,
@@ -324,4 +322,9 @@ export default function Main({
       </AppContext.Provider>
     </div>
   );
+}
+
+// Subscribe before RouterProvider mounts so the first product exposure is captured.
+export function onRouteChange(listener: () => void) {
+  return router.subscribe(listener);
 }
