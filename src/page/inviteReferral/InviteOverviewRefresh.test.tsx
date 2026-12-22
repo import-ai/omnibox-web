@@ -189,6 +189,7 @@ test.each([true, false])(
       gift ? 'inviteReferral.tasks.giftTitle' : 'inviteReferral.tasks.title'
     );
     expect(task().disabled).toBe(false);
+    expect(task().dataset.taskModule).toBe(gift ? 'gift' : 'tasks');
     expect(
       host.querySelectorAll('[data-product-button="credits_help"]')
     ).toHaveLength(gift ? 1 : 0);

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import { captureRegistration } from '@/lib/businessEvents';
 import { http } from '@/lib/request';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 import { registerInviteAfterLogin } from '@/page/inviteReferral/registration';
@@ -55,6 +56,7 @@ export default function AcceptInvitePage() {
       setGlobalCredential(response.id, response.access_token);
 
       const isNew = response.is_new_user === true;
+      if (isNew) captureRegistration(response, 'namespace_invite');
       await registerInviteAfterLogin(isNew, response.id, {
         code: '',
         source: 'manual',

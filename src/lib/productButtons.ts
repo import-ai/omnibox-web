@@ -148,6 +148,7 @@ export function resolveProductButton(
       Object.assign(properties, {
         exposure_id: task.dataset.exposureId,
         task_status: task.dataset.taskStatus,
+        task_module: task.dataset.taskModule,
         campaign_version: Number(task.dataset.campaignVersion) || undefined,
         code_type: task.dataset.codeType,
       });
