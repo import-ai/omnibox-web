@@ -126,7 +126,7 @@ beforeAll(async () => {
   });
 });
 const headers = {
-  traceparent: '00-11223344556677889900aabbccddeeff-1122334455667788-01',
+  'x-posthog-event-id': '11223344-5566-4788-9900-aabbccddeeff',
 };
 beforeEach(() => {
   jest.mocked(captureAuthButton).mockReturnValue(headers);

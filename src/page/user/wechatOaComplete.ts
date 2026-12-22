@@ -1,3 +1,4 @@
+import { isMiniProgramEnvironment } from '@/lib/miniProgram';
 import { http } from '@/lib/request';
 
 import { removeGlobalCredential } from './util';
@@ -53,9 +54,14 @@ export interface WechatOaRestartResult {
 const HANDOFF_STORAGE_PREFIX = 'wechat_oa_handoff:';
 const HANDOFF_REDEEMED_PREFIX = 'wechat_oa_handoff_redeemed:';
 
+export const MINI_PROGRAM_RETURN_PAGE_PATH = '/pages/return/index';
+
 interface WechatJssdk {
   config: (options: Record<string, unknown>) => void;
   closeWindow: () => void;
+  miniProgram?: {
+    redirectTo?: (options: { url: string }) => void;
+  };
 }
 
 interface WechatJssdkSignature {
@@ -272,10 +278,12 @@ export function switchAccountToOnboarding(
   storeHandoffToken(handoff, nextToken);
   rememberCurrentHandoff(handoff);
   removeGlobalCredential();
-  const language = new URLSearchParams(window.location.search).get('lng');
-  const completion = `/user/auth/wechat-oa/complete?handoff=${encodeURIComponent(handoff)}&mp=1${
-    language ? `&lng=${encodeURIComponent(language)}` : ''
-  }`;
+  const params = new URLSearchParams(window.location.search);
+  const language = params.get('lng');
+  const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
+  const completion = `/user/auth/wechat-oa/complete?handoff=${encodeURIComponent(handoff)}${
+    miniProgram ? '&mp=1' : ''
+  }${language ? `&lng=${encodeURIComponent(language)}` : ''}`;
   window.location.href = `/user/login?redirect=${encodeURIComponent(completion)}`;
 }
 
@@ -316,19 +324,14 @@ export function getWechatJssdk(): WechatJssdk | undefined {
   return (window as unknown as { wx?: WechatJssdk }).wx;
 }
 
-/** WeChat's mini program web-view, where wx.closeWindow is not available. */
-export function isMiniProgramEnvironment(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return false;
-  }
-  const environment = (window as unknown as { __wxjs_environment?: unknown })
-    .__wxjs_environment;
-  if (environment === 'miniprogram') return true;
-  return /miniProgram/i.test(navigator.userAgent);
-}
+export { isMiniProgramEnvironment };
+
+let wechatJssdkPromise: Promise<void> | null = null;
 
 function loadWechatJssdk(): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (getWechatJssdk()) return Promise.resolve();
+  if (wechatJssdkPromise) return wechatJssdkPromise;
+  const loaded = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = WECHAT_JSSDK_URL;
     script.async = true;
@@ -336,6 +339,11 @@ function loadWechatJssdk(): Promise<void> {
     script.onerror = () => reject(new Error('WeChat JS-SDK failed to load'));
     document.head.appendChild(script);
   });
+  wechatJssdkPromise = loaded.catch(error => {
+    wechatJssdkPromise = null;
+    throw error;
+  });
+  return wechatJssdkPromise;
 }
 
 /**
@@ -367,6 +375,37 @@ export async function prepareWechatCloseWindow(): Promise<boolean> {
       signature: signature.signature,
       jsApiList: ['closeWindow'],
     });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Loads the web-view JSSDK (no signature or wx.config is needed for
+ * wx.miniProgram) and reports whether the native return page can be opened.
+ */
+export async function prepareMiniProgramReturn(): Promise<boolean> {
+  try {
+    if (!getWechatJssdk()) await loadWechatJssdk();
+    const wx = getWechatJssdk();
+    return typeof wx?.miniProgram?.redirectTo === 'function';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the mini program to replace the completion web-view with the native
+ * return page. Returns whether the redirect call was invoked.
+ */
+export async function returnToWechatChat(): Promise<boolean> {
+  if (!(await prepareMiniProgramReturn())) return false;
+  const miniProgram = getWechatJssdk()?.miniProgram;
+  if (!miniProgram || typeof miniProgram.redirectTo !== 'function')
+    return false;
+  try {
+    miniProgram.redirectTo({ url: MINI_PROGRAM_RETURN_PAGE_PATH });
     return true;
   } catch {
     return false;

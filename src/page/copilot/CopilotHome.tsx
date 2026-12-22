@@ -44,22 +44,18 @@ export default function CopilotHome({ namespaceId }: CopilotHomeProps) {
     setFilledRecommendedQuestion(undefined);
   }, [namespaceId]);
   const sendMessage = (params: SendMessageParams) => {
-    const businessRequestId = beginHomeChat('copilot', params.traceparent);
+    const businessRequestId = beginHomeChat('copilot', params.posthogEventId);
     return http
-      .post(
-        `/namespaces/${namespaceId}/conversations`,
-        undefined,
-        params.traceparent
-          ? { headers: { traceparent: params.traceparent } }
-          : undefined
-      )
+      .post(`/namespaces/${namespaceId}/conversations`, undefined, {
+        posthogEventId: params.posthogEventId,
+      })
       .then(async (conversation: ConversationEntity) => {
         const images = await resolveConversationImages(
           namespaceId,
           conversation.id,
           params.images,
           true,
-          { traceparent: params.traceparent }
+          { posthogEventId: params.posthogEventId }
         );
         params.onImagesUploaded?.();
         sessionStorage.setItem(

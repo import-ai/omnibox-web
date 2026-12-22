@@ -1,5 +1,4 @@
 import posthog from 'posthog-js';
-import { v4 as uuidv4 } from 'uuid';
 
 import type { User } from '@/interface';
 import { currentProductPage, pageNames } from '@/lib/pageViews';
@@ -13,6 +12,7 @@ import { observeBusinessSurfaces } from './businessSurfaces';
 import { installButtonTracking } from './buttonInteraction';
 import { observeConversationLeaves } from './conversationLeave';
 import { observeDialogs } from './dialogAnalytics';
+import { posthogEventHeaders } from './posthogEvent';
 import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
 import { prepareViewedEvent } from './webExposures';
@@ -52,7 +52,9 @@ const authButtonLabels = {
   },
 } as const;
 
-export type AuthTraceHeaders = { traceparent: string };
+export type AuthTraceHeaders = NonNullable<
+  ReturnType<typeof posthogEventHeaders>
+>;
 const urlProperties = [
   '$current_url',
   '$session_entry_url',
@@ -138,7 +140,7 @@ export function initProductAnalytics(
     observeDialogs(properties => posthog.capture('dialog_open', properties));
     installButtonTracking(
       resolveProductButton,
-      properties => posthog.capture('button_click', properties),
+      properties => posthog.capture('button_click', properties)?.uuid,
       (action, href, target, id) => {
         const properties = resolveProductLink(action, href, target, id);
         if (!properties) return false;
@@ -174,19 +176,14 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
       'apple',
       'google',
     ].includes(button);
-    const traceId = hasRequest ? uuidv4().replaceAll('-', '') : undefined;
-    posthog.capture('button_click', {
+    const click = posthog.capture('button_click', {
       page_id: pageId,
       page_name: pageName,
       button_id: `${pageId}_${button}_button`,
       button_name: `${pageName}_${authButtonLabels[mode][button]}`,
       ...(method && { method }),
-      ...(traceId && { trace_id: traceId }),
     });
-    if (traceId) {
-      const parentId = uuidv4().replaceAll('-', '').slice(-16);
-      return { traceparent: `00-${traceId}-${parentId}-01` };
-    }
+    if (hasRequest) return posthogEventHeaders(click?.uuid);
   } catch (error) {
     console.error('Unable to capture PostHog authentication click', error);
   }
