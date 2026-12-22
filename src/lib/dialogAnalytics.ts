@@ -116,7 +116,7 @@ export function observeDialogs(capture: Capture, close?: Close) {
           openEventId
         );
       } catch (error) {
-        console.error('Unable to capture PostHog dialog close', error);
+        console.error('Unable to capture dialog close', error);
       }
     }, 0);
   };

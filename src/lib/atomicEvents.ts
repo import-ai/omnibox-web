@@ -6,11 +6,10 @@ import { dialogDefinitions } from './dialogDefinitions';
 import { currentProductPage, pageNames } from './pageViews';
 
 /**
- * Atomic events describe what the user or the client did, not what it means
- * for the business. Business meaning is rebuilt in the data layer from
- * `button_click`, `$pageview`, `dialog_open` and these events, joined through
- * `parent_event_id`. Each event only accepts the listed properties and enum
- * values; anything else is dropped before it leaves the browser.
+ * Atomic events describe a single interaction or client outcome.
+ * `parent_event_id` links an event to the one that caused it. Each event only
+ * accepts the listed properties and enum values; anything else is dropped
+ * before it leaves the browser.
  */
 type Rule = 'string' | 'number' | 'boolean' | 'value' | readonly string[];
 
@@ -180,7 +179,7 @@ export function captureAtomic<E extends AtomicEvent>(
       unload ? { transport: 'sendBeacon', send_instantly: true } : undefined
     )?.uuid;
   } catch (error) {
-    console.error(`Unable to capture PostHog ${event}`, error);
+    console.error(`Unable to capture ${event}`, error);
   }
 }
 
