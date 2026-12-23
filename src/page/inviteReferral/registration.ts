@@ -87,7 +87,7 @@ export function clearInvitePhoneBinding() {
 }
 
 // The layout can observe a credential change before the signup callback finishes.
-const signingUp = new Set<string>();
+const signingUp = new Map<string, ReturnType<typeof submitRegistration>>();
 
 function pendingKey(userId: string) {
   return PENDING_REGISTRATION_KEY + ':' + userId;
@@ -129,7 +129,14 @@ async function submitRegistration(pending: PendingInviteRegistration): Promise<{
 }
 
 export async function retryPendingInviteRegistration(userId: string) {
-  if (signingUp.has(userId)) return null;
+  const signup = signingUp.get(userId);
+  if (signup) {
+    // The signup caller owns navigation; the layout only schedules backoff.
+    const { error } = await signup;
+    return error && isRetryableInviteRegistrationError(error)
+      ? ('retry' as const)
+      : null;
+  }
   const key = pendingKey(userId);
   const storedKey = sessionStorage.getItem(key)
     ? key
@@ -176,10 +183,11 @@ export async function registerInviteAfterLogin(
     expiresAt: Date.now() + ATTRIBUTION_WINDOW_MS,
   };
   sessionStorage.setItem(pendingKey(userId), JSON.stringify(pending));
-  signingUp.add(userId);
+  const signup = submitRegistration(pending);
+  signingUp.set(userId, signup);
   try {
-    return await submitRegistration(pending);
+    return await signup;
   } finally {
-    signingUp.delete(userId);
+    if (signingUp.get(userId) === signup) signingUp.delete(userId);
   }
 }

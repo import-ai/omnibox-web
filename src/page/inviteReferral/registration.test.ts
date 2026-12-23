@@ -247,9 +247,26 @@ describe('invite referral registration policy', () => {
     expect(activateNewcomerGift).toHaveBeenCalledTimes(2);
   });
 
+  it.each([408, 429, 503, 400])(
+    'signals backoff only for a retryable signup failure while layout waits (%i)',
+    async status => {
+      jest
+        .mocked(activateNewcomerGift)
+        .mockRejectedValueOnce({ response: { status } });
+      const signup = registerInviteAfterLogin(true, 'user-1', {
+        code: '',
+        source: 'manual',
+      });
+      const layout = retryPendingInviteRegistration('user-1');
+      await signup;
+      await expect(layout).resolves.toBe(status === 400 ? null : 'retry');
+      expect(activateNewcomerGift).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('does not replay the signup while the layout observes new credentials', async () => {
     const signup = registerInviteAfterLogin(true, 'user-1');
-    await retryPendingInviteRegistration('user-1');
+    await expect(retryPendingInviteRegistration('user-1')).resolves.toBeNull();
     await signup;
     expect(activateNewcomerGift).toHaveBeenCalledTimes(1);
   });
