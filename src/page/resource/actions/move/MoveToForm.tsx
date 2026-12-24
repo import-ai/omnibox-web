@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 
 import {
   ResourcePicker,
@@ -56,9 +57,11 @@ export default function MoveToForm(props: IFormProps) {
   const [loading, setLoading] = useState(true);
   const [roots, setRoots] = useState<ResourcePickerResource[]>([]);
   const resourceSorts = useSidebarStore(state => state.resourceSorts);
-  const disabledResourceIds = useMemo(
-    () => new Set(disabledTargetIds ?? resourceIds),
-    [disabledTargetIds, resourceIds]
+  // Sidebar refreshes can recreate the arrays without changing the exclusions.
+  // Keep the picker callbacks stable so the expanded tree stays mounted.
+  const selectDisabledIds = useShallow((ids: string[]) => new Set(ids));
+  const disabledResourceIds = selectDisabledIds(
+    disabledTargetIds ?? resourceIds
   );
   const decorateResource = useCallback(
     (
