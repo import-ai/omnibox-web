@@ -19,7 +19,7 @@ export function PromoField({
   return (
     <div className="relative">
       <form
-        className="flex h-10 items-center rounded-[12px] border border-blue-500 bg-background pr-1 pl-3 md:h-[38px] md:pl-5"
+        className="flex h-10 items-center rounded-[12px] border border-[#3b82f6] bg-background pr-1 pl-3 md:h-[38px] md:pl-5"
         onSubmit={event => {
           event.preventDefault();
           if (showRedeem) onRedeem();
@@ -30,7 +30,7 @@ export function PromoField({
         </span>
         <span
           aria-hidden
-          className="mx-2.5 h-4 w-px shrink-0 bg-blue-500 md:mr-3 md:ml-[22px] md:h-[18px]"
+          className="mx-2.5 h-4 w-px shrink-0 bg-[#3b82f6] md:mr-3 md:ml-[22px] md:h-[18px]"
         />
         <input
           value={value}

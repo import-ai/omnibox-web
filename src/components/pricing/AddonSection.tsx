@@ -82,7 +82,7 @@ function AddonCard({
         selected ? 'border-foreground' : 'border-neutral-300'
       )}
     >
-      <div className="flex items-center gap-1 text-xs leading-[17px] font-semibold text-foreground md:text-sm md:leading-5">
+      <div className="flex items-center gap-1 text-xs leading-[17px] font-semibold text-[#171717] md:text-sm md:leading-5">
         {t(copy.title)}
         {sku === 'credits' && (
           <span onClick={event => event.stopPropagation()}>
@@ -93,7 +93,7 @@ function AddonCard({
           </span>
         )}
       </div>
-      <p className="mt-2 text-sm leading-5 font-semibold text-foreground md:text-base md:leading-[22px]">
+      <p className="mt-2 text-sm leading-5 font-semibold text-[#171717] md:text-base md:leading-[22px]">
         {t(copy.price, { value: unitPrice })}
       </p>
       <div
@@ -182,30 +182,30 @@ export function AddonDetails({
   );
 
   return (
-    <div className="md:mt-[25px]">
+    <div className="mt-0.5 md:mt-[25px]">
       <div className="flex flex-col gap-2 px-3 md:gap-3.5 md:px-[18px] md:py-4">
-        <h3 className="text-sm leading-[22px] font-semibold text-foreground md:text-base">
+        <h3 className="text-sm leading-[22px] font-semibold text-foreground md:text-base md:text-[#171717]">
           {t('pricing.addon.notes_title')}
         </h3>
-        <p className="text-xs leading-[21px] font-normal text-slate-600 md:text-sm md:leading-5">
+        <p className="-mt-px mb-1.5 text-xs leading-[21px] md:my-0 font-normal text-[#475569] md:text-sm md:leading-5">
           {t('pricing.addon.note_credits')}
         </p>
-        <p className="text-xs leading-[19px] font-normal text-slate-600 md:text-sm md:leading-5">
+        <p className="text-xs leading-[19px] font-normal text-[#475569] md:text-sm md:leading-5">
           {t('pricing.addon.note_storage')}
         </p>
-        <p className="text-xs leading-[19px] font-normal text-slate-600 md:text-sm md:leading-5">
+        <p className="text-xs leading-[19px] font-normal text-[#475569] md:text-sm md:leading-5">
           {t('pricing.addon.note_order')}
         </p>
       </div>
       {lines.length > 0 && (
-        <div className="mt-[25px] flex flex-col gap-2 px-3 md:mt-[19px] md:gap-3.5 md:px-[18px] md:py-4">
-          <h3 className="text-sm leading-[22px] font-semibold text-foreground md:text-base">
+        <div className="mt-[35px] flex flex-col gap-[7px] px-3 md:mt-[19px] md:gap-3.5 md:px-[18px] md:py-4">
+          <h3 className="text-sm leading-[22px] font-semibold text-foreground md:text-base md:text-[#171717]">
             {t('pricing.addon.summary_title')}
           </h3>
           {lines.map(sku => (
             <div key={sku}>
               <div className="flex items-center text-xs leading-[18px] md:hidden">
-                <span className="min-w-0 flex-1 font-normal text-slate-600">
+                <span className="min-w-0 flex-1 font-normal text-[#475569]">
                   {t(ADDON_COPY[sku].line)} × {quantities[sku]}
                 </span>
                 <span className="shrink-0 font-semibold text-foreground">
@@ -213,13 +213,13 @@ export function AddonDetails({
                 </span>
               </div>
               <div className="hidden items-center text-sm leading-5 md:flex">
-                <span className="min-w-0 flex-1 font-normal text-foreground">
+                <span className="min-w-0 flex-1 font-normal text-[#171717]">
                   {t(ADDON_COPY[sku].line)}
                 </span>
-                <span className="w-[45px] shrink-0 text-right font-normal text-slate-600">
+                <span className="w-[45px] shrink-0 text-right font-normal text-[#475569]">
                   × {quantities[sku]}
                 </span>
-                <span className="ml-[35px] w-[59px] shrink-0 text-right font-semibold text-foreground">
+                <span className="ml-[35px] w-[59px] shrink-0 text-right font-semibold text-[#171717]">
                   {formatYuan(quantities[sku] * unitPrices[sku])}
                 </span>
               </div>

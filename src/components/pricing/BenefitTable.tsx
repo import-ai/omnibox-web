@@ -15,8 +15,8 @@ export function BenefitTable() {
       <h3 className="mb-0 text-[15px] font-semibold leading-[22px] text-foreground md:sr-only">
         {t('pricing.benefits.title')}
       </h3>
-      <div className="relative isolate pt-2 md:pt-12 md:[--pro-width:min(40%,212px)]">
-        <div className="overflow-hidden rounded-lg border border-neutral-200 md:grid md:min-h-[357px] md:auto-rows-fr md:rounded-[20px]">
+      <div className="relative isolate pt-[7px] md:pt-12 md:[--pro-width:min(40%,212px)]">
+        <div className="overflow-hidden rounded-[8px] ring-1 ring-inset ring-neutral-200 md:border md:border-neutral-200 md:ring-0 md:grid md:min-h-[357px] md:auto-rows-fr md:rounded-[20px]">
           <BenefitRow
             label={
               <>
@@ -43,7 +43,7 @@ export function BenefitTable() {
             />
           ))}
         </div>
-        <div className="pointer-events-none absolute top-0 -bottom-2 right-0 z-10 w-[105px] rounded-xl bg-gradient-to-b from-neutral-900 to-neutral-700 shadow-[0_4px_10px_rgba(20,23,31,0.15)] md:top-[38px] md:-bottom-[9px] md:w-[var(--pro-width)] md:rounded-tl-lg md:rounded-tr-[15px] md:rounded-br-[15px] md:rounded-bl-[7px]">
+        <div className="pointer-events-none absolute top-0 -bottom-2 right-0 z-10 w-[105px] rounded-[12px] bg-gradient-to-b from-neutral-900 to-neutral-700 shadow-[0_4px_10px_rgba(20,23,31,0.15)] md:top-[38px] md:-bottom-[9px] md:w-[var(--pro-width)] md:rounded-tl-lg md:rounded-tr-[15px] md:rounded-br-[15px] md:rounded-bl-[7px]">
           <img
             src={catPeek}
             alt=""
@@ -77,13 +77,13 @@ function BenefitRow({
       className={cn(
         'grid min-h-9 grid-cols-[minmax(0,1fr)_87px_105px] items-stretch py-2 text-xs leading-[18px] md:grid-cols-[minmax(0,1fr)_min(23%,119px)_var(--pro-width)] md:text-[11.5px] md:leading-4',
         header
-          ? 'bg-slate-100 font-semibold'
+          ? 'bg-[#f1f5f9] font-semibold'
           : zebra
-            ? 'bg-slate-50 font-normal'
+            ? 'bg-[#f8fafc] font-normal'
             : 'bg-background font-normal'
       )}
     >
-      <div className="flex min-w-0 items-center gap-1 pl-2 text-foreground md:pl-3">
+      <div className="flex min-w-0 items-center gap-1 pl-[9px] text-[#171717] md:pl-3">
         <span className="min-w-0 break-words">{label}</span>
         {help && (
           <BillingRulesDialog
@@ -92,7 +92,7 @@ function BenefitRow({
           />
         )}
       </div>
-      <span className="flex items-center justify-center text-center text-slate-600">
+      <span className="flex items-center justify-center text-center text-[#475569]">
         {basic}
       </span>
       <span className="relative z-20 flex items-center justify-center text-center font-semibold text-neutral-50">

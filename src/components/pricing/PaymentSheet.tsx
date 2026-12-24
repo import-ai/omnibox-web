@@ -80,12 +80,12 @@ export function PaymentSheet({
       <p className="mt-2.5 text-center text-[28px] leading-[39px] font-semibold text-[#0a0a0a]">
         {hero}
       </p>
-      <div className="mt-3 rounded-[15px] bg-white px-3 pt-[11px] pb-1.5">
-        <p className="px-0.5 text-[13px] leading-normal font-normal text-[#171717]">
+      <div className="mt-[23px] rounded-[15px] bg-white px-3 pt-[11px] pb-[5px]">
+        <p className="px-0.5 text-[13px] leading-[18px] font-normal text-[#171717]">
           {t('pricing.payment.choose')}
         </p>
         <div
-          className="mt-1"
+          className="mt-[5px] space-y-px"
           role="radiogroup"
           aria-label={t('pricing.payment.choose')}
         >
@@ -117,20 +117,20 @@ export function PaymentSheet({
             .catch(() => undefined)
             .finally(() => setSubmitting(false));
         }}
-        className="mt-3 flex h-12 w-full items-center justify-center rounded-[30px] bg-[#0a0a0a] text-base leading-normal font-semibold text-[#fafafa] disabled:opacity-40"
+        className="mt-6 flex h-12 w-full items-center justify-center rounded-[30px] bg-[#0a0a0a] text-base leading-normal font-semibold text-[#fafafa] disabled:opacity-40"
       >
         {t('pricing.payment.pay', {
           amount: formatYuan(amount),
         })}
       </button>
-      <div className="mt-auto flex items-center justify-center gap-1.5 pt-3.5 text-xs leading-[17px] font-normal">
+      <div className="mt-3.5 flex items-center justify-center gap-1.5 text-xs leading-[17px] font-normal">
         {LEGAL_LINKS.map(link => (
           <a
             key={link.key}
             href={link.href}
             target="_blank"
             rel="noreferrer"
-            className="text-slate-600"
+            className="text-[#475569]"
           >
             {t(link.key)}
           </a>
@@ -141,7 +141,7 @@ export function PaymentSheet({
           href={AUTO_RENEWAL_AGREEMENT_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-1 text-center text-[11px] leading-4 font-normal text-slate-700 underline"
+          className="mt-[5px] text-center text-[11px] leading-4 font-normal text-[#334155] underline"
         >
           {t('pricing.payment.auto_agreement')}
         </a>
@@ -175,7 +175,7 @@ function MethodRow({
         disabled={disabled}
         onClick={onSelect}
         className={cn(
-          'flex h-[39px] w-full items-center gap-2.5 px-0.5 text-left',
+          'flex h-[39px] w-full items-center gap-2.5 pr-[9px] pl-0.5 text-left',
           disabled && 'opacity-45'
         )}
       >
@@ -184,7 +184,7 @@ function MethodRow({
         ) : (
           <img src={alipayIcon} alt="" className="size-6 shrink-0" />
         )}
-        <span className="min-w-0 flex-1 text-xs leading-normal font-normal text-[#171717]">
+        <span className="min-w-0 flex-1 text-xs leading-[17px] font-normal text-[#171717]">
           {label}
         </span>
         <span
@@ -199,7 +199,10 @@ function MethodRow({
         </span>
       </button>
       {note ? (
-        <p className="-mt-1.5 pb-1 pl-9 text-[11px] leading-4 font-normal text-amber-700">
+        <p
+          data-payment-note=""
+          className="relative -top-[5px] pb-1 pl-9 text-[11px] leading-4 font-normal text-amber-700"
+        >
           {note}
         </p>
       ) : null}

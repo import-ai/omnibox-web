@@ -67,6 +67,12 @@ export function PricingDialogBody({
   const { paymentPhase, paymentMessage, setPaymentPhase, showPricingSuccess } =
     usePricing();
   const [tab, setTab] = useState(request.tab);
+  const tabEntrance = cn(
+    'motion-safe:animate-in motion-safe:fade-in-50 motion-safe:duration-150 motion-safe:ease-out',
+    tab === 'upgrade'
+      ? 'motion-safe:slide-in-from-left-2'
+      : 'motion-safe:slide-in-from-right-2'
+  );
   const [planId, setPlanId] = useState<UpgradePlanId>('yearly');
   const app = useApp();
   const origin = usePublicSiteOrigin();
@@ -280,8 +286,8 @@ export function PricingDialogBody({
         <DialogDescription className="sr-only">
           {t('pricing.benefits.title')}
         </DialogDescription>
-        <header className="flex items-center gap-3 px-4 pt-5 pr-3 md:h-[65px] md:px-7 md:pt-0">
-          <div className="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
+        <header className="flex items-center gap-3 px-4 pt-[22px] pr-3.5 md:h-[67px] md:shrink-0 md:px-[38px] md:pt-[17px]">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none md:gap-[13px]">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-neutral-900 text-sm font-semibold text-neutral-50 md:size-[25px] md:text-xs">
               {namespace?.name?.charAt(0)?.toUpperCase() || '·'}
             </div>
@@ -289,7 +295,7 @@ export function PricingDialogBody({
               <p className="truncate text-[15px] font-semibold leading-[22px] text-foreground md:text-xs md:leading-4">
                 {namespace?.name}
               </p>
-              <p className="mt-0.5 truncate text-xs leading-[18px] font-normal text-foreground md:text-[10px] md:leading-[14px]">
+              <p className="mt-0.5 truncate text-xs leading-[18px] font-normal text-[#171717] md:text-[10px] md:leading-[14px]">
                 <span className="md:hidden">
                   {tierLabel}
                   {' | '}
@@ -299,7 +305,7 @@ export function PricingDialogBody({
               </p>
             </div>
           </div>
-          <div className="hidden shrink-0 items-center gap-3 text-[13px] leading-[18px] text-foreground md:flex">
+          <div className="hidden shrink-0 items-center gap-3 text-[13px] leading-[18px] text-[#171717] md:flex">
             <span aria-hidden className="h-4 w-px bg-neutral-900" />
             <span className="flex items-center gap-1.5">
               <span className="font-normal">{t('pricing.remaining')}</span>
@@ -324,8 +330,15 @@ export function PricingDialogBody({
           <div
             inert={locked}
             role="tablist"
-            className="mt-4 flex h-10 rounded-full bg-neutral-100 p-1 md:mt-2"
+            className="relative mt-3.5 flex h-10 rounded-full bg-neutral-100 p-1 md:mt-2"
           >
+            <span
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-background motion-safe:transition-transform motion-safe:duration-180 motion-safe:ease-out',
+                tab === 'addon' && 'translate-x-full'
+              )}
+            />
             <TabButton
               selected={tab === 'upgrade'}
               onClick={() => {
@@ -348,31 +361,31 @@ export function PricingDialogBody({
             </TabButton>
           </div>
 
-          {tab === 'upgrade' ? (
-            <div inert={locked}>
+          <div key={tab} inert={locked} className={tabEntrance}>
+            {tab === 'upgrade' ? (
               <PlanScroller
                 prices={planProduct?.prices}
                 selectedId={planId}
                 onSelect={selectPlan}
               />
-            </div>
-          ) : (
-            <AddonCards
-              unitPrices={unitPrices}
-              quantities={quantities}
-              onChange={changeQuantity}
-            />
-          )}
+            ) : (
+              <AddonCards
+                unitPrices={unitPrices}
+                quantities={quantities}
+                onChange={changeQuantity}
+              />
+            )}
+          </div>
 
           <div className="grid gap-x-5 gap-y-6 md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-x-[30px] md:pr-2">
-            <div className="order-2 md:order-1">
+            <div key={tab} className={cn('order-2 md:order-1', tabEntrance)}>
               {tab === 'upgrade' ? (
                 <BenefitTable />
               ) : (
                 <AddonDetails unitPrices={unitPrices} quantities={quantities} />
               )}
             </div>
-            <div className="order-1 md:order-2 md:mt-8 md:space-y-[22px]">
+            <div className="order-1 md:order-2 md:mt-[31px] md:space-y-[22px]">
               <div inert={locked}>
                 <PromoField
                   value={checkout.promo}
@@ -415,7 +428,7 @@ export function PricingDialogBody({
           </div>
         </div>
 
-        <footer className="min-h-[107px] border-t border-neutral-200 bg-background px-4 pt-3 pb-4 md:hidden">
+        <footer className="min-h-[107px] bg-background px-4 pt-3 pb-4 md:hidden">
           <button
             type="button"
             disabled={locked || addonUnselected || checkout.pending || !quote}
@@ -446,7 +459,9 @@ export function PricingDialogBody({
             <div
               className={cn(
                 'relative z-10 flex max-h-full w-full flex-col rounded-t-[24px] bg-[#f8fafc] px-4 pt-[9px] pb-4',
-                autoRenewal ? 'h-[409px]' : 'h-[369px]'
+                autoRenewal
+                  ? 'h-[409px]'
+                  : 'h-[369px] has-[[data-payment-note]]:h-[389px]'
               )}
             >
               <button
@@ -518,8 +533,8 @@ function TabButton({
       aria-selected={selected}
       onClick={onClick}
       className={cn(
-        'h-8 flex-1 rounded-full text-xs leading-[18px] font-semibold md:text-sm md:leading-[17px]',
-        selected ? 'bg-background text-foreground' : 'text-muted-foreground'
+        'relative h-8 flex-1 rounded-full text-xs leading-[18px] font-semibold motion-safe:transition-colors motion-safe:duration-150 md:text-sm md:leading-[17px]',
+        selected ? 'text-foreground' : 'text-muted-foreground'
       )}
     >
       {children}

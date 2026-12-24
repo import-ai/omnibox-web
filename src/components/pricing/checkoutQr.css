@@ -1,0 +1,46 @@
+/* Keep the quiet zone and the code itself stationary. */
+@media (prefers-reduced-motion: no-preference) {
+  .pricing-qr-sweep {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    border-radius: 8px;
+  }
+
+  .pricing-qr-sweep::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 5px;
+    background: linear-gradient(
+      to bottom,
+      transparent 15%,
+      rgb(147 197 253 / 12%) 78%,
+      rgb(96 165 250 / 24%) calc(100% - 2px),
+      rgb(147 197 253 / 78%) calc(100% - 2px),
+      rgb(96 165 250 / 74%)
+    );
+    box-shadow: 0 2px 7px rgb(96 165 250 / 22%);
+    animation: pricing-qr-scan 2.4s linear infinite;
+  }
+}
+
+@keyframes pricing-qr-scan {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  80%,
+  86% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  96%,
+  100% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+}

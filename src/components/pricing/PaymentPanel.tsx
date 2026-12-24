@@ -44,15 +44,19 @@ export function PaymentPanel({
   return (
     <section
       className={cn(
-        'flex flex-col rounded-[8px] border border-neutral-200 bg-background px-4 pb-3',
+        'flex flex-col rounded-[8px] border border-neutral-200 bg-background px-4',
         autoRenewal && showCheckout
-          ? 'min-h-[326px] pt-1 pb-[7px]'
-          : phase === 'failed'
-            ? 'min-h-[314px] pt-5'
-            : 'min-h-[314px] pt-1 pb-1'
+          ? 'min-h-[326px] pb-[6px]'
+          : 'min-h-[314px] pb-3'
       )}
     >
-      <div className="flex flex-1 flex-col items-center justify-center">
+      {/* Align the lower edge across different QR densities and payment states. */}
+      <div
+        className={cn(
+          'flex flex-col items-center',
+          showCheckout && 'h-[180px] shrink-0 justify-end'
+        )}
+      >
         {phase === 'failed' ? (
           <FailedPayment
             message={failureMessage || t('pricing.payment.failed_reason')}
@@ -70,26 +74,26 @@ export function PaymentPanel({
         )}
       </div>
       {showCheckout && (
-        <div className="mt-auto pt-1 text-center">
-          <p className="text-[10.5px] leading-[14px] font-medium text-slate-600">
+        <div className="mt-3 text-center">
+          <p className="text-[10.607px] leading-[15px] font-medium text-[#475569]">
             {t('pricing.payment.amount_label')}
           </p>
           <p
             className={cn(
-              'text-[35px] leading-[47px] font-normal',
-              blocked ? 'text-muted-foreground' : 'text-red-600'
+              'mt-[5px] text-[35px] leading-[47px] font-normal',
+              blocked ? 'text-muted-foreground' : 'text-[#dc2626]'
             )}
           >
             {formatYuan(amount)}
           </p>
           <PaymentMethods autoRenewal={autoRenewal} />
-          <Agreement className="mt-[3px] leading-normal" />
+          <Agreement className="mt-[3px] leading-[17px]" />
           {autoRenewal && (
             <a
               href={agreement ?? AUTO_RENEWAL_AGREEMENT_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 block text-xs text-slate-700 underline"
+              className="mt-0.5 block text-xs leading-4 text-[#334155] underline"
             >
               {t('pricing.payment.auto_agreement')}
             </a>
@@ -116,8 +120,8 @@ function QrSlot({
     <div
       data-pricing-qr-slot=""
       className={cn(
-        'relative grid min-h-[140px] min-w-[140px] place-items-center',
-        hint && 'opacity-60'
+        'relative grid min-h-[142px] min-w-[142px] place-items-center',
+        hint && 'text-[#171717] [&>span]:opacity-60'
       )}
     >
       <Corner className="top-0 left-0 rounded-tl-md border-t-2 border-l-2" />
@@ -127,10 +131,7 @@ function QrSlot({
       {url && !hint && !issue ? (
         <CheckoutQr url={url} />
       ) : (
-        <div
-          role="status"
-          className="max-w-[136px] px-2 text-center text-xs leading-5"
-        >
+        <div role="status" className="w-[140px] text-center text-sm leading-5">
           {hint ?? issue ?? t('pricing.payment.qr_loading')}
           {!hint && issue && (
             <button
@@ -151,7 +152,7 @@ function Corner({ className }: { className: string }) {
   return (
     <span
       aria-hidden
-      className={cn('absolute size-6 border-blue-500', className)}
+      className={cn('absolute z-[1] size-5 border-[#3b82f6]', className)}
     />
   );
 }
@@ -159,14 +160,16 @@ function Corner({ className }: { className: string }) {
 function PayingState({ onRefresh }: { onRefresh?: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-[140px] flex-col items-center justify-center gap-3">
-      <CircleCheck className="size-12 text-green-500" strokeWidth={1.75} />
-      <p className="text-sm text-foreground">{t('pricing.payment.scanned')}</p>
+    <div className="flex h-[134px] flex-col items-center">
+      <CircleCheck className="size-10 text-green-500" strokeWidth={1.75} />
+      <p className="mt-3.5 text-sm leading-5 font-medium text-[#475569]">
+        {t('pricing.payment.scanned')}
+      </p>
       {onRefresh && (
         <button
           type="button"
           onClick={onRefresh}
-          className="inline-flex items-center gap-1 text-sm text-blue-500"
+          className="mt-1.5 inline-flex h-8 w-[136px] items-center justify-center gap-1.5 text-[13px] leading-[18px] font-medium text-[#3b82f6]"
         >
           {t('pricing.payment.refresh')}
           <RefreshCw className="size-3.5" />
@@ -185,24 +188,24 @@ function FailedPayment({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-[280px] w-full flex-col items-center pt-7">
+    <div className="flex min-h-[293px] w-full flex-col items-center pt-12">
       <img
         src={paymentFailed}
         alt=""
         width={80}
         height={79}
-        className="mt-2 h-[79px] w-20 object-contain"
+        className="h-[79px] w-20 object-contain"
       />
-      <p className="mt-3 text-lg font-medium text-red-600">
+      <p className="mt-3 text-lg leading-[25px] font-medium text-[#e7000b]">
         {t('pricing.payment.failed')}
       </p>
-      <p className="mt-2 text-center text-[13px] leading-5 font-medium text-neutral-500">
+      <p className="mt-[13px] max-w-[260px] text-center text-[13px] leading-5 font-medium text-[#475569]">
         {message}
       </p>
       <button
         type="button"
         onClick={onRetry}
-        className="mt-auto mb-2 h-9 w-full max-w-[260px] rounded-[8px] bg-foreground text-sm font-medium text-background"
+        className="mt-auto h-9 w-full max-w-[260px] rounded-[8px] bg-foreground text-sm font-medium text-[#fafafa]"
       >
         {t('pricing.payment.retry')}
       </button>
@@ -213,7 +216,7 @@ function FailedPayment({
 function PaymentMethods({ autoRenewal }: { autoRenewal: boolean }) {
   const { t } = useTranslation();
   return (
-    <p className="mt-1 flex items-center justify-center gap-1 text-xs leading-normal text-slate-600">
+    <p className="mt-1 flex items-center justify-center gap-1 text-xs leading-[17px] text-[#475569]">
       <span>{t('pricing.payment.use')}</span>
       <WeChatIcon className="size-3.5" />
       {autoRenewal ? (
@@ -233,13 +236,13 @@ function PaymentMethods({ autoRenewal }: { autoRenewal: boolean }) {
 export function Agreement({ className }: { className?: string }) {
   const { t } = useTranslation();
   return (
-    <p className={cn('text-xs text-slate-600', className)}>
+    <p className={cn('text-xs text-[#475569]', className)}>
       {t('pricing.payment.agree')}{' '}
       <a
         href={MEMBERSHIP_AGREEMENT_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-slate-700 underline"
+        className="text-[#334155] underline"
       >
         {t('pricing.payment.agreement')}
       </a>
