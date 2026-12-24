@@ -49,7 +49,13 @@ export default function GroupData(props: GroupProps) {
   const [fold, onFold] = useState(false);
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { groupUserData, onRemove, groupUserRefetch } = useGroupUser({
+  const {
+    groupUserData,
+    groupUsersReady,
+    loadError,
+    onRemove,
+    groupUserRefetch,
+  } = useGroupUser({
     group_id: id,
     namespace_id,
   });
@@ -256,14 +262,25 @@ export default function GroupData(props: GroupProps) {
         <CollapsibleContent asChild>
           <TableRow>
             <TableCell colSpan={4}>
-              <DataGroupUser
-                group_id={id}
-                member={member}
-                onRemove={onRemove}
-                groupUserData={groupUserData}
-                groupUserRefetch={groupUserRefetch}
-                namespace_id={namespace_id}
-              />
+              {loadError && !groupUsersReady && (
+                <button
+                  type="button"
+                  className="text-sm text-primary hover:underline"
+                  onClick={() => groupUserRefetch()}
+                >
+                  {t('common.retry')}
+                </button>
+              )}
+              {groupUsersReady && (
+                <DataGroupUser
+                  group_id={id}
+                  member={member}
+                  onRemove={onRemove}
+                  groupUserData={groupUserData}
+                  groupUserRefetch={groupUserRefetch}
+                  namespace_id={namespace_id}
+                />
+              )}
             </TableCell>
           </TableRow>
         </CollapsibleContent>

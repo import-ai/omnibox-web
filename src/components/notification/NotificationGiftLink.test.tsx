@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
 
@@ -44,26 +44,35 @@ jest.mock('./NotificationListItem', () => ({
 jest.mock('./NotificationDetailDialog', () => ({
   NotificationDetailDialog: () => null,
 }));
-jest.mock('./SystemNotificationDetailDialog', () => ({
-  SystemNotificationDetailDialog: ({
-    detail,
-    onGiftTarget,
-    onOpenChange,
-    open,
-  }: {
-    detail: { title: string };
-    onGiftTarget: () => void;
-    onOpenChange: (open: boolean) => void;
-    open: boolean;
-  }) =>
-    open && (
-      <div>
-        <span>{detail.title} detail</span>
-        <button onClick={onGiftTarget}>View gift</button>
-        <button onClick={() => onOpenChange(false)}>Close detail</button>
-      </div>
-    ),
+jest.mock('./SystemNotificationContent', () => ({
+  SystemNotificationContent: ({ content }: { content: string }) => (
+    <div>{content}</div>
+  ),
 }));
+jest.mock('@/components/omnibox/Dialog', () => {
+  const Wrapper = ({ children }: { children: ReactNode }) => <>{children}</>;
+  return {
+    Dialog: ({
+      open,
+      onOpenChange,
+      children,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+      children: ReactNode;
+    }) =>
+      open && (
+        <div>
+          {children}
+          <button onClick={() => onOpenChange(false)}>Close detail</button>
+        </div>
+      ),
+    DialogClose: Wrapper,
+    DialogHeader: Wrapper,
+    DialogTitle: Wrapper,
+    DialogContent: Wrapper,
+  };
+});
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -79,8 +88,13 @@ function gift(title: string, section: string): NotificationItem {
     tags: [],
     summary: '',
     attrs: {},
-    created_at: '',
-    target: { type: 'entitlement_gift', namespace_id: title, section },
+    created_at: '2026-12-14T01:00:00Z',
+    target: {
+      type: 'entitlement_gift',
+      namespace_id: title,
+      section,
+      label: 'View gift',
+    },
   };
 }
 
@@ -90,7 +104,7 @@ it.each(['success', 'failure'])(
     const gifts = [gift('A', 'home'), gift('B', 'credits')];
     const fetchNotificationDetail = jest.fn(async (id: string) => ({
       ...gifts.find(item => item.id === id),
-      content: '',
+      content: id + ' detail',
     }));
     jest.mocked(useNotifications).mockReturnValue({
       items: gifts,
@@ -139,6 +153,84 @@ it.each(['success', 'failure'])(
       });
       expect(mockFire).not.toHaveBeenCalled();
       expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+);
+
+it.each([
+  ['查看用量', 'source', 'usage'],
+  ['查看权益', 'other', 'usage'],
+  ['请戳这里', 'source', 'bind_wechat'],
+  ['请戳这里', 'other', 'bind_wechat'],
+  ['查看权益', 'deleted', 'usage'],
+])(
+  'opens %s only in the accessible reward space %s',
+  async (label, space, action) => {
+    const parts =
+      label === '查看用量'
+        ? [{ text: '猫粮。\n' }, { text: label, action: 'usage' }]
+        : [
+            { text: '【查看权益】' },
+            { text: '请戳这里', action: 'bind_wechat' },
+            { text: '。\n' },
+            { text: '查看权益', action: 'usage' },
+          ];
+    const reward = {
+      ...gift('reward', ''),
+      notification_type: 'activity',
+      tags: ['activity_reward'],
+      target: { type: 'usage', namespace_id: space },
+      attrs: { invite_reward_parts: parts },
+      content: parts.map(part => part.text).join(''),
+    };
+    jest.clearAllMocks();
+    jest.mocked(useNotifications).mockReturnValue({
+      items: [reward],
+      fetchNotificationDetail: async () => reward,
+    } as unknown as ReturnType<typeof useNotifications>);
+    if (space === 'deleted')
+      jest.mocked(http.get).mockRejectedValueOnce(new Error('Unavailable'));
+    else jest.mocked(http.get).mockResolvedValueOnce({});
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(<Notification />));
+      await act(async () => host.querySelector('button')!.click());
+      const links = Array.from(host.querySelectorAll('button')).filter(
+        b => b.textContent === label
+      );
+      expect(links).toHaveLength(1);
+      expect(links[0].classList.contains('no-underline')).toBe(true);
+      await act(async () => {
+        links[0].click();
+        links[0].click();
+      });
+      expect(http.get).toHaveBeenCalledTimes(1);
+      expect(http.get).toHaveBeenCalledWith('/namespaces/' + space + '/me', {
+        mute: true,
+      });
+      if (space === 'deleted') {
+        expect(toast.error).toHaveBeenCalled();
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(mockFire).not.toHaveBeenCalled();
+        expect(host.contains(links[0])).toBe(true);
+      } else if (space === 'source') {
+        expect(mockFire).toHaveBeenCalledWith(
+          'open_settings',
+          action === 'usage'
+            ? { tab: 'usage' }
+            : {
+                tab: 'applications',
+                autoAction: { type: 'bind', appId: 'wechat_oa_bot' },
+              }
+        );
+      } else {
+        expect(mockNavigate).toHaveBeenCalledWith('/other/chat', {
+          state: { inviteRewardAction: action },
+        });
+      }
     } finally {
       await act(async () => root.unmount());
     }

@@ -1,3 +1,4 @@
+import { isMiniProgramEnvironment } from '@/lib/miniProgram';
 import { http } from '@/lib/request';
 
 import { removeGlobalCredential } from './util';
@@ -53,9 +54,14 @@ export interface WechatOaRestartResult {
 const HANDOFF_STORAGE_PREFIX = 'wechat_oa_handoff:';
 const HANDOFF_REDEEMED_PREFIX = 'wechat_oa_handoff_redeemed:';
 
+export const MINI_PROGRAM_RETURN_PAGE_PATH = '/pages/return/index';
+
 interface WechatJssdk {
   config: (options: Record<string, unknown>) => void;
   closeWindow: () => void;
+  miniProgram?: {
+    redirectTo?: (options: { url: string }) => void;
+  };
 }
 
 interface WechatJssdkSignature {
@@ -147,6 +153,7 @@ export function isHandoffRedeemed(code: string): boolean {
 /** The handoff code's DTO cap on the server. */
 export const MAX_HANDOFF_LENGTH = 128;
 const HISTORY_HANDOFF_KEY = 'wechatOaHandoff';
+const HANDOFF_CURRENT_KEY = 'wechat_oa_handoff_current';
 
 /**
  * The code the page dropped from the address bar, kept in this tab's history
@@ -158,6 +165,44 @@ export function readHandoffFromHistory(): string | null {
   )?.[HISTORY_HANDOFF_KEY];
   if (typeof value !== 'string' || value.length === 0) return null;
   return value.length <= MAX_HANDOFF_LENGTH ? value : null;
+}
+
+/**
+ * The code this tab's completion page is working on. The login round-trip
+ * replaces the history entry and the completion URL may have dropped the code
+ * already, so this per-tab pointer is the only place it survives; the next
+ * code overwrites it and it is never cleared while the tab lives.
+ */
+export function rememberCurrentHandoff(code: string): void {
+  try {
+    sessionStorage.setItem(HANDOFF_CURRENT_KEY, code);
+  } catch {
+    // Restricted web-views can block sessionStorage; the URL and the history
+    // state still carry the code for this load.
+  }
+}
+
+/** The per-tab pointer, validated like the history-state reader. */
+export function readCurrentHandoff(): string | null {
+  try {
+    const value = sessionStorage.getItem(HANDOFF_CURRENT_KEY);
+    if (!value || value.length > MAX_HANDOFF_LENGTH) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The pointer only recovers a code whose session token is cached. An
+ * abandoned, never-redeemed code from an earlier load is therefore never
+ * consumed by accident, and a consumed code whose token is gone is not
+ * redeemed again just to show the expired copy.
+ */
+export function readRecoverableHandoff(): string | null {
+  const code = readCurrentHandoff();
+  if (!code) return null;
+  return readHandoffToken(code) ? code : null;
 }
 
 /**
@@ -231,11 +276,14 @@ export function switchAccountToOnboarding(
   handoff: string
 ): void {
   storeHandoffToken(handoff, nextToken);
+  rememberCurrentHandoff(handoff);
   removeGlobalCredential();
-  const language = new URLSearchParams(window.location.search).get('lng');
-  const completion = `/user/auth/wechat-oa/complete?handoff=${encodeURIComponent(handoff)}&mp=1${
-    language ? `&lng=${encodeURIComponent(language)}` : ''
-  }`;
+  const params = new URLSearchParams(window.location.search);
+  const language = params.get('lng');
+  const miniProgram = params.get('mp') === '1' || isMiniProgramEnvironment();
+  const completion = `/user/auth/wechat-oa/complete?handoff=${encodeURIComponent(handoff)}${
+    miniProgram ? '&mp=1' : ''
+  }${language ? `&lng=${encodeURIComponent(language)}` : ''}`;
   window.location.href = `/user/login?redirect=${encodeURIComponent(completion)}`;
 }
 
@@ -276,19 +324,14 @@ export function getWechatJssdk(): WechatJssdk | undefined {
   return (window as unknown as { wx?: WechatJssdk }).wx;
 }
 
-/** WeChat's mini program web-view, where wx.closeWindow is not available. */
-export function isMiniProgramEnvironment(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return false;
-  }
-  const environment = (window as unknown as { __wxjs_environment?: unknown })
-    .__wxjs_environment;
-  if (environment === 'miniprogram') return true;
-  return /miniProgram/i.test(navigator.userAgent);
-}
+export { isMiniProgramEnvironment };
+
+let wechatJssdkPromise: Promise<void> | null = null;
 
 function loadWechatJssdk(): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (getWechatJssdk()) return Promise.resolve();
+  if (wechatJssdkPromise) return wechatJssdkPromise;
+  const loaded = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script');
     script.src = WECHAT_JSSDK_URL;
     script.async = true;
@@ -296,6 +339,11 @@ function loadWechatJssdk(): Promise<void> {
     script.onerror = () => reject(new Error('WeChat JS-SDK failed to load'));
     document.head.appendChild(script);
   });
+  wechatJssdkPromise = loaded.catch(error => {
+    wechatJssdkPromise = null;
+    throw error;
+  });
+  return wechatJssdkPromise;
 }
 
 /**
@@ -327,6 +375,37 @@ export async function prepareWechatCloseWindow(): Promise<boolean> {
       signature: signature.signature,
       jsApiList: ['closeWindow'],
     });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Loads the web-view JSSDK (no signature or wx.config is needed for
+ * wx.miniProgram) and reports whether the native return page can be opened.
+ */
+export async function prepareMiniProgramReturn(): Promise<boolean> {
+  try {
+    if (!getWechatJssdk()) await loadWechatJssdk();
+    const wx = getWechatJssdk();
+    return typeof wx?.miniProgram?.redirectTo === 'function';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks the mini program to replace the completion web-view with the native
+ * return page. Returns whether the redirect call was invoked.
+ */
+export async function returnToWechatChat(): Promise<boolean> {
+  if (!(await prepareMiniProgramReturn())) return false;
+  const miniProgram = getWechatJssdk()?.miniProgram;
+  if (!miniProgram || typeof miniProgram.redirectTo !== 'function')
+    return false;
+  try {
+    miniProgram.redirectTo({ url: MINI_PROGRAM_RETURN_PAGE_PATH });
     return true;
   } catch {
     return false;

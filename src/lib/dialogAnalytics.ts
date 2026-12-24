@@ -9,9 +9,24 @@ import {
 const marker = '[data-product-dialog]';
 const editorLink = '.tiptap-link-input';
 const selector = marker + ',' + editorLink;
-type Capture = (props: ClickProps) => void;
+type Capture = (props: ClickProps) => string | void | undefined;
+export type DialogCloseReason =
+  'button' | 'outside' | 'escape' | 'replaced' | 'programmatic';
+type Close = (
+  props: ClickProps & { reason: DialogCloseReason },
+  openEventId?: string
+) => void;
 let send: Capture | undefined;
+let lastOpenId: string | undefined;
+let lastOpenAt = 0;
 const openDialogs = new Map<Element, string>();
+const openEvents = new Map<Element, string | undefined>();
+// The latest user input that can close a dialog, used to explain a close.
+let lastInput:
+  | { at: number; escape: true }
+  | { at: number; escape?: false; target: Element }
+  | undefined;
+const inputWindow = 1_000;
 const itemIdFields = [
   'resource_id',
   'chat_id',
@@ -40,19 +55,21 @@ export function captureDialogOpen(id: string, params: ClickProps = {}) {
   const page = pageProperties();
   if (!definition || !page || !send) return false;
   try {
-    send({
-      ...page,
-      dialog_id: id,
-      dialog_name: definition.name,
-      ...allowed(definition.params, {
-        ...params,
-        resource_id:
-          params.resource_id ??
-          (id === 'resource_comments_overlay_dialog'
-            ? currentPageResourceId()
-            : undefined),
-      }),
-    });
+    lastOpenId =
+      send({
+        ...page,
+        dialog_id: id,
+        dialog_name: definition.name,
+        ...allowed(definition.params, {
+          ...params,
+          resource_id:
+            params.resource_id ??
+            (id === 'resource_comments_overlay_dialog'
+              ? currentPageResourceId()
+              : undefined),
+        }),
+      }) || undefined;
+    lastOpenAt = Date.now();
     return true;
   } catch (error) {
     console.error('Unable to capture PostHog dialog open', error);
@@ -60,8 +77,59 @@ export function captureDialogOpen(id: string, params: ClickProps = {}) {
   }
 }
 
-export function observeDialogs(capture: Capture) {
+export function closeReason(el: Element, now = Date.now()): DialogCloseReason {
+  if (lastInput && now - lastInput.at <= inputWindow) {
+    if (lastInput.escape) return 'escape';
+    const { target } = lastInput;
+    if (!el.contains(target)) {
+      // A click inside another open dialog (for example a nested one) is not
+      // an outside dismissal of this dialog.
+      if (![...openDialogs.keys()].some(other => other.contains(target)))
+        return 'outside';
+    } else if (target.closest('button,[role="button"],a,[data-dialog-button]'))
+      return 'button';
+  }
+  if (now - lastOpenAt <= 100) return 'replaced';
+  return 'programmatic';
+}
+
+export function observeDialogs(capture: Capture, close?: Close) {
   send = capture;
+  const closed = (el: Element) => {
+    const id = openDialogs.get(el);
+    const openEventId = openEvents.get(el);
+    openDialogs.delete(el);
+    openEvents.delete(el);
+    if (!id || !close) return;
+    const definition = dialogDefinitions[id];
+    // Decide after the current mutation batch so a dialog opened in the same
+    // batch, before or after this removal, counts as a replacement.
+    setTimeout(() => {
+      try {
+        close(
+          {
+            ...pageProperties(),
+            dialog_id: id,
+            dialog_name: definition?.name,
+            reason: closeReason(el),
+          },
+          openEventId
+        );
+      } catch (error) {
+        console.error('Unable to capture dialog close', error);
+      }
+    }, 0);
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') lastInput = { at: Date.now(), escape: true };
+  };
+  const onPointer = (event: PointerEvent | MouseEvent) => {
+    if (event.target instanceof Element)
+      lastInput = { at: Date.now(), target: event.target };
+  };
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('pointerdown', onPointer, true);
+  document.addEventListener('click', onPointer, true);
   const update = (el: Element) => {
     const id =
       el.getAttribute('data-product-dialog') ||
@@ -72,14 +140,16 @@ export function observeDialogs(capture: Capture) {
       el.closest('[hidden],[aria-hidden="true"][data-product-panel]') ||
       el.getAttribute('data-state') === 'closed'
     ) {
-      openDialogs.delete(el);
+      closed(el);
       return;
     }
     if (
       openDialogs.get(el) !== id &&
       captureDialogOpen(id, values(el, 'data-dialog-params'))
-    )
+    ) {
       openDialogs.set(el, id);
+      openEvents.set(el, lastOpenId);
+    }
   };
   function visit(node: Node) {
     if (!(node instanceof Element)) return;
@@ -107,7 +177,12 @@ export function observeDialogs(capture: Capture) {
   return () => {
     observer.disconnect();
     window.removeEventListener('product-page-ready', onPage);
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('pointerdown', onPointer, true);
+    document.removeEventListener('click', onPointer, true);
     openDialogs.clear();
+    openEvents.clear();
+    lastInput = undefined;
     send = undefined;
   };
 }

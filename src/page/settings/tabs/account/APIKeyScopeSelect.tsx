@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { ResourceSelect } from '@/components/resourceSelect';
+import { cn } from '@/lib/utils';
 
 export interface APIKeyScopeSelection {
   root_resource_id: string;
@@ -8,11 +9,13 @@ export interface APIKeyScopeSelection {
 }
 
 export function APIKeyScopeSelect({
+  className,
   namespaceId,
   value,
   loading,
   onChange,
 }: {
+  className?: string;
   namespaceId: string;
   value: APIKeyScopeSelection;
   loading: boolean;
@@ -30,7 +33,7 @@ export function APIKeyScopeSelect({
         namespaceId={namespaceId}
         resourceId={combined ? 'personal_and_team' : value.root_resource_id}
         loading={loading}
-        className="w-full"
+        className={cn('w-full', className)}
         onChange={id =>
           onChange({
             root_resource_id:

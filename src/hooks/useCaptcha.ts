@@ -48,6 +48,7 @@ export interface UseCaptchaOptions {
   // Embed mode: invoked when the user completes the inline widget without a
   // `run()` in flight (the H5 page for the mobile app).
   onVerify?: CaptchaVerifyHandler;
+  onInstanceReady?: () => void;
 }
 
 export interface CaptchaController {
@@ -228,7 +229,13 @@ function waitForElement(
 }
 
 export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
-  const { scene, mode, slideStyle, onVerify: embedVerify } = options;
+  const {
+    scene,
+    mode,
+    slideStyle,
+    onVerify: embedVerify,
+    onInstanceReady,
+  } = options;
   const slideWidth = slideStyle?.width ?? DEFAULT_SLIDE_STYLE.width;
   const slideHeight = slideStyle?.height ?? DEFAULT_SLIDE_STYLE.height;
   const { i18n, t } = useTranslation();
@@ -477,9 +484,12 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
     // leaves the widget unsized without it), so always provide one.
     mount.appendChild(createHiddenButton(ids.buttonId));
 
+    let active = true;
     const captchaVerifyCallback = async (
       captchaVerifyParam: string
     ): Promise<CaptchaVerifyResult> => {
+      if (!active && mode === 'embed')
+        return { captchaResult: false, bizResult: false };
       verifyCountRef.current += 1;
       // Read before `stopObserver`/`startObserver` touch the popup state.
       const challengeShown = popupSeenRef.current || hasCaptchaPopup();
@@ -557,16 +567,25 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
         captchaVerifyCallback,
         onBizResultCallback: () => {},
         getInstance: instance => {
+          if (!active) return;
           instanceRef.current = instance;
+          onInstanceReady?.();
         },
         slideStyle: { width: slideWidth, height: slideHeight },
         language,
       });
     } catch (err) {
-      console.error('Failed to initialise Aliyun captcha', err);
+      if (mode === 'embed') {
+        active = false;
+        setError('script');
+        setStatus('error');
+      } else {
+        console.error('Failed to initialise Aliyun captcha', err);
+      }
     }
 
     return () => {
+      active = false;
       instanceRef.current = null;
       // This teardown destroys the element and trigger this round's SDK
       // instance is bound to, so a run still waiting on it can never complete:
@@ -587,6 +606,7 @@ export function useCaptcha(options: UseCaptchaOptions): CaptchaController {
     language,
     mode,
     notifyRejected,
+    onInstanceReady,
     round,
     slideHeight,
     slideWidth,

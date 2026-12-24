@@ -1,4 +1,40 @@
 {
+  "agentSetup": {
+    "unavailable": "Namespace unavailable. Choose another.",
+    "connect": "Connect a local Agent",
+    "intro": "Send the instructions to your local Agent to get started.",
+    "copy": "Copy instructions",
+    "copied": "Copied",
+    "failed": "Failed. Try again.",
+    "prompt": "Read {{url}} and follow the guide to connect me to OmniBox.",
+    "title": "Authorize local Agent",
+    "verify": "Cancel if the code differs from your Agent’s code.",
+    "namespace": "Namespace",
+    "custom": "Custom",
+    "warning": "If enabled, your Agent can delete resources within this scope.",
+    "approve": "Authorize",
+    "approved": "Access granted",
+    "refresh": "Could not load your files. Refresh this page to try again.",
+    "next": "Reply “Authorized” to continue.",
+    "manage": "Manage API keys",
+    "denied": "Authorization canceled",
+    "expired": "Link expired",
+    "restart": "Request a new link from your local Agent to connect.",
+    "team": "Personal + team",
+    "selected": "Selected file or folder",
+    "personal": "Personal",
+    "local": "Local Agent",
+    "processed": "Request already processed",
+    "operations": "Permissions",
+    "defaultScope": "Excludes delete",
+    "deletionEnabled": "Includes delete",
+    "scope": "Access scope",
+    "keyName": "Key name",
+    "access": "Access",
+    "returnToAgent": "Return to your local Agent.",
+    "notGranted": "No access was granted.",
+    "invalidLink": "This link is no longer valid."
+  },
   "image_viewer": {
     "controls": "Image controls",
     "previous": "Previous image",
@@ -372,6 +408,10 @@
   },
   "actions": {
     "copy_link": "Copy Link",
+    "external_link_copied": "Link copied. Open it in your browser.",
+    "copy_link_manually": "Touch and hold to copy the link",
+    "copy_video_link": "Copy video link",
+    "embed_unavailable": "This content is unavailable.",
     "copy_link_success": "Link copied successfully",
     "copy_link_failed": "Failed to copy your link",
     "copy_content": "Copy content",
@@ -1068,6 +1108,7 @@
           "minutes": "{{count}}m",
           "seconds": "{{count}}s"
         },
+        "running": "Processing…",
         "stopped": "Stopped"
       },
       "user_context": {
@@ -1297,6 +1338,9 @@
       "service_unavailable": "The service encountered an error. Check the task result before retrying.",
       "content_review": "This request did not pass the model service's safety review. Edit the relevant content and try again, or start a new conversation.",
       "output_content_review": "The generated reply did not pass the model service's safety review. Start a new conversation or edit the relevant content and try again.",
+      "content_filter_input": "Your input or conversation history may contain sensitive information. Please revise it and try again.",
+      "content_filter_output": "The AI response may contain sensitive information. Please regenerate it or rephrase your question.",
+      "content_filter_unknown": "The content did not pass review. Please make adjustments and try again.",
       "upstream_error": "Network error. Please try again later.",
       "busy": "This conversation is still generating a reply. Please wait.",
       "pending_decision": "Please decide the pending tool action first.",
@@ -2172,7 +2216,9 @@
     "go_pricing": "Go to pricing"
   },
   "reminder_detail": {
+    "title": "Details",
     "bubble": "⏰「{{item}}」Time's up!",
+    "reply_hint": "Reply to OmniBox so I can send you chat messages!",
     "not_found": "This reminder does not exist or you do not have access to it.",
     "open_failed": "Please reopen the link from the OmniBox official account."
   },

@@ -13,6 +13,7 @@ import {
 
 const params: SendMessageParams = {
   query: '用一句话介绍北京',
+  posthogEventId: 'send-event',
   tools: [],
   selectedResources: [{ type: 'resource', resource: { id: 'r1' } } as never],
   mode: ChatMode.ASK,
@@ -79,6 +80,7 @@ describe('sendRejectingPending', () => {
           selectedResources: [],
           mode: ChatMode.ASK,
           decisions: [reject, reject],
+          posthogEventId: params.posthogEventId,
           edition: 'pro',
           level: 'high',
         },
@@ -122,6 +124,9 @@ describe('sendRejectingPending', () => {
       ['tool-1', { deferPendingInterrupt: false }],
     ]);
     expect(calls[1][0].decisions).toEqual([reject]);
+    expect(calls.map(([turn]) => turn.posthogEventId)).toEqual(
+      Array(3).fill(params.posthogEventId)
+    );
     expect(calls[2][0]).toEqual({ ...params, images: refused.images });
   });
 

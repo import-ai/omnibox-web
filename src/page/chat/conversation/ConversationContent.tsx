@@ -57,6 +57,7 @@ export function ConversationMessageList({
             <Messages
               conversation={context.conversation}
               messages={context.messages}
+              isGenerating={context.loading}
               messageOperator={context.messageOperator}
               onEdit={context.onEdit}
               onRegenerate={context.onRegenerate}

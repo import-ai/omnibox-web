@@ -10,6 +10,7 @@ import { usePaywall } from '@/components/paywall/paywallContext';
 import type { PaywallDismissReason } from '@/components/paywall/paywallTypes';
 import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { NamespaceTier } from '@/interface';
+import { captureAtomic } from '@/lib/atomicEvents';
 import { useNamespaceRole } from '@/lib/useNamespaceRole';
 import { subscribeCredentials } from '@/page/user/util';
 
@@ -166,6 +167,7 @@ export function CreditsLowBalanceNotice({
     }
   }, [isLow, selectedEdition]);
   const promptKey = storageKey;
+  const skippedPromptRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (
@@ -174,9 +176,28 @@ export function CreditsLowBalanceNotice({
       tier !== NamespaceTier.BASIC ||
       selectedEdition !== 'pro' ||
       !isLow ||
-      dismissed ||
       !roleResolved
     ) {
+      return;
+    }
+    if (dismissed) {
+      // Only a stored dismissal counts; an unread one is still loading.
+      if (dismissedAt && skippedPromptRef.current !== promptKey) {
+        skippedPromptRef.current = promptKey;
+        captureAtomic(
+          'element_display_skipped',
+          {
+            target_type: 'dialog',
+            element_id: 'paywall_dialog',
+            reason: 'dismissed',
+            params: {
+              scene: 'credits_low',
+              trigger: 'chat_credits_low_balance_modal',
+            },
+          },
+          { parentEventId: null }
+        );
+      }
       return;
     }
     if (request) return;
@@ -197,6 +218,7 @@ export function CreditsLowBalanceNotice({
   }, [
     dismissPrompt,
     dismissed,
+    dismissedAt,
     isLow,
     isOwner,
     namespaceId,

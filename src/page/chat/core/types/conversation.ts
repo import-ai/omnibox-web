@@ -53,6 +53,7 @@ export interface AnswerTiming {
 export interface MessageAttrs {
   answer_timing?: AnswerTiming;
   turn_status?: 'stopped';
+  stopped_before_output?: boolean;
   turn_id?: string;
   turn_run_id?: string;
   can_steer?: boolean;
@@ -84,6 +85,8 @@ export interface MessageAttrs {
       url?: string;
     };
   };
+  answer_phase?: 'process' | 'answer';
+  context?: { answer_phase?: 'process' | 'answer' };
   // frontend only
   composer?: {
     display_parts?: ChatMessageDisplayPart[];

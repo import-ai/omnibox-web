@@ -11,6 +11,7 @@ import {
 } from '@/components/omnibox/Select';
 import useTheme from '@/hooks/useTheme';
 import { type ColorThemeName, colorThemes } from '@/lib/colorThemes';
+import { captureElementValue } from '@/lib/inputAnalytics';
 import { http } from '@/lib/request';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 
@@ -24,6 +25,7 @@ export default function ColorTheme() {
   const selectTheme = async (name: ColorThemeName) => {
     trackButtonClick('settings_theme_select', { theme: name });
     if (saving || name === selected.name) return;
+    captureElementValue('settings_color_theme_select', name);
     const previous = selected.name;
     setSaving(true);
     onToggleTheme(theme.skin, name);

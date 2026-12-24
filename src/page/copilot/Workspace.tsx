@@ -145,7 +145,9 @@ function useWorkspaceLifecycle({
   ]);
 
   useEffect(() => {
-    if (isChatHome || isChatHistory) reset(namespaceId);
+    if (!isChatHome && !isChatHistory) return;
+    closeStoredResourceCommentsPanel(namespaceId);
+    reset(namespaceId);
   }, [isChatHistory, isChatHome, locationKey, namespaceId, reset]);
 
   // After "close current resource" navigates to full-page chat, drop the panel
