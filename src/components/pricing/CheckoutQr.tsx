@@ -6,7 +6,16 @@ import { useTranslation } from 'react-i18next';
 
 function matrix(url: string) {
   try {
-    const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' });
+    // At 120px, the 73- and 81-module grids distort finder patterns on
+    // 1x displays. Use the next grid without changing the payment payload.
+    const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
+    const { modules } =
+      qr.version === 14 || qr.version === 16
+        ? QRCode.create(url, {
+            version: qr.version + 1,
+            errorCorrectionLevel: 'M',
+          })
+        : qr;
     let path = '';
     for (let y = 0; y < modules.size; y++) {
       for (let x = 0; x < modules.size; x++) {
@@ -33,9 +42,8 @@ export function CheckoutQr({ url }: { url: string }) {
       <svg
         role="img"
         aria-label={t('pricing.payment.qr_label')}
-        width={Math.max(120, qr.size * 2)}
-        height={Math.max(120, qr.size * 2)}
-        className="h-auto max-w-[158px] [@media(min-resolution:2dppx)]:w-[120px]"
+        width="120"
+        height="120"
         viewBox={'0 0 ' + qr.size + ' ' + qr.size}
         shapeRendering="crispEdges"
       >
