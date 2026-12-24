@@ -4,9 +4,13 @@ export interface CheckoutPrice {
   id: string;
   billing_period: string;
   active: boolean;
+  amount?: number;
+  currency?: string;
+  metadata?: { auto_renewal_agreement_url?: string } | null;
 }
 
 export interface CheckoutProduct {
+  id?: string;
   product_name: string;
   type: string;
   customizable?: boolean;
@@ -15,7 +19,14 @@ export interface CheckoutProduct {
   features?: {
     data?: {
       pricing_key?: string;
-      pricing?: { id: string };
+      pricing?: {
+        id: string;
+        unit_price?: number;
+        currency?: string;
+        min_quantity?: number;
+        max_quantity?: number | null;
+        step?: number;
+      };
     }[];
   }[];
 }
@@ -39,17 +50,17 @@ export interface CheckoutSelection {
   quantities: Record<AddonSku, number>;
 }
 
-function productLocale(locale: string) {
+export function productLocale(locale: string) {
   const lower = locale.toLowerCase();
   if (lower.startsWith('zh')) return 'zh-CN';
   if (lower.startsWith('en')) return 'en-US';
   return locale;
 }
 
-function featurePriceId(product: CheckoutProduct, key: AddonSku) {
+export function featurePrice(product: CheckoutProduct, key: AddonSku) {
   for (const feature of product.features ?? []) {
     for (const item of feature.data ?? []) {
-      if (item.pricing_key === key && item.pricing?.id) return item.pricing.id;
+      if (item.pricing_key === key && item.pricing?.id) return item.pricing;
     }
   }
   return undefined;
@@ -65,11 +76,16 @@ export function checkoutOrderForSelection(
     if (!product) return null;
     const items = (['credits', 'storage'] as const).flatMap(sku => {
       const quantity = selection.quantities[sku];
-      const priceId = featurePriceId(product, sku);
+      const priceId = featurePrice(product, sku)?.id;
       if (quantity <= 0 || !priceId) return [];
       return [{ priceId, quantity, priceType: 'feature' as const }];
     });
-    if (items.length === 0) return null;
+    if (
+      !items.length ||
+      items.length !==
+        Object.values(selection.quantities).filter(q => q > 0).length
+    )
+      return null;
     return {
       productName: product.product_name,
       orderType: 'upgrade',
@@ -113,6 +129,7 @@ export async function startAlipayBrowserPayment(input: {
   entry?: string;
   selection: CheckoutSelection;
   returnUrl?: string;
+  promotionCode?: string;
 }) {
   const [{ http }, { default: i18next }, { toast }] = await Promise.all([
     import('@/lib/request'),
@@ -120,7 +137,7 @@ export async function startAlipayBrowserPayment(input: {
     import('sonner'),
   ]);
   const products = (await http.get<CheckoutProduct[]>(
-    `/api/v1/products?locale=${productLocale(input.locale)}`
+    `products?locale=${productLocale(input.locale)}`
   )) as CheckoutProduct[];
   const order = checkoutOrderForSelection(
     Array.isArray(products) ? products : [],
@@ -130,8 +147,9 @@ export async function startAlipayBrowserPayment(input: {
     toast.error(i18next.t('pricing.payment.link_failed'));
     return;
   }
-  const response = (await http.post('/api/v1/payments/alipay/transactions/h5', {
+  const response = (await http.post('payments/alipay/transactions/h5', {
     items: order.items,
+    promotionCode: input.promotionCode,
     namespaceId: input.namespaceId,
     description: order.productName,
     returnUrl: input.returnUrl || window.location.href,

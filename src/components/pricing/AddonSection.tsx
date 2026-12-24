@@ -5,12 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { BillingRulesDialog } from '@/components/omnibox/BillingRulesDialog';
 import { cn } from '@/lib/utils';
 
-import {
-  ADDON_UNIT_PRICE,
-  type AddonSku,
-  clampAddonQuantity,
-  formatYuan,
-} from './catalog';
+import { type AddonSku, clampAddonQuantity, formatYuan } from './catalog';
 
 const ADDON_COPY: Record<
   AddonSku,
@@ -29,15 +24,21 @@ const ADDON_COPY: Record<
 };
 
 interface AddonSectionProps {
+  unitPrices: Record<AddonSku, number>;
   quantities: Record<AddonSku, number>;
   onChange: (sku: AddonSku, quantity: number) => void;
 }
 
-export function AddonCards({ quantities, onChange }: AddonSectionProps) {
+export function AddonCards({
+  quantities,
+  onChange,
+  unitPrices,
+}: AddonSectionProps) {
   return (
     <div className="grid grid-cols-2 gap-2 pt-6 pb-[22px] md:mt-6 md:gap-[22px] md:py-0 md:pr-2">
       {(Object.keys(ADDON_COPY) as AddonSku[]).map(sku => (
         <AddonCard
+          unitPrice={unitPrices[sku]}
           key={sku}
           sku={sku}
           quantity={quantities[sku]}
@@ -49,10 +50,12 @@ export function AddonCards({ quantities, onChange }: AddonSectionProps) {
 }
 
 function AddonCard({
+  unitPrice,
   sku,
   quantity,
   onChange,
 }: {
+  unitPrice: number;
   sku: AddonSku;
   quantity: number;
   onChange: (quantity: number) => void;
@@ -91,7 +94,7 @@ function AddonCard({
         )}
       </div>
       <p className="mt-2 text-sm leading-5 font-semibold text-foreground md:text-base md:leading-[22px]">
-        {t(copy.price)}
+        {t(copy.price, { value: unitPrice })}
       </p>
       <div
         className={cn(
@@ -168,7 +171,9 @@ function StepperButton({
 
 export function AddonDetails({
   quantities,
+  unitPrices,
 }: {
+  unitPrices: Record<AddonSku, number>;
   quantities: Record<AddonSku, number>;
 }) {
   const { t } = useTranslation();
@@ -204,7 +209,7 @@ export function AddonDetails({
                   {t(ADDON_COPY[sku].line)} × {quantities[sku]}
                 </span>
                 <span className="shrink-0 font-semibold text-foreground">
-                  {formatYuan(quantities[sku] * ADDON_UNIT_PRICE[sku], true)}
+                  {formatYuan(quantities[sku] * unitPrices[sku], true)}
                 </span>
               </div>
               <div className="hidden items-center text-sm leading-5 md:flex">
@@ -215,7 +220,7 @@ export function AddonDetails({
                   × {quantities[sku]}
                 </span>
                 <span className="ml-[35px] w-[59px] shrink-0 text-right font-semibold text-foreground">
-                  {formatYuan(quantities[sku] * ADDON_UNIT_PRICE[sku])}
+                  {formatYuan(quantities[sku] * unitPrices[sku])}
                 </span>
               </div>
             </div>

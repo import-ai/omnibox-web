@@ -35,6 +35,67 @@ jest.mock('@/components/omnibox/BillingRulesDialog', () => ({
   BillingRulesDialog: () => <button type="button">billing-rules</button>,
 }));
 
+jest.mock('@/hooks/publicSiteContext', () => ({
+  usePublicSiteOrigin: () => 'https://www.omnibox.pro',
+}));
+jest.mock('@/lib/request', () => ({
+  http: {
+    get: jest.fn(async (path: string) =>
+      path.includes('auto-renewal/preview')
+        ? { tier: 'premium', currency: 'CNY', renew_amount: 3500 }
+        : path.startsWith('products?')
+          ? [
+              {
+                id: 'p',
+                type: 'upgrade_space',
+                product_name: 'Pro',
+                benefits: { namespace_tier: 'premium' },
+                prices: [
+                  {
+                    id: 'year',
+                    billing_period: 'yearly',
+                    active: true,
+                    amount: 36900,
+                    currency: 'CNY',
+                  },
+                  {
+                    id: 'month',
+                    billing_period: 'monthly_auto',
+                    active: true,
+                    amount: 3500,
+                    currency: 'CNY',
+                    metadata: {
+                      auto_renewal_agreement_url:
+                        'https://www.omnibox.pro/s/y8pkn5o6Oj',
+                    },
+                  },
+                ],
+              },
+              {
+                id: 'add',
+                type: 'upgrade_space',
+                product_name: 'Add',
+                customizable: true,
+                features: [
+                  {
+                    data: [
+                      {
+                        pricing_key: 'credits',
+                        pricing: { id: 'c', unit_price: 100, currency: 'CNY' },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ]
+          : []
+    ),
+    post: jest.fn(async () => {
+      throw new Error('invalid');
+    }),
+  },
+}));
+
 jest.mock('@/hooks/useNamespaceInfo', () => ({
   useNamespaceInfo: () => ({
     namespace: {
@@ -185,15 +246,13 @@ describe('PricingDialog', () => {
 
     expect(agreement()).toBeNull();
     await act(async () => card('pricing.plans.auto_price')?.click());
-    expect(container.textContent).toContain(
-      'pricing.payment.auto_amount_label'
-    );
+    expect(container.textContent).toContain('pricing.payment.wechat_sign');
+    expect(container.textContent).not.toContain('pricing.payment.alipay');
+    expect(container.textContent).toContain('pricing.payment.amount_label');
     expect(agreement()?.textContent).toBe('pricing.payment.auto_agreement');
     await act(async () => card('pricing.plans.yearly_price')?.click());
     expect(agreement()).toBeNull();
-    expect(container.textContent).not.toContain(
-      'pricing.payment.auto_amount_label'
-    );
+    expect(container.textContent).not.toContain('pricing.payment.wechat_sign');
   });
 
   it('dismisses the mobile checkout when switching to desktop', async () => {

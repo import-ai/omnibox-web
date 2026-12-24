@@ -7,6 +7,7 @@ import paymentFailed from '@/assets/pricing/payment-failed.png';
 import { cn } from '@/lib/utils';
 
 import { formatYuan, type PaymentPhase } from './catalog';
+import { CheckoutQr } from './CheckoutQr';
 import {
   AUTO_RENEWAL_AGREEMENT_URL,
   MEMBERSHIP_AGREEMENT_URL,
@@ -18,7 +19,10 @@ interface PaymentPanelProps {
   failureMessage?: string;
   blocked?: boolean;
   autoRenewal?: boolean;
-  onRefresh: () => void;
+  url?: string;
+  issue?: string;
+  agreement?: string;
+  onRefresh?: () => void;
   onRetry: () => void;
 }
 
@@ -28,6 +32,9 @@ export function PaymentPanel({
   failureMessage,
   blocked = false,
   autoRenewal = false,
+  url,
+  issue,
+  agreement,
   onRefresh,
   onRetry,
 }: PaymentPanelProps) {
@@ -37,11 +44,15 @@ export function PaymentPanel({
   return (
     <section
       className={cn(
-        'flex flex-col rounded-[8px] border border-neutral-200 bg-background px-4 pt-5 pb-3',
-        autoRenewal && showCheckout ? 'min-h-[326px]' : 'min-h-[314px]'
+        'flex flex-col rounded-[8px] border border-neutral-200 bg-background px-4 pb-3',
+        autoRenewal && showCheckout
+          ? 'min-h-[326px] pt-1 pb-[7px]'
+          : phase === 'failed'
+            ? 'min-h-[314px] pt-5'
+            : 'min-h-[314px] pt-1 pb-1'
       )}
     >
-      <div className="flex flex-col items-center">
+      <div className="flex flex-1 flex-col items-center justify-center">
         {phase === 'failed' ? (
           <FailedPayment
             message={failureMessage || t('pricing.payment.failed_reason')}
@@ -51,18 +62,17 @@ export function PaymentPanel({
           <PayingState onRefresh={onRefresh} />
         ) : (
           <QrSlot
+            url={url}
+            issue={issue}
+            retry={onRetry}
             hint={blocked ? t('pricing.payment.select_addon') : undefined}
           />
         )}
       </div>
       {showCheckout && (
-        <div className="mt-auto pt-2 text-center">
+        <div className="mt-auto pt-1 text-center">
           <p className="text-[10.5px] leading-[14px] font-medium text-slate-600">
-            {autoRenewal
-              ? t('pricing.payment.auto_amount_label', {
-                  amount: formatYuan(amount),
-                })
-              : t('pricing.payment.amount_label')}
+            {t('pricing.payment.amount_label')}
           </p>
           <p
             className={cn(
@@ -72,11 +82,11 @@ export function PaymentPanel({
           >
             {formatYuan(amount)}
           </p>
-          <PaymentMethods />
+          <PaymentMethods autoRenewal={autoRenewal} />
           <Agreement className="mt-[3px] leading-normal" />
           {autoRenewal && (
             <a
-              href={AUTO_RENEWAL_AGREEMENT_URL}
+              href={agreement ?? AUTO_RENEWAL_AGREEMENT_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-1 block text-xs text-slate-700 underline"
@@ -90,7 +100,17 @@ export function PaymentPanel({
   );
 }
 
-function QrSlot({ hint }: { hint?: string }) {
+function QrSlot({
+  hint,
+  url,
+  issue,
+  retry,
+}: {
+  hint?: string;
+  url?: string;
+  issue?: string;
+  retry: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <div
@@ -104,16 +124,25 @@ function QrSlot({ hint }: { hint?: string }) {
       <Corner className="top-0 right-0 rounded-tr-md border-t-2 border-r-2" />
       <Corner className="bottom-0 left-0 rounded-bl-md border-b-2 border-l-2" />
       <Corner className="right-0 bottom-0 rounded-br-md border-r-2 border-b-2" />
-      <span
-        className={cn(
-          'absolute inset-x-3 top-1/2 -translate-y-1/2 bg-background px-1 text-center text-foreground',
-          hint
-            ? 'text-sm leading-5 font-normal'
-            : 'text-[10.5px] leading-[14px] font-medium'
-        )}
-      >
-        {hint || t('pricing.payment.qr_placeholder')}
-      </span>
+      {url && !hint && !issue ? (
+        <CheckoutQr url={url} />
+      ) : (
+        <div
+          role="status"
+          className="max-w-[136px] px-2 text-center text-xs leading-5"
+        >
+          {hint ?? issue ?? t('pricing.payment.qr_loading')}
+          {!hint && issue && (
+            <button
+              type="button"
+              onClick={retry}
+              className="mx-auto block text-blue-600 underline"
+            >
+              {t('pricing.payment.retry_action')}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -127,20 +156,22 @@ function Corner({ className }: { className: string }) {
   );
 }
 
-function PayingState({ onRefresh }: { onRefresh: () => void }) {
+function PayingState({ onRefresh }: { onRefresh?: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-[140px] flex-col items-center justify-center gap-3">
       <CircleCheck className="size-12 text-green-500" strokeWidth={1.75} />
       <p className="text-sm text-foreground">{t('pricing.payment.scanned')}</p>
-      <button
-        type="button"
-        onClick={onRefresh}
-        className="inline-flex items-center gap-1 text-sm text-blue-500"
-      >
-        {t('pricing.payment.refresh')}
-        <RefreshCw className="size-3.5" />
-      </button>
+      {onRefresh && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex items-center gap-1 text-sm text-blue-500"
+        >
+          {t('pricing.payment.refresh')}
+          <RefreshCw className="size-3.5" />
+        </button>
+      )}
     </div>
   );
 }
@@ -179,15 +210,22 @@ function FailedPayment({
   );
 }
 
-function PaymentMethods() {
+function PaymentMethods({ autoRenewal }: { autoRenewal: boolean }) {
   const { t } = useTranslation();
   return (
     <p className="mt-1 flex items-center justify-center gap-1 text-xs leading-normal text-slate-600">
       <span>{t('pricing.payment.use')}</span>
       <WeChatIcon className="size-3.5" />
-      <span>{t('pricing.payment.wechat')}</span>
-      <img src={alipayIcon} alt="" width={14} height={14} />
-      <span>{t('pricing.payment.alipay')}</span>
+      {autoRenewal ? (
+        <span>{t('pricing.payment.wechat_sign')}</span>
+      ) : (
+        <>
+          {' '}
+          <span>{t('pricing.payment.wechat')}</span>
+          <img src={alipayIcon} alt="" width={14} height={14} />
+          <span>{t('pricing.payment.alipay')}</span>
+        </>
+      )}
     </p>
   );
 }

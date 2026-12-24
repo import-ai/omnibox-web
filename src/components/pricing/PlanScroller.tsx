@@ -38,11 +38,16 @@ const PLAN_COPY: Record<
 };
 
 interface PlanScrollerProps {
+  prices?: import('./h5Checkout').CheckoutPrice[];
   selectedId: UpgradePlanId;
   onSelect: (id: UpgradePlanId) => void;
 }
 
-export function PlanScroller({ selectedId, onSelect }: PlanScrollerProps) {
+export function PlanScroller({
+  selectedId,
+  onSelect,
+  prices,
+}: PlanScrollerProps) {
   const { t } = useTranslation();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [arrow, setArrow] = useState<ScrollArrow>(null);
@@ -110,6 +115,11 @@ export function PlanScroller({ selectedId, onSelect }: PlanScrollerProps) {
         {UPGRADE_PLANS.map(plan => {
           const selected = plan.id === selectedId;
           const copy = PLAN_COPY[plan.id];
+          const cents =
+            prices?.find(p => p.active && p.billing_period === plan.id)
+              ?.amount ?? plan.amount * 100;
+          const days =
+            plan.id === 'yearly' ? 372 : plan.id === 'quarterly' ? 93 : 31;
           return (
             <button
               key={plan.id}
@@ -128,7 +138,7 @@ export function PlanScroller({ selectedId, onSelect }: PlanScrollerProps) {
               )}
             >
               <span className="px-1 pt-5 text-xs leading-[21px] font-semibold text-foreground md:pt-7 md:text-base md:leading-6 md:font-medium">
-                {t(copy.price)}
+                {t(copy.price, { value: cents / 100 })}
               </span>
               <span className="px-1 text-[11px] leading-4 font-medium text-neutral-500 md:text-base md:leading-6">
                 {t(copy.detail)}
@@ -141,7 +151,9 @@ export function PlanScroller({ selectedId, onSelect }: PlanScrollerProps) {
                     : 'bg-neutral-100 text-neutral-600'
                 )}
               >
-                {t(copy.daily)}
+                {t(copy.daily, {
+                  value: (Math.floor(cents / days) / 100).toFixed(2),
+                })}
               </span>
             </button>
           );

@@ -113,11 +113,3 @@ export function remainingCreditsMicro(usage: {
 }) {
   return Math.max(0, usage.total - usage.self - usage.other_users);
 }
-
-/**
- * Checkout redemption is not in this app yet. A non-empty code cannot be
- * confirmed, so the dialog shows the existing invalid copy.
- */
-export function redeemPromoCode(code: string) {
-  return code.trim() ? 'invalid' : 'empty';
-}

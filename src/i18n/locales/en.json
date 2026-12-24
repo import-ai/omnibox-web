@@ -2077,18 +2077,18 @@
       "addon": "Buy add-ons"
     },
     "plans": {
-      "yearly_price": "¥ 369 / Year",
+      "yearly_price": "¥ {{value}} / Year",
       "yearly_detail": "372 days",
-      "yearly_daily": "¥ 0.99 / day",
-      "auto_price": "¥ 35 / Monthly",
+      "yearly_daily": "¥ {{value}} / day",
+      "auto_price": "¥ {{value}} / Monthly",
       "auto_detail": "Auto-renews",
-      "auto_daily": "¥ 1.12 / day",
-      "quarter_price": "¥ 109 / Quarter",
+      "auto_daily": "¥ {{value}} / day",
+      "quarter_price": "¥ {{value}} / Quarter",
       "quarter_detail": "93 days",
-      "quarter_daily": "¥ 1.17 / day",
-      "month_price": "¥ 39 / Month",
+      "quarter_daily": "¥ {{value}} / day",
+      "month_price": "¥ {{value}} / Month",
       "month_detail": "31 days",
-      "month_daily": "¥ 1.25 / day"
+      "month_daily": "¥ {{value}} / day"
     },
     "benefits": {
       "title": "Key benefits",
@@ -2145,9 +2145,20 @@
       "invalid": "This promo code is invalid or expired"
     },
     "payment": {
-      "auto_amount_label": "Amount due · {{amount}} / month",
+      "wechat_sign": "WeChat to pay and sign",
+      "qr_loading": "Generating QR code…",
+      "qr_label": "Payment QR code",
+      "retry_action": "Retry",
+      "qr_invalid": "Could not generate QR code",
+      "qr_origin": "Open checkout on the official site",
+      "qr_create": "Unable to load payment QR code",
+      "qr_refresh": "Could not refresh QR code",
+      "qr_query": "Cannot check payment status",
+      "qr_unavailable": "Monthly auto-renewal unavailable",
+      "qr_cancel": "Unable to cancel signup. Try again.",
+      "qr_failed": "Signup was not completed. Try again.",
+      "qr_fulfillment_failed": "Activation failed. Check refund status in WeChat.",
       "amount_label": "Amount due",
-      "qr_placeholder": "QR code",
       "choose_addon": "Select an add-on",
       "select_addon": "Select an add-on before paying",
       "use": "Pay with",
@@ -2186,9 +2197,9 @@
     },
     "addon": {
       "credits_title": "Kibble pack",
-      "credits_price": "¥ 1 / 100 kibble",
+      "credits_price": "¥ {{value}} / 100 kibble",
       "storage_title": "Cloud storage",
-      "storage_price": "¥ 1 / GB / year",
+      "storage_price": "¥ {{value}} / GB / year",
       "decrease": "Decrease quantity",
       "increase": "Increase quantity",
       "quantity": "Quantity",
@@ -2202,7 +2213,7 @@
     },
     "success": {
       "title": "Payment successful",
-      "credited": "Kibble has been added",
+      "credited": "Your benefits are available",
       "hint": "Review the balance in Settings → Usage",
       "view": "View usage"
     }

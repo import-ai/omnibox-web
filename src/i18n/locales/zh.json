@@ -2079,18 +2079,18 @@
       "addon": "购买加油包"
     },
     "plans": {
-      "yearly_price": "¥ 369 / 年",
+      "yearly_price": "¥ {{value}} / 年",
       "yearly_detail": "372 天",
-      "yearly_daily": "¥ 0.99 / 天",
-      "auto_price": "¥ 35 / 连续包月",
+      "yearly_daily": "¥ {{value}} / 天",
+      "auto_price": "¥ {{value}} / 连续包月",
       "auto_detail": "自动续费",
-      "auto_daily": "¥ 1.12 / 天",
-      "quarter_price": "¥ 109 / 季",
+      "auto_daily": "¥ {{value}} / 天",
+      "quarter_price": "¥ {{value}} / 季",
       "quarter_detail": "93 天",
-      "quarter_daily": "¥ 1.17 / 天",
-      "month_price": "¥ 39 / 月",
+      "quarter_daily": "¥ {{value}} / 天",
+      "month_price": "¥ {{value}} / 月",
       "month_detail": "31 天",
-      "month_daily": "¥ 1.25 / 天"
+      "month_daily": "¥ {{value}} / 天"
     },
     "benefits": {
       "title": "关键权益",
@@ -2147,9 +2147,20 @@
       "invalid": "优惠码无效或已过期"
     },
     "payment": {
-      "auto_amount_label": "实付金额 · {{amount}} / 月",
+      "wechat_sign": "微信扫码支付并签约",
+      "qr_loading": "正在生成二维码…",
+      "qr_label": "支付二维码",
+      "retry_action": "重试",
+      "qr_invalid": "无法生成二维码",
+      "qr_origin": "请在官网打开支付页面",
+      "qr_create": "暂时无法生成支付码",
+      "qr_refresh": "二维码刷新失败",
+      "qr_query": "暂时无法查询支付结果",
+      "qr_unavailable": "当前无法开通连续包月",
+      "qr_cancel": "暂时无法取消签约，请重试",
+      "qr_failed": "签约未完成，请重试",
+      "qr_fulfillment_failed": "开通失败，请在微信查看退款进度",
       "amount_label": "实付金额",
-      "qr_placeholder": "二维码示意",
       "choose_addon": "请选择加油包",
       "select_addon": "请选择加油包后再付款",
       "use": "使用",
@@ -2188,9 +2199,9 @@
     },
     "addon": {
       "credits_title": "猫粮加油包",
-      "credits_price": "¥ 1 / 100 猫粮",
+      "credits_price": "¥ {{value}} / 100 猫粮",
       "storage_title": "云存储扩容",
-      "storage_price": "¥ 1 / GB / 年",
+      "storage_price": "¥ {{value}} / GB / 年",
       "decrease": "减少数量",
       "increase": "增加数量",
       "quantity": "数量",
@@ -2204,7 +2215,7 @@
     },
     "success": {
       "title": "支付成功",
-      "credited": "猫粮已到账",
+      "credited": "权益已到账",
       "hint": "可在「设置 → 用量」查看额度",
       "view": "查看用量"
     }

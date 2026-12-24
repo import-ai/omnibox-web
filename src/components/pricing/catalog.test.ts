@@ -5,7 +5,6 @@ import {
   clampAddonQuantity,
   exclusiveScrollArrow,
   pricingTargetForPaywall,
-  redeemPromoCode,
   upgradeTabKey,
 } from './catalog';
 
@@ -67,7 +66,5 @@ describe('pricing catalog', () => {
     expect(clampAddonQuantity(1.8)).toBe(1);
     expect(clampAddonQuantity(-4)).toBe(0);
     expect(clampAddonQuantity(Number.NaN)).toBe(0);
-    expect(redeemPromoCode('  ')).toBe('empty');
-    expect(redeemPromoCode('SAVE')).toBe('invalid');
   });
 });

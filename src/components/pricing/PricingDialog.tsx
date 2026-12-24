@@ -8,7 +8,12 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/omnibox/Dialog';
-import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
+import { usePublicSiteOrigin } from '@/hooks/publicSiteContext';
+import useApp from '@/hooks/useApp';
+import {
+  invalidateNamespaceInfo,
+  useNamespaceInfo,
+} from '@/hooks/useNamespaceInfo';
 import useQuota from '@/hooks/useQuota';
 import { NamespaceTier } from '@/interface';
 import { track } from '@/lib/sendTrackEvent';
@@ -22,18 +27,20 @@ import {
   clampAddonQuantity,
   formatYuan,
   type PricingRequest,
-  redeemPromoCode,
   remainingCreditsMicro,
   UPGRADE_PLANS,
   type UpgradePlanId,
   upgradeTabKey,
 } from './catalog';
-import { startAlipayBrowserPayment } from './h5Checkout';
+import { buildCheckoutUrl, productsForSelection } from './checkoutQuote';
+import { featurePrice, startAlipayBrowserPayment } from './h5Checkout';
 import { Agreement, PaymentPanel } from './PaymentPanel';
 import { PaymentSheet } from './PaymentSheet';
 import { PlanScroller } from './PlanScroller';
 import { type PricingDismissReason, usePricing } from './pricingContext';
 import { PromoField } from './PromoField';
+import { useCheckoutQuote } from './useCheckoutQuote';
+import { usePaymentSession } from './usePaymentSession';
 
 export function PricingDialog() {
   const { request, hidePricing } = usePricing();
@@ -56,12 +63,16 @@ export function PricingDialogBody({
 }) {
   const { t, i18n } = useTranslation();
   const { namespace } = useNamespaceInfo(request.namespaceId);
-  const { data: usage } = useQuota(request.namespaceId);
-  const { paymentPhase, paymentMessage, setPaymentPhase } = usePricing();
+  const { data: usage, refresh } = useQuota(request.namespaceId);
+  const { paymentPhase, paymentMessage, setPaymentPhase, showPricingSuccess } =
+    usePricing();
   const [tab, setTab] = useState(request.tab);
   const [planId, setPlanId] = useState<UpgradePlanId>('yearly');
-  const [promo, setPromo] = useState('');
-  const [promoError, setPromoError] = useState('');
+  const app = useApp();
+  const origin = usePublicSiteOrigin();
+  const [desktop, setDesktop] = useState(
+    () => window.matchMedia?.('(min-width: 48rem)').matches ?? false
+  );
   const [quantities, setQuantities] = useState<Record<AddonSku, number>>({
     credits: request.initialAddons?.credits ?? 0,
     storage: request.initialAddons?.storage ?? 0,
@@ -72,9 +83,81 @@ export function PricingDialogBody({
   const plan =
     UPGRADE_PLANS.find(item => item.id === planId) ?? UPGRADE_PLANS[0];
   const addonTotal = addonAmount(quantities);
-  const amount = tab === 'upgrade' ? plan.amount : addonTotal;
+
   const addonUnselected = tab === 'addon' && addonTotal === 0;
   const autoRenewal = tab === 'upgrade' && planId === 'monthly_auto';
+  const renewal =
+    namespace?.tier === NamespaceTier.PREMIUM && !namespace.expired;
+  const checkout = useCheckoutQuote(
+    i18n.language,
+    {
+      tab,
+      planId,
+      renewal,
+      quantities,
+    },
+    request.namespaceId
+  );
+  const { quote, discount } = checkout;
+  const { plan: planProduct, addon } = productsForSelection(
+    checkout.products ?? [],
+    renewal
+  );
+  const unitPrices = {
+    credits:
+      ((addon && featurePrice(addon, 'credits')?.unit_price) || 100) / 100,
+    storage:
+      ((addon && featurePrice(addon, 'storage')?.unit_price) || 100) / 100,
+  };
+  const ready = Boolean(
+    quote && namespace?.tier && origin?.startsWith('https://')
+  );
+  const [startedMode, setStartedMode] = useState<boolean>();
+  useEffect(() => {
+    if (desktop && ready) setStartedMode(autoRenewal);
+    else if (!ready || startedMode !== autoRenewal) setStartedMode(undefined);
+  }, [desktop, ready, autoRenewal, startedMode]);
+  const session = usePaymentSession(
+    request.namespaceId,
+    (desktop || startedMode === autoRenewal) && ready,
+    autoRenewal,
+    () => {
+      invalidateNamespaceInfo(request.namespaceId);
+      app.fire('namespaces_refetch');
+      void refresh({ force: true });
+      showPricingSuccess();
+    }
+  );
+  const amount =
+    session.pap?.amount != null
+      ? session.pap.amount / 100
+      : quote
+        ? (discount?.amount ?? quote.total) / 100
+        : tab === 'upgrade'
+          ? plan.amount
+          : addonTotal;
+  const url =
+    ready && quote && origin && session.code && !checkout.pending
+      ? buildCheckoutUrl(
+          origin,
+          i18n.language,
+          request.namespaceId,
+          request.entry,
+          quote,
+          session.code,
+          discount
+        )
+      : undefined;
+  const issue =
+    quote === null
+      ? 'create'
+      : !origin?.startsWith('https://')
+        ? 'origin'
+        : !namespace?.tier && checkout.products
+          ? 'create'
+          : session.issue;
+  const failed = issue === 'failed' || issue === 'fulfillment_failed';
+  const locked = session.locked;
   const payLabelKey =
     tab === 'addon'
       ? 'pricing.payment.pay_addon'
@@ -124,6 +207,8 @@ export function PricingDialogBody({
   }, [request.entry, request.namespaceId, tab]);
 
   const selectPlan = (id: UpgradePlanId) => {
+    if (locked) return;
+    if (id !== planId) checkout.clear();
     setPlanId(id);
     setPaymentPhase('idle');
     void track('pricing_plan_select', {
@@ -134,6 +219,7 @@ export function PricingDialogBody({
 
   const changeQuantity = (sku: AddonSku, quantity: number) => {
     const next = clampAddonQuantity(quantity);
+    if (next !== quantities[sku]) checkout.clear();
     setQuantities(current => ({ ...current, [sku]: next }));
     setPaymentPhase('idle');
     void track('pricing_addon_change', {
@@ -143,9 +229,9 @@ export function PricingDialogBody({
     }).catch(() => undefined);
   };
 
-  const redeem = () => {
-    const result = redeemPromoCode(promo);
-    setPromoError(result === 'invalid' ? t('pricing.promo.invalid') : '');
+  const redeem = async () => {
+    const result = await checkout.redeem();
+    if (!result) return;
     void track('pricing_promo_redeem', {
       namespace_id: request.namespaceId,
       result,
@@ -153,14 +239,15 @@ export function PricingDialogBody({
   };
 
   useEffect(() => {
-    if (!sheetOpen) return;
+    if (!window.matchMedia) return;
     const desktop = window.matchMedia('(min-width: 48rem)');
     const closeOnDesktop = () => {
+      setDesktop(desktop.matches);
       if (desktop.matches) setSheetOpen(false);
     };
     desktop.addEventListener('change', closeOnDesktop);
     return () => desktop.removeEventListener('change', closeOnDesktop);
-  }, [sheetOpen]);
+  }, []);
 
   const openSheet = () => {
     setSheetOpen(true);
@@ -235,12 +322,14 @@ export function PricingDialogBody({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-7 md:pb-3">
           <div
+            inert={locked}
             role="tablist"
             className="mt-4 flex h-10 rounded-full bg-neutral-100 p-1 md:mt-2"
           >
             <TabButton
               selected={tab === 'upgrade'}
               onClick={() => {
+                if (tab !== 'upgrade') checkout.clear();
                 setTab('upgrade');
                 setSheetOpen(false);
               }}
@@ -250,6 +339,7 @@ export function PricingDialogBody({
             <TabButton
               selected={tab === 'addon'}
               onClick={() => {
+                if (tab !== 'addon') checkout.clear();
                 setTab('addon');
                 setSheetOpen(false);
               }}
@@ -259,9 +349,19 @@ export function PricingDialogBody({
           </div>
 
           {tab === 'upgrade' ? (
-            <PlanScroller selectedId={planId} onSelect={selectPlan} />
+            <div inert={locked}>
+              <PlanScroller
+                prices={planProduct?.prices}
+                selectedId={planId}
+                onSelect={selectPlan}
+              />
+            </div>
           ) : (
-            <AddonCards quantities={quantities} onChange={changeQuantity} />
+            <AddonCards
+              unitPrices={unitPrices}
+              quantities={quantities}
+              onChange={changeQuantity}
+            />
           )}
 
           <div className="grid gap-x-5 gap-y-6 md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-x-[30px] md:pr-2">
@@ -269,28 +369,46 @@ export function PricingDialogBody({
               {tab === 'upgrade' ? (
                 <BenefitTable />
               ) : (
-                <AddonDetails quantities={quantities} />
+                <AddonDetails unitPrices={unitPrices} quantities={quantities} />
               )}
             </div>
             <div className="order-1 md:order-2 md:mt-8 md:space-y-[22px]">
-              <PromoField
-                value={promo}
-                error={promoError}
-                onChange={value => {
-                  setPromo(value);
-                  setPromoError('');
-                }}
-                onRedeem={redeem}
-              />
+              <div inert={locked}>
+                <PromoField
+                  value={checkout.promo}
+                  error={checkout.invalid ? t('pricing.promo.invalid') : ''}
+                  onChange={checkout.clear}
+                  onRedeem={redeem}
+                />
+              </div>
               <div className="hidden md:block">
                 <PaymentPanel
                   amount={amount}
-                  phase={paymentPhase}
-                  failureMessage={paymentMessage}
+                  url={url}
+                  issue={issue ? t('pricing.payment.qr_' + issue) : undefined}
+                  agreement={quote?.agreement}
+                  phase={
+                    failed
+                      ? 'failed'
+                      : locked && !issue
+                        ? 'paying'
+                        : paymentPhase
+                  }
+                  failureMessage={
+                    failed ? t('pricing.payment.qr_' + issue) : paymentMessage
+                  }
                   blocked={addonUnselected}
                   autoRenewal={autoRenewal}
-                  onRefresh={() => setPaymentPhase('idle')}
-                  onRetry={() => setPaymentPhase('idle')}
+                  onRefresh={
+                    session.pap?.status === 'signing'
+                      ? session.retry
+                      : undefined
+                  }
+                  onRetry={() => {
+                    setPaymentPhase('idle');
+                    if (!ready) checkout.retry();
+                    else session.retry();
+                  }}
                 />
               </div>
             </div>
@@ -300,7 +418,7 @@ export function PricingDialogBody({
         <footer className="min-h-[107px] border-t border-neutral-200 bg-background px-4 pt-3 pb-4 md:hidden">
           <button
             type="button"
-            disabled={addonUnselected}
+            disabled={locked || addonUnselected || checkout.pending || !quote}
             onClick={openSheet}
             className="flex h-[46px] w-full items-center justify-center rounded-full bg-foreground text-[15px] font-semibold text-neutral-50 disabled:bg-neutral-300 disabled:text-neutral-500"
           >
@@ -360,6 +478,7 @@ export function PricingDialogBody({
                   const returnUrl = new URL(window.location.href);
                   returnUrl.searchParams.set('payment_method', 'alipay');
                   return startAlipayBrowserPayment({
+                    promotionCode: discount?.code,
                     locale: i18n.language,
                     namespaceId: request.namespaceId,
                     entry: request.entry,
