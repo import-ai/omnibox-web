@@ -6,8 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import * as z from 'zod';
 
-import bindPhoneBubbleLight from '@/assets/inviteReferral/bindPhoneBubble.svg';
-import bindPhoneBubbleDark from '@/assets/inviteReferral/bindPhoneBubbleDark.svg';
 import bindPhoneCatDark from '@/assets/inviteReferral/bindPhoneCatDark.svg';
 import bindPhoneCatLight from '@/assets/inviteReferral/bindPhoneCatLight.svg';
 import logoSvg from '@/assets/logo.svg';
@@ -260,13 +258,18 @@ export function InvitePhoneBindingDialog({
                         )}
                       />
                       <div className="relative mb-4 min-w-0 flex-1 sm:mb-0 sm:max-w-[207px]">
-                        <img
-                          src={
-                            isDark ? bindPhoneBubbleDark : bindPhoneBubbleLight
-                          }
-                          alt=""
-                          className="pointer-events-none absolute inset-0 h-full w-full"
-                        />
+                        <svg
+                          aria-hidden
+                          viewBox="0 0 207.054 71.424"
+                          preserveAspectRatio="none"
+                          className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                        >
+                          <path
+                            d="M43.9105 0.5H171.694C190.946 0.500113 206.554 16.1076 206.554 35.3604C206.554 54.5161 191.097 70.0831 171.942 70.2197L73.2396 70.9229L57.2894 70.9189L41.6292 70.9131L7.17804 70.9014C1.78122 70.8993 -1.37783 64.8212 1.72198 60.4033L6.98175 52.9062C8.55904 50.6582 9.34822 47.9514 9.22491 45.208L8.86261 37.1582C7.9647 17.1844 23.9165 0.5 43.9105 0.5Z"
+                            className="fill-popover stroke-border"
+                            strokeWidth={1}
+                          />
+                        </svg>
                         <p className="relative py-4 pl-6 pr-4 text-sm font-medium leading-[18px] text-muted-foreground sm:min-h-[71px] sm:pl-[41px] sm:pr-5 dark:text-foreground">
                           {t('inviteReferral.phoneBinding.bubble')}
                         </p>
