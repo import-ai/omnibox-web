@@ -6,7 +6,10 @@ import { createRoot } from 'react-dom/client';
 
 import { restoreProductAnalyticsUser } from '@/lib/productAnalytics';
 import { clearConversationCache } from '@/page/chat/conversation/conversationCache';
-import { retryPendingInviteRegistration } from '@/page/inviteReferral/registration';
+import {
+  markNewcomerGiftLanding,
+  retryPendingInviteRegistration,
+} from '@/page/inviteReferral/registration';
 import OAuthAuthorizePage from '@/page/oauth/OAuthAuthorizePage';
 import { removeGlobalCredential } from '@/page/user/util';
 
@@ -775,6 +778,23 @@ describe('Layout authentication storage changes', () => {
       await act(async () => root.render(<Layout />));
 
       expect(mockNavigate).toHaveBeenCalledWith('/namespace-b/chat', {
+        replace: true,
+      });
+    });
+
+    it('replaces the root with the gift page once for a new commercial user', async () => {
+      markNewcomerGiftLanding('user-a');
+      mockHttpGet.mockImplementation(async url =>
+        url === '/config' ? { commercial: true } : namespaceResponse()
+      );
+      await act(async () => root.render(<Layout />));
+      expect(mockNavigate).toHaveBeenCalledWith(
+        '/namespace-a/invite-referral?entry=activation',
+        { replace: true }
+      );
+      await act(async () => root.render(<Layout key="reopen" />));
+      expect(mockNavigate).toHaveBeenCalledTimes(2);
+      expect(mockNavigate).toHaveBeenLastCalledWith('/namespace-a/chat', {
         replace: true,
       });
     });

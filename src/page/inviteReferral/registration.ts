@@ -22,6 +22,7 @@ export {
 const INVITE_CODE_KEY = 'omnibox.inviteReferral.code';
 const INVITE_SOURCE_KEY = 'omnibox.inviteReferral.source';
 const INVITE_LANDING_KEY = 'omnibox.inviteReferral.landing';
+const GIFT_LANDING_PREFIX = 'activation:';
 const INVITE_PHONE_BINDING_KEY = 'omnibox.inviteReferral.phoneBinding';
 const PENDING_REGISTRATION_KEY = 'omnibox.inviteReferral.pendingRegistration';
 const ATTRIBUTION_WINDOW_MS = 15 * 60 * 1000;
@@ -56,7 +57,12 @@ export function setStoredInviteRegistration(value: InviteRegistrationContext) {
   sessionStorage.removeItem(INVITE_SOURCE_KEY);
 }
 
-export type InviteLanding = 'invite';
+export type InviteLanding = 'invite' | 'activation';
+
+export function markNewcomerGiftLanding(userId: string) {
+  sessionStorage.setItem(INVITE_LANDING_KEY, GIFT_LANDING_PREFIX + userId);
+  clearInvitePhoneBinding();
+}
 
 export function markInviteReferralLanding(requiresPhoneBinding: boolean) {
   sessionStorage.setItem(INVITE_LANDING_KEY, 'invite');
@@ -75,6 +81,8 @@ export function consumeInviteReferralLanding(): InviteLanding | null {
   const value = sessionStorage.getItem(INVITE_LANDING_KEY);
   sessionStorage.removeItem(INVITE_LANDING_KEY);
   if (value === '1' || value === 'invite') return 'invite';
+  const userId = localStorage.getItem('uid');
+  if (userId && value === GIFT_LANDING_PREFIX + userId) return 'activation';
   return null;
 }
 
@@ -96,6 +104,7 @@ function pendingKey(userId: string) {
 async function submitRegistration(pending: PendingInviteRegistration): Promise<{
   error?: unknown;
   result: InviteRegistrationResult | null;
+  activation?: boolean;
 }> {
   const { userId, expiresAt, source } = pending;
   const key = pendingKey(userId);
@@ -117,9 +126,11 @@ async function submitRegistration(pending: PendingInviteRegistration): Promise<{
         sessionStorage.setItem(key, JSON.stringify(pending));
       }
     }
-    if (!pending.code && current()) await activateNewcomerGift(userId);
-    if (current()) sessionStorage.removeItem(key);
-    return { result: current() ? result : null };
+    const activation =
+      !pending.code && current() && (await activateNewcomerGift(userId));
+    if (!current()) return { result: null };
+    sessionStorage.removeItem(key);
+    return activation ? { result, activation } : { result };
   } catch (error) {
     if (current() && !isRetryableInviteRegistrationError(error)) {
       sessionStorage.removeItem(key);
@@ -171,10 +182,16 @@ export async function registerInviteAfterLogin(
   userId: string,
   context = getStoredInviteRegistration()
 ) {
+  // A new login supersedes an interrupted signup, even for the same account.
+  if (
+    sessionStorage.getItem(INVITE_LANDING_KEY)?.startsWith(GIFT_LANDING_PREFIX)
+  ) {
+    sessionStorage.removeItem(INVITE_LANDING_KEY);
+  }
   const { code, source, result } = context;
   setStoredInviteRegistration({ code: '', source: 'manual' });
   if (!isNewUser || !userId) return { result: null };
-  // A null result confirms no invite landing. Missing means Web must submit.
+  // A present result (including null) means H5 already processed enrollment.
   if (result !== undefined) return { result };
   const pending = {
     code: shouldRegisterInvite(isNewUser, code) ? code : '',

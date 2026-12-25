@@ -99,9 +99,11 @@ describe('invite referral registration policy', () => {
     ).toBe(false);
   });
 
-  it('activates a gift without redirecting a new user without a code', async () => {
+  it('reports activation to the signup caller without navigating from registration', async () => {
+    jest.mocked(activateNewcomerGift).mockResolvedValueOnce(true);
     await expect(registerInviteAfterLogin(true, 'user-1')).resolves.toEqual({
       result: null,
+      activation: true,
     });
     expect(activateNewcomerGift).toHaveBeenCalledWith('user-1');
     expect(consumeInviteReferralLanding()).toBeNull();
@@ -238,8 +240,11 @@ describe('invite referral registration policy', () => {
   it('retains the gift when the account changes during enrollment', async () => {
     jest.mocked(activateNewcomerGift).mockImplementationOnce(async () => {
       localStorage.setItem('uid', 'user-2');
+      return true;
     });
-    await registerInviteAfterLogin(true, 'user-1');
+    await expect(registerInviteAfterLogin(true, 'user-1')).resolves.toEqual({
+      result: null,
+    });
     await retryPendingInviteRegistration('user-2');
     expect(activateNewcomerGift).toHaveBeenCalledTimes(1);
     localStorage.setItem('uid', 'user-1');
