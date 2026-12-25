@@ -5,7 +5,7 @@ import { inviteReferralPageEntry } from './pageEntry';
 export function referralInteraction(
   button_id: string,
   action: string,
-  props: Record<string, string> = {}
+  props: Record<string, string | number | undefined> = {}
 ) {
   captureBusiness('referral_task_interacted', {
     button_id,

@@ -10,20 +10,49 @@ import {
   DialogTitle,
 } from '@/components/omnibox/Dialog';
 
-export function CreditsHelp({ taskCode }: { taskCode: string }) {
+import { creditExamples } from './taskState';
+export function CreditsHelp({
+  taskCode,
+  credits,
+  split,
+}: {
+  taskCode: string;
+  credits?: number;
+  split: boolean;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  if (
+    credits == null &&
+    ![
+      'phone_bound',
+      'file_uploaded',
+      'conversation_completed',
+      'file_conversation_completed',
+    ].includes(taskCode)
+  )
+    return null;
   const amount =
-    taskCode === 'phone_bound'
-      ? 600
-      : taskCode === 'file_conversation_completed'
-        ? 1000
-        : null;
-  if (!amount) return null;
+    credits ??
+    (split
+      ? undefined
+      : taskCode === 'phone_bound'
+        ? 600
+        : taskCode === 'file_conversation_completed'
+          ? 1000
+          : undefined);
+  const examples = creditExamples(amount);
+  const lines = examples
+    ? t('inviteReferral.creditsHelp.examples', examples).split('\n')
+    : [];
   return (
     <>
       <button
-        aria-label={t('inviteReferral.creditsHelp.label', { amount })}
+        aria-label={
+          examples
+            ? t('inviteReferral.creditsHelp.label', examples)
+            : t('inviteReferral.creditsHelp.title')
+        }
         type="button"
         data-product-button="credits_help"
         onClick={() => setOpen(true)}
@@ -42,20 +71,18 @@ export function CreditsHelp({ taskCode }: { taskCode: string }) {
           <DialogDescription className="text-sm text-foreground">
             {t('inviteReferral.creditsHelp.description')}
           </DialogDescription>
-          <div className="text-sm leading-6 text-foreground">
-            <p>
-              {t(`inviteReferral.creditsHelp.examples${amount}`).split('\n')[0]}
-            </p>
-            <ol className="mt-1 list-decimal space-y-1 pl-5">
-              {t(`inviteReferral.creditsHelp.examples${amount}`)
-                .split('\n')
-                .slice(1)
-                .map(example => (
-                  <li key={example}>{example}</li>
+          {examples && (
+            <div className="text-sm leading-6 text-foreground">
+              <p>{lines[0]}</p>
+              <ol className="mt-1 list-decimal space-y-1 pl-5">
+                {lines.slice(1).map(line => (
+                  <li key={line}>{line}</li>
                 ))}
-            </ol>
-          </div>
-          {(['note', 'rewards', 'details'] as const).map(key => (
+              </ol>
+              <p className="mt-4">{t('inviteReferral.creditsHelp.note')}</p>
+            </div>
+          )}
+          {(['rewards', 'details'] as const).map(key => (
             <p key={key} className="text-sm leading-6">
               {t(`inviteReferral.creditsHelp.${key}`)}
             </p>

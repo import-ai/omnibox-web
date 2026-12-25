@@ -6,7 +6,10 @@ import { createRoot } from 'react-dom/client';
 
 import { restoreProductAnalyticsUser } from '@/lib/productAnalytics';
 import { clearConversationCache } from '@/page/chat/conversation/conversationCache';
-import { retryPendingInviteRegistration } from '@/page/inviteReferral/registration';
+import {
+  markNewcomerGiftLanding,
+  retryPendingInviteRegistration,
+} from '@/page/inviteReferral/registration';
 import OAuthAuthorizePage from '@/page/oauth/OAuthAuthorizePage';
 import { removeGlobalCredential } from '@/page/user/util';
 
@@ -161,6 +164,80 @@ describe('Layout authentication storage changes', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it.each([
+    ['', false],
+    ['123456', false],
+    ['123456', true],
+  ] as const)(
+    'recovers after two 503s (code: %s, reconnect: %s)',
+    async (code, reconnect) => {
+      jest.useFakeTimers();
+      const registration = jest.requireActual<
+        typeof import('@/page/inviteReferral/registration')
+      >('@/page/inviteReferral/registration');
+      const retry = jest.mocked(retryPendingInviteRegistration);
+      retry.mockImplementation(registration.retryPendingInviteRegistration);
+      mockHttpGet.mockImplementation(async url =>
+        url === '/config' ? { commercial: true } : []
+      );
+      const endpoint = code
+        ? '/invite-referral/register'
+        : '/invite-referral/activate';
+      const requests = () =>
+        mockHttpPost.mock.calls.filter(([url]) => url === endpoint);
+      const failure = { response: { status: 503 } };
+      mockHttpPost
+        .mockRejectedValueOnce(failure)
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(code ? { requires_phone_binding: true } : null);
+      try {
+        registration.setStoredInviteRegistration({ code, source: 'link' });
+        await registration.registerInviteAfterLogin(true, 'user-a');
+        await act(async () => root.render(<Layout />));
+        expect(requests()).toHaveLength(2);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(4999);
+        });
+        expect(requests()).toHaveLength(2);
+        await act(async () => {
+          if (reconnect) window.dispatchEvent(new Event('online'));
+          else await jest.advanceTimersByTimeAsync(1);
+        });
+        expect(requests()).toHaveLength(3);
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(60000);
+        });
+        expect(registration.consumeInviteReferralLanding()).toBeNull();
+        expect(retry).toHaveBeenCalledTimes(2);
+        expect(requests()).toHaveLength(3);
+      } finally {
+        retry.mockResolvedValue(null);
+        jest.useRealTimers();
+      }
+    }
+  );
+
+  it.each([true, false])(
+    'bounds retries and stops on account changes (switch: %s)',
+    async switchAccount => {
+      jest.useFakeTimers();
+      const retry = jest
+        .mocked(retryPendingInviteRegistration)
+        .mockResolvedValue('retry');
+      try {
+        await act(async () => root.render(<Layout />));
+        if (switchAccount) localStorage.setItem('uid', 'user-b');
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(900000);
+        });
+        expect(retry).toHaveBeenCalledTimes(switchAccount ? 1 : 6);
+      } finally {
+        retry.mockResolvedValue(null);
+        jest.useRealTimers();
+      }
+    }
+  );
 
   it('does not identify a cached user when session verification fails', async () => {
     mockEstablishServerSession.mockRejectedValue(new Error('unauthorized'));
@@ -491,6 +568,49 @@ describe('Layout authentication storage changes', () => {
     expect(mockResetResourcePreviews).toHaveBeenCalledTimes(1);
   });
 
+  it('does not use the login page itself as the return URL during logout', async () => {
+    const previousUrl = window.location.href;
+    try {
+      mockLocation = { pathname: '/namespace-a/invite-referral', search: '' };
+      window.history.replaceState(null, '', mockLocation.pathname);
+      await act(async () => root.render(<Layout />));
+
+      // Browser history changes before the router commits the new location.
+      mockNavigate.mockImplementationOnce((path: string) => {
+        window.history.replaceState(null, '', path);
+      });
+      await act(async () => removeGlobalCredential());
+
+      expect(mockNavigate).toHaveBeenCalledWith('/user/login', {
+        replace: true,
+      });
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(null, '', previousUrl);
+    }
+  });
+
+  it('preserves the return URL for a signed-out visit to a protected page', async () => {
+    const previousUrl = window.location.href;
+    try {
+      localStorage.removeItem('uid');
+      mockEstablishServerSession.mockResolvedValue(null);
+      window.history.replaceState(
+        null,
+        '',
+        mockLocation.pathname + '?from=link'
+      );
+      await act(async () => root.render(<Layout />));
+
+      expect(mockNavigate).toHaveBeenCalledWith(
+        `/user/login?redirect=${encodeURIComponent(window.location.href)}`,
+        { replace: true }
+      );
+    } finally {
+      window.history.replaceState(null, '', previousUrl);
+    }
+  });
+
   describe('invite signup', () => {
     beforeEach(() => {
       mockLocation = {
@@ -701,6 +821,23 @@ describe('Layout authentication storage changes', () => {
       await act(async () => root.render(<Layout />));
 
       expect(mockNavigate).toHaveBeenCalledWith('/namespace-b/chat', {
+        replace: true,
+      });
+    });
+
+    it('replaces the root with the gift page once for a new commercial user', async () => {
+      markNewcomerGiftLanding('user-a');
+      mockHttpGet.mockImplementation(async url =>
+        url === '/config' ? { commercial: true } : namespaceResponse()
+      );
+      await act(async () => root.render(<Layout />));
+      expect(mockNavigate).toHaveBeenCalledWith(
+        '/namespace-a/invite-referral?entry=activation',
+        { replace: true }
+      );
+      await act(async () => root.render(<Layout key="reopen" />));
+      expect(mockNavigate).toHaveBeenCalledTimes(2);
+      expect(mockNavigate).toHaveBeenLastCalledWith('/namespace-a/chat', {
         replace: true,
       });
     });

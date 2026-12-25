@@ -13,6 +13,20 @@ export function isRetryableInviteRegistrationError(error: unknown) {
   };
   const status = requestError.response?.status;
   return status === undefined
-    ? requestError.code === undefined || requestError.code === 'ERR_NETWORK'
-    : status >= 500;
+    ? requestError.code === undefined ||
+        ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(
+          String(requestError.code)
+        )
+    : status === 408 || status === 429 || status >= 500;
+}
+
+export function isInvalidInviteCodeError(error: unknown) {
+  const err = error as {
+    code?: string;
+    response?: { data?: { code?: string } };
+  };
+  return (
+    String(err?.response?.data?.code ?? err?.code).toLowerCase() ===
+    'invite_code_invalid'
+  );
 }
