@@ -568,6 +568,49 @@ describe('Layout authentication storage changes', () => {
     expect(mockResetResourcePreviews).toHaveBeenCalledTimes(1);
   });
 
+  it('does not use the login page itself as the return URL during logout', async () => {
+    const previousUrl = window.location.href;
+    try {
+      mockLocation = { pathname: '/namespace-a/invite-referral', search: '' };
+      window.history.replaceState(null, '', mockLocation.pathname);
+      await act(async () => root.render(<Layout />));
+
+      // Browser history changes before the router commits the new location.
+      mockNavigate.mockImplementationOnce((path: string) => {
+        window.history.replaceState(null, '', path);
+      });
+      await act(async () => removeGlobalCredential());
+
+      expect(mockNavigate).toHaveBeenCalledWith('/user/login', {
+        replace: true,
+      });
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(null, '', previousUrl);
+    }
+  });
+
+  it('preserves the return URL for a signed-out visit to a protected page', async () => {
+    const previousUrl = window.location.href;
+    try {
+      localStorage.removeItem('uid');
+      mockEstablishServerSession.mockResolvedValue(null);
+      window.history.replaceState(
+        null,
+        '',
+        mockLocation.pathname + '?from=link'
+      );
+      await act(async () => root.render(<Layout />));
+
+      expect(mockNavigate).toHaveBeenCalledWith(
+        `/user/login?redirect=${encodeURIComponent(window.location.href)}`,
+        { replace: true }
+      );
+    } finally {
+      window.history.replaceState(null, '', previousUrl);
+    }
+  });
+
   describe('invite signup', () => {
     beforeEach(() => {
       mockLocation = {

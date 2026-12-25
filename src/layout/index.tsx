@@ -407,6 +407,8 @@ export default function Layout() {
     };
 
     if (requireLogin()) {
+      // Logout can update browser history before the router leaves the old namespace.
+      if (window.location.pathname === '/user/login') return;
       navigate(`/user/login?redirect=${encodeURIComponent(location.href)}`, {
         replace: true,
       });
