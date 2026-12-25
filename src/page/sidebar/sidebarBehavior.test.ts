@@ -5,6 +5,7 @@ import { RSS_ITEM_SORT, RSS_ITEM_TREE_LIMIT } from '@/service/resourceSort';
 import {
   fetchChildrenForSidebarRefresh,
   getExpandedNodeIdsForSidebarRefresh,
+  isMissingSmartFolderChild,
 } from './sidebarBehavior';
 import type { TreeNode } from './store';
 
@@ -34,6 +35,20 @@ function node(resourceType: TreeNode['resourceType']): TreeNode {
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+it('falls back only when the current smart folder row leaves the refreshed results', () => {
+  const key = 'smart-folder-child-smart-doc';
+  const nodes = {
+    smart: { ...node('smart_folder'), id: 'smart', children: [key] },
+    [key]: { ...node('doc'), id: key, parentId: 'smart' },
+  };
+  expect(isMissingSmartFolderChild(nodes, key, 'doc')).toBe(false);
+  nodes.smart.children = [];
+  expect(isMissingSmartFolderChild(nodes, key, 'doc')).toBe(true);
+  expect(isMissingSmartFolderChild({}, key, 'doc')).toBe(true);
+  expect(isMissingSmartFolderChild({}, key, 'different')).toBe(false);
+  expect(isMissingSmartFolderChild({}, 'doc', 'doc')).toBe(false);
 });
 
 it('refreshes RSS folder children newest-published first', async () => {

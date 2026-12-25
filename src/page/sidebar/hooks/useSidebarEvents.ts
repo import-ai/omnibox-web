@@ -170,21 +170,32 @@ export function useSidebarEvents(namespaceId: string) {
       const store = useSidebarStore.getState();
       const parentId = resource.parent_id || store.nodes[resource.id]?.parentId;
       if (parentId && store.nodes[parentId]?.resourceType !== 'smart_folder') {
-        await handleRefreshResourceChildren(parentId);
+        await handleRefreshResourceChildren(parentId, resource.id);
       }
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const handleRefreshResourceChildren = async (resourceId: string) => {
+    const handleRefreshResourceChildren = async (
+      resourceId: string,
+      updatedId?: string
+    ) => {
+      const before = useSidebarStore.getState();
+      const previousParentId = updatedId && before.nodes[updatedId]?.parentId;
       const children = await fetchChildren(
         namespaceId,
         resourceId,
-        getNodeResourceSort(useSidebarStore.getState(), resourceId),
-        {
-          params: getNodeChildrenParams(useSidebarStore.getState(), resourceId),
-        }
+        getNodeResourceSort(before, resourceId),
+        { params: getNodeChildrenParams(before, resourceId) }
       );
-      useSidebarStore.getState().refreshChildren(resourceId, children);
+      const current = useSidebarStore.getState();
+      // A stale listing must not move the resource back after a later drop.
+      if (
+        current.namespaceId !== namespaceId ||
+        (updatedId && current.nodes[updatedId]?.parentId !== previousParentId)
+      ) {
+        return;
+      }
+      current.refreshChildren(resourceId, children);
     };
 
     const handleScrollToResource = async (
@@ -192,9 +203,20 @@ export function useSidebarEvents(namespaceId: string) {
       parentId?: string
     ) => {
       if (parentId) {
+        const { activeId } = useSidebarStore.getState();
+        const pathname = locationRef.current.pathname;
         await handleRefreshResourceChildren(parentId);
+        const state = useSidebarStore.getState();
+        if (
+          state.namespaceId !== namespaceId ||
+          locationRef.current.pathname !== pathname ||
+          (state.activeId && state.activeId !== activeId)
+        ) {
+          return;
+        }
       }
       await locateSidebarResource(targetId, { behavior: 'smooth' });
+      if (useSidebarStore.getState().activeId !== targetId) return;
 
       // Smart-folder children keep selection via location.state.sidebarActiveKey.
       // Locate switches to the source resource, so clear that key or the old
@@ -223,12 +245,8 @@ export function useSidebarEvents(namespaceId: string) {
     hooks.push(
       app.on(
         'generate_resource',
-        (
-          resourceIdOrParentId: string,
-          resource?: Resource | Resource[],
-          options?: GeneratedResourceOptions
-        ) => {
-          handleGeneratedResource(resourceIdOrParentId, resource, options);
+        (resourceIdOrParentId: string, resource?: Resource | Resource[]) => {
+          handleGeneratedResource(resourceIdOrParentId, resource);
         }
       )
     );

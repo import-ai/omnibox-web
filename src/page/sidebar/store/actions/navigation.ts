@@ -97,7 +97,6 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
                 }
               }
             }
-            s.autoExpandedKeys[`${s.namespaceId}:${id}`] = true;
           });
         } catch (err) {
           if (
@@ -153,20 +152,10 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
       targetId: string,
       options?: { expandTarget?: boolean }
     ) => {
-      const namespaceId = get().namespaceId;
-      const autoExpandKey = `${namespaceId}:${targetId}`;
-
       const nodes = get().nodes;
       const target = nodes[targetId];
 
-      if (
-        target &&
-        get().ui[targetId]?.expanded &&
-        get().autoExpandedKeys[autoExpandKey]
-      ) {
-        return;
-      }
-
+      // An expanded target can still be hidden by a collapsed or new ancestor.
       if (target) {
         const parentIds = collectParentIds(nodes, targetId);
         await Promise.all(
@@ -187,16 +176,19 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
       }
 
       try {
-        const resource = await fetchResource(get().namespaceId, targetId);
-        if (!resource?.path?.length) return;
+        const namespaceId = get().namespaceId;
+        const resource = await fetchResource(namespaceId, targetId);
+        if (get().namespaceId !== namespaceId) return;
+        const path = resource?.path;
+        if (!path?.length) return;
 
         const spaceType =
           (resource.space_type as SpaceType | undefined) ||
-          detectSpaceType(nodes, get().rootIds, resource.path[0].id);
+          detectSpaceType(nodes, get().rootIds, path[0].id);
         if (!spaceType) return;
 
         const missingIds: string[] = [];
-        for (const item of resource.path) {
+        for (const item of path) {
           if (!(item.id in nodes)) missingIds.push(item.id);
         }
         if (!(targetId in nodes) && !missingIds.includes(targetId)) {
@@ -205,9 +197,10 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
 
         if (missingIds.length > 0) {
           const missingResources = await fetchResourcesByIds(
-            get().namespaceId,
+            namespaceId,
             missingIds
           );
+          if (get().namespaceId !== namespaceId) return;
 
           set(s => {
             for (const res of missingResources) {
@@ -220,20 +213,22 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
         }
 
         set(s => {
-          for (let i = 0; i < resource.path.length - 1; i++) {
-            const parent = s.nodes[resource.path[i].id];
-            const child = s.nodes[resource.path[i + 1].id];
+          for (let i = 0; i < path.length - 1; i++) {
+            const parent = s.nodes[path[i].id];
+            const child = s.nodes[path[i + 1].id];
             if (parent && child && !parent.children.includes(child.id)) {
               parent.children.push(child.id);
+              parent.hasChildren = true;
               child.parentId = parent.id;
             }
           }
           const targetNode = s.nodes[targetId];
-          const lastPathItem = resource.path[resource.path.length - 1];
+          const lastPathItem = path[path.length - 1];
           if (targetNode && lastPathItem && targetNode.id !== lastPathItem.id) {
             const lastParent = s.nodes[lastPathItem.id];
             if (lastParent && !lastParent.children.includes(targetId)) {
               lastParent.children.push(targetId);
+              lastParent.hasChildren = true;
               targetNode.parentId = lastParent.id;
             }
           }
@@ -243,10 +238,6 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
             const ui = ensureUI(s, pid);
             ui.expanded = true;
           }
-        });
-
-        set(s => {
-          s.autoExpandedKeys[autoExpandKey] = true;
         });
 
         const parentIds = collectParentIds(get().nodes, targetId);

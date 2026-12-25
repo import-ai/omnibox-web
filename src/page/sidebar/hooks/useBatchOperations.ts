@@ -11,6 +11,7 @@ import { useSelectedCount, useSelectionState, useSidebarStore } from '../store';
 import { getTopLevelSelectedIds } from '../store/utils';
 import {
   getCurrentResourceId,
+  getMoveResourceId,
   getPreviousParentIds,
   syncMoveResult,
 } from './batchMoveSync';
@@ -178,6 +179,10 @@ export function useBatchOperations({ namespaceId }: UseBatchOperationsOptions) {
         previousNodes,
         topLevelSelectedIds
       );
+      const currentResourceId = getMoveResourceId(
+        location.pathname,
+        namespaceId
+      );
       const result = await useSidebarStore
         .getState()
         .batchMove(topLevelSelectedIds, targetId);
@@ -218,10 +223,7 @@ export function useBatchOperations({ namespaceId }: UseBatchOperationsOptions) {
       if (result.success.length > 0) {
         syncMoveResult({
           app,
-          currentResourceId: getCurrentResourceId(
-            location.pathname,
-            namespaceId
-          ),
+          currentResourceId,
           previousParentIds,
           movedIds: result.success,
           targetId,

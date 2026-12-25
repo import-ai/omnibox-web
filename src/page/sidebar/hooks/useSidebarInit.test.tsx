@@ -8,6 +8,9 @@ import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { fetchRootResources } from '@/service/resource';
 import { fetchResourceSortPreferences } from '@/service/resourceSortPreference';
 
+import { VirtualResourceRows } from '../components/resource-tree/VirtualResourceRows';
+import type { LocateSidebarResourceOptions } from '../utils';
+import { RESOURCE_ROW_HEIGHT } from '../virtualResourceTree';
 import { useSidebarInit } from './useSidebarInit';
 
 const navigate = jest.fn();
@@ -15,12 +18,15 @@ const activate = jest.fn((id: string | null) => {
   mockSidebarState.activeId = id;
 });
 const expandPathTo = jest.fn().mockResolvedValue(undefined);
-const locateSidebarResource = jest.fn(() => Promise.resolve(undefined));
+const locateSidebarResource = jest
+  .fn<Promise<void>, [string, LocateSidebarResourceOptions?]>()
+  .mockResolvedValue(undefined);
 const setNamespaceId = jest.fn();
 const setResourceSorts = jest.fn();
 const init = jest.fn();
 const mockSidebarState = {
   activeId: null as string | null,
+  toggleSpace: jest.fn(),
   activate,
   expandPathTo,
   init,
@@ -30,7 +36,11 @@ const mockSidebarState = {
   setNamespaceId,
   setResourceSorts,
 };
-let location = {
+let location: {
+  pathname: string;
+  key?: string;
+  state: Record<string, unknown> | null;
+} = {
   pathname: '/namespace/chat/conversation',
   state: null as Record<string, unknown> | null,
 };
@@ -45,9 +55,12 @@ jest.mock('@/page/resource/resourceNavigation', () => ({
   navigateToResource: jest.fn(),
 }));
 
-jest.mock('@/page/sidebar/components/smart-folder', () => ({
-  getSmartFolderParentIdFromChildKey: jest.fn(),
-}));
+beforeAll(() => {
+  Object.assign(window, { CSS: { escape: (id: string) => id } });
+});
+
+jest.mock('../components/resource-tree/FolderEmptyState', () => () => null);
+jest.mock('../components/rss-folder/useRssFolderLinkNames', () => ({}));
 
 jest.mock('@/page/sidebar/store', () => ({
   useSidebarStore: Object.assign(
@@ -58,7 +71,8 @@ jest.mock('@/page/sidebar/store', () => ({
 }));
 
 jest.mock('@/page/sidebar/utils', () => ({
-  locateSidebarResource: (...args: unknown[]) => locateSidebarResource(...args),
+  locateSidebarResource: (...args: Parameters<typeof locateSidebarResource>) =>
+    locateSidebarResource(...args),
   clearSidebarActiveKeyFromState: (state: Record<string, unknown> | null) => {
     if (!state || !('sidebarActiveKey' in state)) {
       return { changed: false, nextState: state };
@@ -342,10 +356,42 @@ describe('useSidebarInit invite referral', () => {
 });
 
 describe('useSidebarInit direct open scroll', () => {
-  let container: HTMLDivElement;
   let root: Root;
   let resourceElement: HTMLDivElement;
+  let sidebar: HTMLDivElement;
   let scrollIntoView: jest.Mock;
+
+  const originalResizeObserver = window.ResizeObserver;
+  beforeAll(() => {
+    window.ResizeObserver = jest.fn().mockImplementation(() => ({
+      observe: jest.fn(),
+      disconnect: jest.fn(),
+    }));
+  });
+  afterAll(() => {
+    window.ResizeObserver = originalResizeObserver;
+  });
+
+  async function openResource(key = 'resource-1', index = 90) {
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      kind: 'node' as const,
+      id: i === index ? key : `row-${i}`,
+      depth: 0,
+    }));
+    await act(async () => {
+      root.render(
+        <>
+          <Probe namespaceId="namespace-1" resourceId="resource-1" />
+          <VirtualResourceRows
+            listId="private-root"
+            publishSpans
+            rows={rows}
+            renderNode={({ id }) => <div data-resource-row-id={id} />}
+          />
+        </>
+      );
+    });
+  }
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -355,12 +401,15 @@ describe('useSidebarInit direct open scroll', () => {
       pathname: '/namespace-1/resource-1',
       state: null,
     };
-    container = document.createElement('div');
-    document.body.appendChild(container);
+    mockSidebarState.nodes = { 'resource-1': { spaceType: 'private' } };
+    sidebar = document.createElement('div');
+    sidebar.dataset.sidebar = 'content';
+    Object.defineProperty(sidebar, 'clientHeight', { value: 400 });
+    document.body.appendChild(sidebar);
     resourceElement = document.createElement('div');
     resourceElement.dataset.resourceId = 'resource-1';
     document.body.appendChild(resourceElement);
-    root = createRoot(container);
+    root = createRoot(sidebar);
     scrollIntoView = jest.fn();
     Object.defineProperty(resourceElement, 'scrollIntoView', {
       configurable: true,
@@ -374,29 +423,67 @@ describe('useSidebarInit direct open scroll', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
-    container.remove();
     resourceElement.remove();
+    sidebar.remove();
+    mockSidebarState.nodes = {};
     jest.restoreAllMocks();
   });
 
   it('positions a directly opened resource without smooth scrolling', async () => {
-    await act(async () => {
-      root.render(
-        <Probe
-          namespaceId="namespace-1"
-          previewResourceId={null}
-          resourceId="resource-1"
-        />
-      );
-    });
+    await openResource();
 
     expect(expandPathTo).toHaveBeenCalledWith('resource-1', {
       expandTarget: true,
     });
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      behavior: 'auto',
-      block: 'center',
+    expect(mockSidebarState.toggleSpace).toHaveBeenCalledWith('private', true);
+    expect(mockSidebarState.activeId).toBe('resource-1');
+    expect(sidebar.scrollTop).toBe(
+      90 * RESOURCE_ROW_HEIGHT - (400 - RESOURCE_ROW_HEIGHT) / 2
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    // jsdom has no layout engine or automatic scroll events.
+    const list = sidebar.querySelector<HTMLElement>(
+      '[data-virtual-resource-list]'
+    )!;
+    list.getBoundingClientRect = () => ({ top: -sidebar.scrollTop }) as DOMRect;
+    const row = '[data-resource-row-id="resource-1"]';
+    expect(sidebar.querySelector(row)).toBeNull();
+    await act(async () => {
+      sidebar.dispatchEvent(new Event('scroll'));
     });
+    expect(sidebar.querySelector(row)).not.toBeNull();
+  });
+
+  it('recenters a repeated search for the same resource only on a new entry', async () => {
+    location = { ...location, key: 'one', state: { fromSearch: true } };
+    await openResource();
+    const centered = sidebar.scrollTop;
+    expect(centered).toBeGreaterThan(0);
+    sidebar.scrollTop = 0;
+
+    await openResource();
+    expect(sidebar.scrollTop).toBe(0);
+    location = { ...location, key: 'two', state: { fromSearch: true } };
+    await openResource();
+    expect(sidebar.scrollTop).toBe(centered);
+  });
+
+  it('expands the smart folder and locates its child by sidebar key', async () => {
+    const key = 'smart-folder-child-folder-1-resource-1';
+    location.state = { sidebarActiveKey: key };
+    mockSidebarState.nodes = { 'folder-1': { spaceType: 'private' } };
+    await openResource(key, 60);
+
+    expect(expandPathTo).toHaveBeenCalledWith('folder-1', {
+      expandTarget: true,
+    });
+    expect(mockSidebarState.toggleSpace).toHaveBeenCalledWith('private', true);
+    expect(mockSidebarState.activeId).toBe(key);
+    expect(sidebar.scrollTop).toBe(
+      60 * RESOURCE_ROW_HEIGHT - (400 - RESOURCE_ROW_HEIGHT) / 2
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it('keeps the current scroll position for sidebar navigation', async () => {
@@ -405,20 +492,21 @@ describe('useSidebarInit direct open scroll', () => {
       state: { fromSidebar: true },
     };
 
-    await act(async () => {
-      root.render(
-        <Probe
-          namespaceId="namespace-1"
-          previewResourceId={null}
-          resourceId="resource-1"
-        />
-      );
-    });
+    await openResource();
 
+    expect(sidebar.scrollTop).toBe(0);
     expect(scrollIntoView).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/namespace-1/resource-1', {
       replace: true,
       state: { fromSidebar: undefined },
     });
+    location = {
+      ...location,
+      key: 'replace',
+      state: { fromSidebar: undefined },
+    };
+    await openResource();
+    expect(expandPathTo).not.toHaveBeenCalled();
+    expect(sidebar.scrollTop).toBe(0);
   });
 });

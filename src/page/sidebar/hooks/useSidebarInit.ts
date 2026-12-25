@@ -6,7 +6,7 @@ import {
   navigateToResource,
 } from '@/page/resource/resourceNavigation';
 import { getSmartFolderParentIdFromChildKey } from '@/page/sidebar/components/smart-folder';
-import { centerSidebarElement } from '@/page/sidebar/sidebarScroll';
+import { scrollSidebarResourceIntoView } from '@/page/sidebar/sidebarScroll';
 import { type TreeNode, useSidebarStore } from '@/page/sidebar/store';
 import type { ResourceSorts } from '@/page/sidebar/store/resourceSort';
 import {
@@ -32,6 +32,8 @@ export function useSidebarInit(props: IProps) {
   // An rss item is an ordinary resource now, so no rss-item route is special
   // cased here any more.
   const currentResourceId = previewResourceId || resourceId;
+  // Search can reopen the same URL. Ignore history replacements that clear sidebar state.
+  const searchEntryKey = location.state?.fromSearch ? location.key : undefined;
 
   // Derive initialization state from rootIds.
   // setNamespaceId() clears rootIds when namespace switches, so this is reliable.
@@ -145,12 +147,13 @@ export function useSidebarInit(props: IProps) {
         : currentResourceId;
 
     store.expandPathTo(expandId, { expandTarget: true }).then(() => {
-      if (cancelled) {
-        return;
-      }
-      return centerSidebarElement(`[data-resource-id="${scrollTargetId}"]`, {
-        options: { shouldApply: () => !cancelled },
-      });
+      const shouldApply = () =>
+        !cancelled && useSidebarStore.getState().activeId === scrollTargetId;
+      if (!shouldApply()) return;
+      const state = useSidebarStore.getState();
+      const node = state.nodes[expandId];
+      if (node) state.toggleSpace(node.spaceType, true);
+      return scrollSidebarResourceIntoView(scrollTargetId, { shouldApply });
     });
 
     return () => {
@@ -159,6 +162,7 @@ export function useSidebarInit(props: IProps) {
   }, [
     initialized,
     currentResourceId,
+    searchEntryKey,
     reservedWorkspacePage,
     location.pathname,
     navigate,

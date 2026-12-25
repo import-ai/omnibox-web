@@ -25,6 +25,7 @@ const openCreateFolderDialog = jest.fn();
 const openCreateLinkDialog = jest.fn();
 const showPaywall = jest.fn();
 let node: TreeNode;
+let mockActiveId: string;
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -77,6 +78,7 @@ jest.mock('@/page/sidebar/store', () => ({
     getState: () => ({
       create,
       move,
+      activeId: mockActiveId,
       nodes: { [node.id]: node },
       openCreateFolderDialog,
       openCreateLinkDialog,
@@ -107,6 +109,8 @@ const folder: TreeNode = {
   name: 'Folder',
   resourceType: 'folder',
   hasChildren: false,
+  readOnly: false,
+  manualSortInitializedAt: null,
   createdAt: '',
   updatedAt: '',
   children: [],
@@ -125,6 +129,7 @@ describe('useNodeActions', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     node = { ...folder };
+    mockActiveId = folder.id;
     jest
       .mocked(getSmartFolderSourceResourceId)
       .mockImplementation((resource: { id: string }) => resource.id);
@@ -248,6 +253,18 @@ describe('useNodeActions', () => {
       { state: { fromSidebar: true } }
     );
     expect(locateSidebarResource).toHaveBeenLastCalledWith('other');
+  });
+
+  it('keeps a newer selection when a menu move finishes', async () => {
+    await act(async () => root.render(<Probe />));
+    move.mockImplementationOnce(async () => {
+      mockActiveId = 'new-selection';
+    });
+
+    await act(async () => current.handleMoveFinished(['other'], 'target'));
+
+    expect(navigateToResource).not.toHaveBeenCalled();
+    expect(locateSidebarResource).not.toHaveBeenCalled();
   });
 
   it('does not move or locate a resource when it targets itself', async () => {

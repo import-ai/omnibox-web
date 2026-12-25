@@ -36,6 +36,7 @@ const app = {
 };
 const mockSidebarState = {
   namespaceId: NAMESPACE_ID,
+  activeId: null as string | null,
   nodes: {} as Record<string, Record<string, unknown>>,
   ui: {} as Record<string, unknown>,
   patch: jest.fn(),
@@ -127,6 +128,56 @@ function EventsProbe() {
   useSidebarEvents(NAMESPACE_ID);
   return null;
 }
+
+describe('useSidebarEvents resource location', () => {
+  const locate = jest.requireMock('@/page/sidebar/utils')
+    .locateSidebarResource as jest.Mock;
+  let root: Root;
+
+  beforeEach(async () => {
+    locate.mockClear();
+    mockSidebarState.activeId = 'doc-1';
+    root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<EventsProbe />));
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    mockSidebarState.activeId = null;
+  });
+
+  it('ignores the previous folder response after a second move', async () => {
+    mockSidebarState.refreshChildren.mockClear();
+    mockSidebarState.nodes = { 'doc-1': { parentId: 'folder-b' } };
+    await act(async () => {
+      app.fire('update_resource', { id: 'doc-1', parent_id: 'folder-b' });
+      mockSidebarState.nodes['doc-1'] = { parentId: 'folder-a' };
+      app.fire('update_resource', { id: 'doc-1', parent_id: 'folder-a' });
+    });
+    expect(mockSidebarState.refreshChildren.mock.calls).toEqual([
+      ['folder-a', []],
+    ]);
+    mockSidebarState.nodes = {};
+  });
+
+  it('still locates when refreshing a parent removes the old row', async () => {
+    mockSidebarState.refreshChildren.mockImplementationOnce(() => {
+      mockSidebarState.activeId = null;
+    });
+    await act(async () => {
+      app.fire('scroll_to_resource', 'doc-1', 'old-parent');
+    });
+    expect(locate).toHaveBeenCalledWith('doc-1', { behavior: 'smooth' });
+  });
+
+  it('ignores a late parent refresh after selecting another resource', async () => {
+    await act(async () => {
+      app.fire('scroll_to_resource', 'doc-1', 'parent');
+      mockSidebarState.activeId = 'doc-2';
+    });
+    expect(locate).not.toHaveBeenCalled();
+  });
+});
 
 describe('useSidebarEvents rss folder updates', () => {
   let container: HTMLDivElement;

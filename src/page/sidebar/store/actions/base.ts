@@ -88,7 +88,6 @@ export function buildBaseActions(set: SidebarSet) {
         s.renamingId = null;
         s.manualDropIndicator = null;
         s.dialogs = { ...initialDialogsState };
-        s.autoExpandedKeys = {};
         resetTransientState(s);
       });
     },
@@ -149,7 +148,6 @@ export function buildBaseActions(set: SidebarSet) {
         s.renamingId = null;
         s.manualDropIndicator = null;
         s.dialogs = { ...initialDialogsState };
-        s.autoExpandedKeys = {};
         resetTransientState(s);
       });
     },
