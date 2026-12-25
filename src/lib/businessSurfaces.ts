@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid';
 
 import { captureBusiness } from './businessEvents';
 import { elementProperties } from './elementViewed';
+import { startElementView } from './elementViews';
 import { currentPageResourceId, currentProductPage } from './pageViews';
 import {
   hasPendingWebExposures,
@@ -104,12 +105,13 @@ export function observeBusinessSurfaces() {
     const exposure_id = uuid();
     seen.set(key, exposure_id);
     if (info.elementId === 'referral_task') el.dataset.exposureId = exposure_id;
-    captureBusiness('$element_viewed', {
+    const viewed = captureBusiness('$element_viewed', {
       ...elementProperties(info.elementId),
       ...info.props,
       exposure_id,
       $pageview_id: id,
     });
+    if (viewed) startElementView(el, info.elementId, exposure_id, viewed.uuid);
     return exposure_id;
   }
   const watched = new Set<HTMLElement>();

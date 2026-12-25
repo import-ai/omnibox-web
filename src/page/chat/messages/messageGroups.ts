@@ -545,7 +545,23 @@ export function buildMessageDisplayItems(
   messages: MessageDetail[]
 ): MessageDisplayItem[] {
   const result: MessageDisplayItem[] = [];
-  const turns = splitTurns(messages);
+  // Keep the server continuation anchor in history and in generation
+  // state. Only its empty presentation is omitted.
+  const turns = splitTurns(
+    messages.filter(
+      m =>
+        !(
+          m.attrs?.stopped_before_output &&
+          m.message.role === OpenAIMessageRole.ASSISTANT &&
+          m.status === MessageStatus.STOPPED &&
+          !m.has_reasoning &&
+          !m.message.content &&
+          !m.message.reasoning_content &&
+          !m.message.tool_calls?.length &&
+          !m.attrs.tool_call?.interrupts?.length
+        )
+    )
+  );
   turns.forEach((turn, index) =>
     pushTurn(turn, result, index === turns.length - 1)
   );

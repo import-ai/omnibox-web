@@ -21,12 +21,22 @@ import {
 import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
+import {
+  captureAtomic,
+  httpRoute,
+  isAtomicRequest,
+  isPageUnloading,
+  requestOutcome,
+} from './atomicEvents';
 import { failAction } from './businessEvents';
-import { buttonTraceHeaders } from './buttonInteraction';
+import { currentClickId } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
+import { POSTHOG_EVENT_HEADER, posthogEventHeaders } from './posthogEvent';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
+  // Explicitly carry the original activation across awaits and retries.
+  posthogEventId?: string;
   traceScopeValid?: () => boolean;
   // Whether to show error messages, default is true
   mute?: boolean;
@@ -41,6 +51,40 @@ export interface RequestConfig extends AxiosRequestConfig {
   muteWhen?: (error: AxiosError) => boolean;
 }
 
+type AtomicRequest = {
+  method: string;
+  route: string;
+  start: number;
+  parent?: string;
+};
+const atomicRequests = new WeakMap<object, AtomicRequest>();
+
+function endAtomicRequest(
+  config: object | undefined,
+  status: number | undefined,
+  error?: unknown
+) {
+  const started = config && atomicRequests.get(config);
+  if (!started) return;
+  atomicRequests.delete(config);
+  captureAtomic(
+    'api_request_ended',
+    {
+      http_request_method: started.method as 'POST',
+      http_route: started.route,
+      http_response_status_code: status,
+      transport: 'http',
+      ...(error === undefined
+        ? { outcome: 'ok' as const }
+        : status
+          ? { outcome: 'error' as const, error_type: `http_${status}` }
+          : requestOutcome(error)),
+      duration_ms: performance.now() - started.start,
+    },
+    { parentEventId: started.parent ?? null, unload: isPageUnloading() }
+  );
+}
+
 const pendingWrites = new WeakMap<
   object,
   NonNullable<ReturnType<typeof resourceWrite>>
@@ -50,6 +94,7 @@ const request: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
+    'X-Chat-Filter-Codes': '1',
     'X-Client-Platform': 'web',
   },
 });
@@ -62,6 +107,14 @@ window.addEventListener('unhandledrejection', event => {
 
 request.interceptors.request.use(
   config => {
+    // Axios has normalized the header names and merged per-request overrides.
+    const url = config.url ?? '';
+    const external =
+      config.baseURL !== API_BASE_URL ||
+      /^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(url.trimStart());
+    if (external || /^\/?trace(?:[/?#]|$)/.test(url)) {
+      config.headers.delete(POSTHOG_EVENT_HEADER);
+    }
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -108,6 +161,16 @@ request.interceptors.request.use(
       config.data
     );
     if (write) pendingWrites.set(config, write);
+    const method = (config.method ?? 'get').toUpperCase();
+    if (!external && isAtomicRequest(method, url)) {
+      const parent = config.headers.get(POSTHOG_EVENT_HEADER);
+      atomicRequests.set(config, {
+        method,
+        route: httpRoute(url),
+        start: performance.now(),
+        parent: typeof parent === 'string' ? parent : undefined,
+      });
+    }
     return config;
   },
   error => {
@@ -140,6 +203,7 @@ request.interceptors.response.use(
         response.config.url ?? ''
       );
     if (history) reconcileChatHistory(history[1], response.data);
+    endAtomicRequest(response.config, response.status);
     pendingWrites.get(response.config)?.success(response.data);
     rememberBehaviorUpload(
       response.config.url || '',
@@ -149,6 +213,13 @@ request.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError) => {
+    endAtomicRequest(
+      error.config,
+      axios.isCancel(error)
+        ? undefined
+        : (error.response?.status ?? error.status),
+      error
+    );
     const write = error.config && pendingWrites.get(error.config);
     if (write) failAction(write.finish, error);
     if (axios.isCancel(error)) {
@@ -226,14 +297,14 @@ request.interceptors.response.use(
   }
 );
 
-function tracedConfig(url: string, config?: RequestConfig) {
-  if (
-    /^(?:[a-z][\w+.-]*:|\/\/)/i.test(url) ||
-    /^\/?trace(?:[/?#]|$)/.test(url) ||
-    config?.headers?.traceparent
-  )
-    return config;
-  const headers = buttonTraceHeaders();
+function withPostHogEvent(config?: RequestConfig) {
+  if (config?.headers?.[POSTHOG_EVENT_HEADER]) return config;
+  // Explicit undefined means that this operation did not produce an event.
+  const headers = posthogEventHeaders(
+    config && 'posthogEventId' in config
+      ? config.posthogEventId
+      : currentClickId()
+  );
   return headers
     ? { ...config, headers: { ...config?.headers, ...headers } }
     : config;
@@ -242,31 +313,31 @@ function tracedConfig(url: string, config?: RequestConfig) {
 // Encapsulated request methods
 export const http = {
   get: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.get<T>(url, tracedConfig(url, config));
+    return request.get<T>(url, withPostHogEvent(config));
   },
   post: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.post<T>(url, data, tracedConfig(url, config));
+    return request.post<T>(url, data, withPostHogEvent(config));
   },
   put: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.put<T>(url, data, tracedConfig(url, config));
+    return request.put<T>(url, data, withPostHogEvent(config));
   },
   patch: <T = any>(
     url: string,
     data?: any,
     config?: RequestConfig
   ): Promise<any> => {
-    return request.patch<T>(url, data, tracedConfig(url, config));
+    return request.patch<T>(url, data, withPostHogEvent(config));
   },
   delete: <T = any>(url: string, config?: RequestConfig): Promise<any> => {
-    return request.delete<T>(url, tracedConfig(url, config));
+    return request.delete<T>(url, withPostHogEvent(config));
   },
 };
 

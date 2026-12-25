@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 
 import { chatErrorDetails } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
+import { posthogEventHeaders } from '@/lib/posthogEvent';
 import {
   ChatImageInput,
   ChatMessageDisplayPart,
@@ -12,7 +13,7 @@ import {
 export type ResolvableChatImage = ChatImageInput | ComposerChatImage;
 
 export interface ImageUploadTracking {
-  traceparent?: string;
+  posthogEventId?: string;
   requestId?: string;
   parentMessageId?: string;
   channel?: string;
@@ -41,7 +42,7 @@ export async function uploadConversationImage(
         method: 'POST',
         headers: {
           'X-Client-Platform': 'web',
-          ...(tracking.traceparent && { traceparent: tracking.traceparent }),
+          ...posthogEventHeaders(tracking.posthogEventId),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: formData,

@@ -1,3 +1,4 @@
+import { defaultFilter } from 'cmdk';
 import { Loader2, Plus } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useCallback, useEffect, useState } from 'react';
@@ -165,13 +166,22 @@ export default function AddMember(props: AddMemberProps) {
             clearTrackName="settings_member_delete"
             selectTrackName="settings_member_select"
             hideClearAllButton
-            onChange={onChange}
+            onChange={next => {
+              if (next.length > value.length) setInputValue('');
+              onChange(next);
+            }}
             inputValue={inputValue}
             listClassName={memberOptionListClassName}
-            options={data.map(item => ({
-              label: memberRecipientLabel(item),
-              value: item.user_id,
-            }))}
+            commandProps={{ shouldFilter: false }}
+            options={data
+              .map(item => ({
+                label: memberRecipientLabel(item),
+                value: item.user_id,
+              }))
+              .filter(
+                option =>
+                  !inputValue || defaultFilter(option.label, inputValue) > 0
+              )}
             inputProps={{
               onValueChange: setInputValue,
               onKeyDown: handleInputEnter,
