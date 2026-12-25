@@ -14,13 +14,16 @@ interface IProps {
   namespaceId: string;
   onResource?: (resource: Resource) => void;
   readOnly?: boolean;
+  isShared?: boolean;
 }
 
 export default function Attributes(props: IProps) {
-  const { resource, namespaceId, onResource, readOnly } = props;
+  const { resource, namespaceId, onResource, readOnly, isShared } = props;
   const shouldRenderResourceTasks =
     !!onResource && resource.resource_type !== 'smart_folder';
-  const people = supportsResourcePeople(resource.resource_type) ? (
+  const showPeople =
+    !isShared && supportsResourcePeople(resource.resource_type);
+  const people = showPeople ? (
     <ResourceContributors
       namespaceId={namespaceId}
       creator={resource.creator}
