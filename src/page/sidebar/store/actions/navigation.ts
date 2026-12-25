@@ -176,7 +176,9 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
       }
 
       try {
-        const resource = await fetchResource(get().namespaceId, targetId);
+        const namespaceId = get().namespaceId;
+        const resource = await fetchResource(namespaceId, targetId);
+        if (get().namespaceId !== namespaceId) return;
         const path = resource?.path;
         if (!path?.length) return;
 
@@ -195,9 +197,10 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
 
         if (missingIds.length > 0) {
           const missingResources = await fetchResourcesByIds(
-            get().namespaceId,
+            namespaceId,
             missingIds
           );
+          if (get().namespaceId !== namespaceId) return;
 
           set(s => {
             for (const res of missingResources) {
@@ -215,6 +218,7 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
             const child = s.nodes[path[i + 1].id];
             if (parent && child && !parent.children.includes(child.id)) {
               parent.children.push(child.id);
+              parent.hasChildren = true;
               child.parentId = parent.id;
             }
           }
@@ -224,6 +228,7 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
             const lastParent = s.nodes[lastPathItem.id];
             if (lastParent && !lastParent.children.includes(targetId)) {
               lastParent.children.push(targetId);
+              lastParent.hasChildren = true;
               targetNode.parentId = lastParent.id;
             }
           }

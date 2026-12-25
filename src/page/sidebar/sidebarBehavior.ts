@@ -1,5 +1,6 @@
 import type { Resource, SpaceType } from '@/interface';
 import {
+  getSmartFolderParentIdFromChildKey,
   isSmartFolderChildResource,
   withSmartFolderChildSidebarAttrs,
 } from '@/page/sidebar/components/smart-folder';
@@ -7,6 +8,17 @@ import type { NodeUI, TreeNode } from '@/page/sidebar/store';
 import { fetchChildren, fetchSmartFolderChildren } from '@/service/resource';
 import type { ResourceSortOptions } from '@/service/resourceSort';
 import { RSS_ITEM_SORT, rssTreeChildrenParams } from '@/service/resourceSort';
+
+export function isMissingSmartFolderChild(
+  nodes: Record<string, TreeNode>,
+  key: string,
+  resourceId: string
+) {
+  const parentId = getSmartFolderParentIdFromChildKey(key, resourceId);
+  return (
+    !!parentId && (!nodes[key] || !nodes[parentId]?.children.includes(key))
+  );
+}
 
 export function getExpandedNodeIdsForSidebarRefresh(
   nodes: Record<string, TreeNode>,

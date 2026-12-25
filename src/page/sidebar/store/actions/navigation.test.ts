@@ -1,10 +1,16 @@
 import type { Resource } from '@/interface';
-import { fetchChildren } from '@/service/resource';
+import {
+  batchMoveResources,
+  fetchChildren,
+  fetchResource,
+  fetchResourcesByIds,
+} from '@/service/resource';
 
 import { useSidebarStore } from '..';
 import { initialState, type TreeNode } from '../types';
 
 jest.mock('@/service/resource', () => ({
+  batchMoveResources: jest.fn(),
   fetchChildren: jest.fn(),
   fetchResource: jest.fn(),
   fetchResourcesByIds: jest.fn(),
@@ -93,6 +99,76 @@ describe('sidebar navigation actions', () => {
       loading: false,
       loaded: true,
     });
+  });
+
+  it('discards destination nodes loaded for the previous workspace', async () => {
+    const destination = {
+      id: 'target',
+      space_type: 'private',
+      path: [{ id: 'target' }],
+    } as Resource;
+    jest.mocked(fetchResource).mockResolvedValueOnce(destination);
+    jest.mocked(fetchResourcesByIds).mockImplementationOnce(async () => {
+      useSidebarStore.setState({ namespaceId: 'namespace-2', nodes: {} });
+      return [destination];
+    });
+
+    await useSidebarStore.getState().expandPathTo('target');
+    expect(useSidebarStore.getState().nodes.target).toBeUndefined();
+  });
+
+  it('keeps a batch move to an uncached destination reachable on later locates', async () => {
+    const folder = { ...folderNode(), resourceType: 'folder' as const };
+    const doc = { ...folder, resourceType: 'doc' as const, hasChildren: false };
+    useSidebarStore.setState({
+      rootIds: { private: 'root', teamspace: '' },
+      nodes: {
+        root: { ...folder, id: 'root', children: ['doc', 'other', 'parent'] },
+        parent: {
+          ...folder,
+          id: 'parent',
+          parentId: 'root',
+          hasChildren: false,
+        },
+        doc: { ...doc, id: 'doc', parentId: 'root' },
+        other: { ...doc, id: 'other', parentId: 'root' },
+      },
+      activeId: 'doc',
+      resourceSorts: {
+        ...initialState.resourceSorts,
+        private: { sort_by: 'manual', sort_order: 'asc' },
+      },
+    });
+    const destination = {
+      id: 'target',
+      parent_id: 'parent',
+      space_type: 'private',
+      resource_type: 'folder',
+      path: [{ id: 'root' }, { id: 'parent' }, { id: 'target' }],
+    } as Resource;
+    jest.mocked(fetchResource).mockResolvedValueOnce(destination);
+    jest.mocked(fetchResourcesByIds).mockResolvedValueOnce([destination]);
+    mockFetchChildren.mockResolvedValue([]);
+    jest.mocked(batchMoveResources).mockResolvedValueOnce({
+      success_ids: ['doc'],
+      failed_ids: ['other'],
+    });
+
+    const store = useSidebarStore.getState();
+    await store.batchMove(['doc', 'other'], 'target');
+    const { nodes } = useSidebarStore.getState();
+    expect(nodes.doc.parentId).toBe('target');
+    expect(nodes.root.children).not.toContain('doc');
+    expect(nodes.root.children).toContain('other');
+    expect(nodes.other.parentId).toBe('root');
+    expect(nodes.parent.hasChildren).toBe(true);
+    expect(nodes.parent.children).toContain('target');
+    expect(nodes.target.children).toEqual(['doc']);
+
+    store.collapse('parent');
+    await store.expandPathTo('doc', { expandTarget: true });
+    expect(useSidebarStore.getState().ui.parent.expanded).toBe(true);
+    expect(useSidebarStore.getState().ui.target.expanded).toBe(true);
   });
 
   it('reopens a collapsed ancestor of an already expanded target', async () => {

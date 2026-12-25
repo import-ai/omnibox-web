@@ -32,6 +32,8 @@ export function useSidebarInit(props: IProps) {
   // An rss item is an ordinary resource now, so no rss-item route is special
   // cased here any more.
   const currentResourceId = previewResourceId || resourceId;
+  // Search can reopen the same URL. Ignore history replacements that clear sidebar state.
+  const searchEntryKey = location.state?.fromSearch ? location.key : undefined;
 
   // Derive initialization state from rootIds.
   // setNamespaceId() clears rootIds when namespace switches, so this is reliable.
@@ -160,6 +162,7 @@ export function useSidebarInit(props: IProps) {
   }, [
     initialized,
     currentResourceId,
+    searchEntryKey,
     reservedWorkspacePage,
     location.pathname,
     navigate,

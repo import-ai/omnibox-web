@@ -6,6 +6,7 @@ import {
   batchMoveResources,
 } from '@/service/resource';
 
+import { loadMoveDestination } from '../loadMoveDestination';
 import { refreshSortedChildren } from '../refreshSortedChildren';
 import { createNodeSelectionStateSelector } from '../selectionState';
 import type {
@@ -278,6 +279,10 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
         }
       >();
 
+      if (requestedIds.length && !get().nodes[targetId]) {
+        await loadMoveDestination(get, targetId);
+      }
+
       const validIds: string[] = [];
       for (const id of requestedIds) {
         if (!get().nodes[id]) {
@@ -292,22 +297,17 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
         }
       }
 
-      const applyMove = (
-        s: SidebarStore,
-        moveIds: string[],
-        optimistic: boolean
-      ) => {
+      const applyMove = (s: SidebarStore) => {
         const newParent = s.nodes[targetId];
-        const newParentUI = newParent ? ensureUI(s, targetId) : null;
-        const manualSort = newParent
-          ? s.resourceSorts[newParent.spaceType].sort_by === 'manual'
-          : false;
+        const newParentUI = ensureUI(s, targetId);
+        const manualSort =
+          s.resourceSorts[newParent.spaceType].sort_by === 'manual';
 
-        for (const id of moveIds) {
+        for (const id of validIds) {
           const node = s.nodes[id];
           if (!node) continue;
           const oldParentId = node.parentId;
-          if (optimistic && !snapshots.has(id)) {
+          if (!snapshots.has(id)) {
             const oldParent = oldParentId ? s.nodes[oldParentId] : null;
             const descendantSpaceTypes: Record<string, SpaceType> = {};
             traverseDescendants(s.nodes, id, descendant => {
@@ -327,39 +327,28 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
             }
           }
 
-          if (newParent) {
-            if (!newParent.children.includes(id)) {
-              newParent.children = insertUnspecifiedChild(
-                newParent.children,
-                id,
-                manualSort
-              );
-            }
-            newParent.hasChildren = true;
-            if (newParentUI) {
-              newParentUI.expanded = true;
-            }
-            node.parentId = targetId;
-            node.spaceType = newParent.spaceType;
+          if (!newParent.children.includes(id)) {
+            newParent.children = insertUnspecifiedChild(
+              newParent.children,
+              id,
+              manualSort
+            );
           }
+          newParent.hasChildren = true;
+          newParentUI.expanded = true;
+          node.parentId = targetId;
+          node.spaceType = newParent.spaceType;
 
           traverseDescendants(s.nodes, id, descendant => {
-            if (newParent) {
-              descendant.spaceType = newParent.spaceType;
-            }
+            descendant.spaceType = newParent.spaceType;
             const ui = s.ui[descendant.id];
             if (ui) ui.expanded = false;
           });
         }
       };
 
-      if (validIds.length > 0 && get().nodes[targetId]) {
-        set(s => {
-          applyMove(s, validIds, true);
-        });
-      }
-
       if (validIds.length > 0) {
+        set(applyMove);
         try {
           const response = await batchMoveResources(
             get().namespaceId,
@@ -429,13 +418,6 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
               snapshot.descendantSpaceTypes[descendant.id] ??
               snapshot.spaceType;
           });
-        }
-
-        const unappliedSuccessIds = result.success.filter(
-          id => !snapshots.has(id)
-        );
-        if (unappliedSuccessIds.length > 0) {
-          applyMove(s, unappliedSuccessIds, false);
         }
 
         for (const id of result.success) {

@@ -20,7 +20,7 @@ import {
 } from '../store/utils';
 import { isValidFileType, locateSidebarResource } from '../utils';
 import {
-  getCurrentResourceId,
+  getMoveResourceId,
   getPreviousParentIds,
   syncMoveResult,
   syncSingleMoveResult,
@@ -202,16 +202,17 @@ export function useDndHandlers({
       onNodeDrop(dragId, targetId);
     } else {
       const previousParentId = dragNode?.parentId ?? null;
+      const currentResourceId = getMoveResourceId(
+        location.pathname,
+        namespaceId
+      );
       return useSidebarStore
         .getState()
         .move(dragId, targetId)
         .then(() => {
           syncSingleMoveResult({
             app,
-            currentResourceId: getCurrentResourceId(
-              location.pathname,
-              namespaceId
-            ),
+            currentResourceId,
             movedId: dragId,
             previousParentId,
             targetId,
@@ -227,6 +228,7 @@ export function useDndHandlers({
     const store = useSidebarStore.getState();
     const topLevelIds = getTopLevelSelectedIds(store.nodes, ids);
     const previousParentIds = getPreviousParentIds(store.nodes, topLevelIds);
+    const currentResourceId = getMoveResourceId(location.pathname, namespaceId);
     if (isBatchDropOnDraggedResource(store.nodes, topLevelIds, targetId)) {
       return;
     }
@@ -271,10 +273,7 @@ export function useDndHandlers({
         if (result.success.length > 0) {
           syncMoveResult({
             app,
-            currentResourceId: getCurrentResourceId(
-              location.pathname,
-              namespaceId
-            ),
+            currentResourceId,
             previousParentIds,
             movedIds: result.success,
             targetId,

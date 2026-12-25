@@ -36,7 +36,11 @@ const mockSidebarState = {
   setNamespaceId,
   setResourceSorts,
 };
-let location = {
+let location: {
+  pathname: string;
+  key?: string;
+  state: Record<string, unknown> | null;
+} = {
   pathname: '/namespace/chat/conversation',
   state: null as Record<string, unknown> | null,
 };
@@ -451,6 +455,20 @@ describe('useSidebarInit direct open scroll', () => {
     expect(sidebar.querySelector(row)).not.toBeNull();
   });
 
+  it('recenters a repeated search for the same resource only on a new entry', async () => {
+    location = { ...location, key: 'one', state: { fromSearch: true } };
+    await openResource();
+    const centered = sidebar.scrollTop;
+    expect(centered).toBeGreaterThan(0);
+    sidebar.scrollTop = 0;
+
+    await openResource();
+    expect(sidebar.scrollTop).toBe(0);
+    location = { ...location, key: 'two', state: { fromSearch: true } };
+    await openResource();
+    expect(sidebar.scrollTop).toBe(centered);
+  });
+
   it('expands the smart folder and locates its child by sidebar key', async () => {
     const key = 'smart-folder-child-folder-1-resource-1';
     location.state = { sidebarActiveKey: key };
@@ -482,5 +500,13 @@ describe('useSidebarInit direct open scroll', () => {
       replace: true,
       state: { fromSidebar: undefined },
     });
+    location = {
+      ...location,
+      key: 'replace',
+      state: { fromSidebar: undefined },
+    };
+    await openResource();
+    expect(expandPathTo).not.toHaveBeenCalled();
+    expect(sidebar.scrollTop).toBe(0);
   });
 });

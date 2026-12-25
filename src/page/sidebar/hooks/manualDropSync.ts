@@ -1,9 +1,11 @@
 import { useSidebarStore } from '../store';
 import type { PendingManualDrop } from '../store/types';
 import { locateSidebarResource } from '../utils';
+import { type AppEventBus, syncSingleMoveResult } from './batchMoveSync';
 
 export async function applyManualDropAndLocate(
   drop: PendingManualDrop,
+  app: AppEventBus,
   onSortSyncFailure?: () => void
 ) {
   const before = useSidebarStore.getState();
@@ -25,6 +27,14 @@ export async function applyManualDropAndLocate(
     before.activeId === dragId &&
     after.activeId === dragId
   ) {
+    syncSingleMoveResult({
+      app,
+      currentResourceId: dragId,
+      movedId: dragId,
+      previousParentId,
+      targetId: parentId,
+      skipLocate: true,
+    });
     await locateSidebarResource(dragId);
   }
 }

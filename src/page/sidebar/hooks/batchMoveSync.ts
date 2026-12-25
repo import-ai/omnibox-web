@@ -1,4 +1,8 @@
 import type { Resource } from '@/interface';
+import {
+  getCopilotWorkspace,
+  useCopilotStore,
+} from '@/page/copilot/copilotStore';
 import { isReservedWorkspaceSegment } from '@/page/resource/resourceNavigation';
 import { getSmartFolderParentIdFromChildKey } from '@/page/sidebar/components/smart-folder';
 
@@ -6,7 +10,7 @@ import type { TreeNode } from '../store';
 import { useSidebarStore } from '../store';
 import { buildNodePath, isDescendant } from '../store/utils';
 
-interface AppEventBus {
+export interface AppEventBus {
   fire: (...args: any[]) => void;
 }
 
@@ -22,6 +26,14 @@ export function getCurrentResourceId(pathname: string, namespaceId: string) {
   }
 
   return resourceId;
+}
+
+export function getMoveResourceId(pathname: string, namespaceId: string) {
+  const { previewResourceId } = getCopilotWorkspace(
+    useCopilotStore.getState(),
+    namespaceId
+  );
+  return previewResourceId || getCurrentResourceId(pathname, namespaceId);
 }
 
 export function getPreviousParentIds(

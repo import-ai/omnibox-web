@@ -4,6 +4,7 @@ import { getEmptyImage, NativeTypes } from 'react-dnd-html5-backend';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import useApp from '@/hooks/useApp';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
 
 import { useSidebarStore } from '../store';
@@ -49,6 +50,7 @@ export function useResourceNodeDnd(
   options: UseResourceNodeDndOptions
 ): UseResourceNodeDndReturn {
   const { t } = useTranslation();
+  const app = useApp();
   const {
     namespaceId,
     depth,
@@ -251,7 +253,7 @@ export function useResourceNodeDnd(
           position: dropState.target.position,
         };
         if (store.resourceSorts[node.spaceType].sort_by === 'manual') {
-          applyManualDropAndLocate(pendingDrop, () => {
+          applyManualDropAndLocate(pendingDrop, app, () => {
             toast.error(t('sidebar.sort.sync_failed'), {
               position: 'bottom-right',
             });

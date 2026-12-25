@@ -146,6 +146,20 @@ describe('useSidebarEvents resource location', () => {
     mockSidebarState.activeId = null;
   });
 
+  it('ignores the previous folder response after a second move', async () => {
+    mockSidebarState.refreshChildren.mockClear();
+    mockSidebarState.nodes = { 'doc-1': { parentId: 'folder-b' } };
+    await act(async () => {
+      app.fire('update_resource', { id: 'doc-1', parent_id: 'folder-b' });
+      mockSidebarState.nodes['doc-1'] = { parentId: 'folder-a' };
+      app.fire('update_resource', { id: 'doc-1', parent_id: 'folder-a' });
+    });
+    expect(mockSidebarState.refreshChildren.mock.calls).toEqual([
+      ['folder-a', []],
+    ]);
+    mockSidebarState.nodes = {};
+  });
+
   it('still locates when refreshing a parent removes the old row', async () => {
     mockSidebarState.refreshChildren.mockImplementationOnce(() => {
       mockSidebarState.activeId = null;

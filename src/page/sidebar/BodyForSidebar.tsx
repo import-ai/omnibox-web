@@ -53,6 +53,7 @@ import { useSidebarInit } from './hooks/useSidebarInit';
 import {
   fetchChildrenForSidebarRefresh,
   getExpandedNodeIdsForSidebarRefresh,
+  isMissingSmartFolderChild,
 } from './sidebarBehavior';
 import { TreeNode, useSidebarStore } from './store';
 import { getBatchSelectionSummary, getNodeResourceSort } from './store/utils';
@@ -317,6 +318,15 @@ export function BodyForSidebar(props: IProps) {
     ) {
       return;
     }
+    if (
+      !previewResourceId &&
+      resourceId &&
+      isMissingSmartFolderChild(state.nodes, id, resourceId)
+    ) {
+      // Source navigation also clears the stale smart-folder key in history.
+      app.fire('scroll_to_resource', resourceId);
+      return;
+    }
     await locateSidebarResource(id);
   };
 
@@ -402,7 +412,7 @@ export function BodyForSidebar(props: IProps) {
       store.setResourceSort(spaceType, manualSort);
       await updateResourceSortPreference(namespaceId, spaceType, manualSort);
       await refreshSpaceResources(spaceType, manualSort);
-      await applyManualDropAndLocate(pending, () => {
+      await applyManualDropAndLocate(pending, app, () => {
         toast.error(t('sidebar.sort.sync_failed'), {
           position: 'bottom-right',
         });

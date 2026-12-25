@@ -204,6 +204,28 @@ it('clears selected resources and exits multi-select mode', () => {
   expect(state.lastSelectedId).toBeNull();
 });
 
+it.each([false, true])(
+  'does not submit a batch move if destination loading fails or the workspace changes (%s)',
+  async switched => {
+    const state = createStore({
+      private: node('private', null, ['doc']),
+      doc: node('doc', 'private', [], 'doc'),
+    });
+    state.expandPathTo = jest.fn(async () => {
+      if (switched) {
+        state.namespaceId = 'another';
+        state.nodes.target = node('target', 'private');
+      }
+    });
+
+    await expect(
+      actionsFor(state).batchMove(['doc'], 'target')
+    ).rejects.toThrow();
+    expect(mockedBatchMoveResources).not.toHaveBeenCalled();
+    expect(state.nodes.private.children).toEqual(['doc']);
+  }
+);
+
 it('appends batch-moved resources in manual sort mode', async () => {
   const state = createStore({
     private: node('private', null, ['source', 'target']),
