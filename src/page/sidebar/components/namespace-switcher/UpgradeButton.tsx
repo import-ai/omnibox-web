@@ -2,15 +2,16 @@ import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 
 import { UpgradeIcon } from '@/assets/icons/UpgradeIcon';
+import { usePricing } from '@/components/pricing/pricingContext';
 import useProNamespaces from '@/hooks/useProNamespaces';
 import { NamespaceTier } from '@/interface';
 import { trackProductAction } from '@/lib/buttonInteraction';
 import { trackButtonClick } from '@/lib/trackButtonClick';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
 
 export function UpgradeButton() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { showPricing } = usePricing();
   const params = useParams();
   const namespaceId = params.namespace_id;
   const { data } = useProNamespaces();
@@ -26,22 +27,18 @@ export function UpgradeButton() {
   }
 
   const handleClick = () => {
-    window.open(
-      getUpgradeLink(i18n, namespaceId, 'settings_sidebar'),
-      '_blank'
-    );
+    if (!namespaceId) return;
+    showPricing({
+      namespaceId,
+      tab: 'upgrade',
+      entry: 'settings_sidebar',
+    });
   };
 
   return (
     <button
       onClick={() => {
-        if (
-          new URL(
-            getUpgradeLink(i18n, namespaceId, 'settings_sidebar'),
-            location.href
-          ).origin === location.origin
-        )
-          trackProductAction('product:sidebar_upgrade_button');
+        trackProductAction('product:sidebar_upgrade_button');
         trackButtonClick('sidebar_plan_upgrade');
         handleClick();
       }}

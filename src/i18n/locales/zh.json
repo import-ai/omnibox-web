@@ -2071,6 +2071,159 @@
       "offline": "设备不可用"
     }
   },
+  "pricing": {
+    "remaining": "剩余猫粮",
+    "tabs": {
+      "upgrade": "升级高级版",
+      "renew": "续费高级版",
+      "addon": "购买加油包"
+    },
+    "plans": {
+      "yearly_price": "¥ {{value}} / 年",
+      "yearly_detail": "372 天",
+      "yearly_daily": "¥ {{value}} / 天",
+      "auto_price": "¥ {{value}} / 连续包月",
+      "auto_detail": "自动续费",
+      "auto_daily": "¥ {{value}} / 天",
+      "quarter_price": "¥ {{value}} / 季",
+      "quarter_detail": "93 天",
+      "quarter_daily": "¥ {{value}} / 天",
+      "month_price": "¥ {{value}} / 月",
+      "month_detail": "31 天",
+      "month_daily": "¥ {{value}} / 天"
+    },
+    "benefits": {
+      "title": "关键权益",
+      "feature": "权益",
+      "basic": "基础版",
+      "premium": "高级版",
+      "rows": {
+        "monthly_credits": {
+          "label": "每月猫粮",
+          "basic": "100",
+          "premium": "4,300"
+        },
+        "storage": {
+          "label": "云存储",
+          "basic": "5 GB",
+          "premium": "50 GB"
+        },
+        "upload": {
+          "label": "单次文件上传",
+          "basic": "10 MB",
+          "premium": "128 MB"
+        },
+        "media": {
+          "label": "单次音视频",
+          "basic": "10 分钟",
+          "premium": "120 分钟"
+        },
+        "pdf": {
+          "label": "单次 PDF / 图片",
+          "basic": "32 页",
+          "premium": "200 页"
+        },
+        "tasks": {
+          "label": "并行后台任务",
+          "basic": "1 个",
+          "premium": "3 个"
+        },
+        "wechat": {
+          "label": "微信 AI 对话助手",
+          "basic": "—",
+          "premium": "支持"
+        },
+        "trash": {
+          "label": "回收站保留",
+          "basic": "7 天",
+          "premium": "30 天"
+        }
+      }
+    },
+    "promo": {
+      "label": "优惠码",
+      "placeholder": "请输入优惠码",
+      "redeem": "兑换",
+      "invalid": "优惠码无效或已过期"
+    },
+    "payment": {
+      "wechat_sign": "微信扫码支付并签约",
+      "qr_loading": "正在生成二维码…",
+      "qr_label": "支付二维码",
+      "retry_action": "重试",
+      "qr_invalid": "无法生成二维码",
+      "qr_origin": "请在官网打开支付页面",
+      "qr_create": "暂时无法生成支付码",
+      "qr_refresh": "二维码刷新失败",
+      "qr_query": "暂时无法查询支付结果",
+      "qr_unavailable": "当前无法开通连续包月",
+      "qr_cancel": "暂时无法取消签约，请重试",
+      "qr_checkout_failed": "支付未完成，请重试",
+      "qr_checkout_canceled": "已取消支付",
+      "qr_checkout_settlement": "权益到账异常，请联系客服，勿重复支付",
+      "retry_blocked": "正在确认支付结果，请稍后再试",
+      "qr_failed": "签约未完成，请重试",
+      "qr_fulfillment_failed": "开通失败，请在微信查看退款进度",
+      "amount_label": "实付金额",
+      "choose_addon": "请选择加油包",
+      "select_addon": "请选择加油包后再付款",
+      "use": "使用",
+      "wechat": "微信 /",
+      "alipay": "支付宝扫码支付",
+      "agree": "支付即视为你同意",
+      "agreement": "《会员权益说明》",
+      "scanned": "扫码成功，支付中...",
+      "refresh": "刷新二维码",
+      "failed": "支付失败",
+      "failed_reason": "订单已关闭，请重新发起支付",
+      "retry": "重新支付",
+      "pay": "{{amount}} · 去支付",
+      "pay_upgrade": "{{amount}} · 升级高级版",
+      "pay_addon": "{{amount}} · 购买加油包",
+      "pay_auto": "{{amount}} · 连续包月",
+      "choose": "请选择支付方式",
+      "wechat_pay": "微信支付",
+      "alipay_pay": "支付宝支付",
+      "browser_unavailable": "暂不支持手机浏览器支付",
+      "link_failed": "暂时无法打开支付宝",
+      "auto_unavailable": "暂不支持连续包月",
+      "auto_agreement": "《自动续费协议》",
+      "terms": "用户条款",
+      "privacy": "隐私政策",
+      "membership": "会员权益说明",
+      "titles": {
+        "yearly": "高级版年付权益",
+        "monthly_auto": "高级版 · 连续包月",
+        "quarterly": "高级版季付权益",
+        "monthly": "高级版月付权益",
+        "addon": "加油包"
+      },
+      "scroll_next": "查看下一套餐",
+      "scroll_prev": "查看上一套餐"
+    },
+    "addon": {
+      "credits_title": "猫粮加油包",
+      "credits_price": "¥ {{value}} / 100 猫粮",
+      "storage_title": "云存储扩容",
+      "storage_price": "¥ {{value}} / GB / 年",
+      "decrease": "减少数量",
+      "increase": "增加数量",
+      "quantity": "数量",
+      "notes_title": "购买说明",
+      "note_credits": "猫粮包永久有效，可用于网页、音视频、图文解析和 Agent 2.1",
+      "note_storage": "云存储扩容按年计费，有效期 1 年",
+      "note_order": "先用订阅猫粮，再用加油包",
+      "summary_title": "本次加购",
+      "credits_line": "加油包 · 猫粮",
+      "storage_line": "存储与扩展 · 云存储扩容"
+    },
+    "success": {
+      "title": "支付成功",
+      "credited": "权益已到账",
+      "hint": "可在「设置 → 用量」查看额度",
+      "view": "查看用量"
+    }
+  },
   "login_link": {
     "not_wechat": "请在微信中打开公众号「小黑 OmniBox」发给你的链接",
     "not_bound": "当前微信还没有绑定 OmniBox，请先在 OmniBox 设置 → 助手管理绑定「微信 AI 对话助手」",
