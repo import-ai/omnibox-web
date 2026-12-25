@@ -127,15 +127,27 @@ it('preserves shared home selection, ongoing selection, and original edit/regene
   });
   try {
     await act(async () => root.render(<SharedChatHomePage />));
-    await act(async () => mockSend(params));
+    await act(async () =>
+      mockSend({ ...params, posthogEventId: 'original-send' })
+    );
+    expect(jest.mocked(http.post).mock.calls.at(-1)?.[2]).toEqual({
+      posthogEventId: 'original-send',
+    });
     expect(
       JSON.parse(sessionStorage.getItem('shared-chat-create-payload')!)
-    ).toMatchObject({ edition: 'pro', level: 'max' });
+    ).toMatchObject({
+      edition: 'pro',
+      level: 'max',
+      posthogEventId: 'original-send',
+    });
     expect(mockNavigate).toHaveBeenCalledWith('/s/share/chat/conversation');
     await act(async () => root.unmount());
     root = createRoot(container);
     await act(async () => root.render(<SharedChatConversationPage />));
-    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(-2)).toEqual([
+    expect(jest.mocked(ask).mock.calls.at(-1)?.[21]?.posthogEventId).toBe(
+      'original-send'
+    );
+    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(19, 21)).toEqual([
       'pro',
       'max',
     ]);
@@ -145,17 +157,20 @@ it('preserves shared home selection, ongoing selection, and original edit/regene
     await act(async () =>
       mockSend({ ...params, edition: 'basic', level: 'low' })
     );
-    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(-2)).toEqual([
+    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(19, 21)).toEqual([
       'basic',
       'low',
     ]);
+    expect(
+      jest.mocked(ask).mock.calls.at(-1)?.[21]?.posthogEventId
+    ).toBeUndefined();
     await act(async () => mockEdit('user', 'Updated'));
-    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(-2)).toEqual([
+    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(19, 21)).toEqual([
       'pro',
       'max',
     ]);
     await act(async () => mockRegenerate('assistant'));
-    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(-2)).toEqual([
+    expect(jest.mocked(ask).mock.calls.at(-1)?.slice(19, 21)).toEqual([
       'pro',
       'max',
     ]);

@@ -27,12 +27,7 @@ import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { NAMESPACE_MEMBERS_REFRESH } from '@/page/resource/mentionCard';
 
-// Role hierarchy levels: lower number = higher privilege
-const ROLE_LEVEL: Record<Role, number> = {
-  owner: 0,
-  admin: 1,
-  member: 2,
-};
+import { ROLE_LEVEL } from './memberOrder';
 
 export interface ActionProps {
   value: Role;

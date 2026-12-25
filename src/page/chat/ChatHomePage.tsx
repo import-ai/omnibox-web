@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import useConfig from '@/hooks/useConfig';
 import useUser from '@/hooks/useUser';
+import { currentClickId } from '@/lib/buttonInteraction';
 import { getChatHomeDraftScope, setPendingChatPayload } from '@/lib/chatBridge';
 import { beginHomeChat, finishChat } from '@/lib/chatBusinessEvents';
 import { reportChatError } from '@/lib/chatErrorTracking';
@@ -179,7 +180,7 @@ export default function ChatHomePage() {
       : undefined;
 
   const sendMessage = async ({
-    traceparent,
+    posthogEventId,
     query,
     isOnboardingQuery,
     edition,
@@ -194,7 +195,7 @@ export default function ChatHomePage() {
     images,
   }: SendMessageParams) => {
     setSendFailed(false);
-    const businessRequestId = beginHomeChat('conversation', traceparent);
+    const businessRequestId = beginHomeChat('conversation', posthogEventId);
     try {
       if (isOnboardingQuery) {
         edition = 'pro';
@@ -205,13 +206,12 @@ export default function ChatHomePage() {
       (document.activeElement as HTMLElement | null)?.blur();
       const conversation = await http.post<ConversationEntity>(
         `/namespaces/${namespaceId}/conversations`,
-        ...(traceparent
-          ? ([undefined, { headers: { traceparent } }] as const)
-          : ([] as const))
+        undefined,
+        { posthogEventId }
       );
       const payload = {
         ...(businessRequestId && { businessRequestId }),
-        ...(traceparent && { traceparent }),
+        ...(posthogEventId && { posthogEventId }),
         query,
         edition,
         level,
@@ -230,7 +230,7 @@ export default function ChatHomePage() {
         'chat-create-payload',
         JSON.stringify({
           ...(businessRequestId && { businessRequestId }),
-          ...(traceparent && { traceparent }),
+          ...(posthogEventId && { posthogEventId }),
           mode,
           query,
           edition,
@@ -292,7 +292,12 @@ export default function ChatHomePage() {
                 composer: { display_parts: pendingDisplayParts },
               },
             }}
-            onEdit={() => void sendMessage(pendingMessage)}
+            onEdit={() =>
+              void sendMessage({
+                ...pendingMessage,
+                posthogEventId: currentClickId(),
+              })
+            }
           />
         </Scrollbar>
       )}

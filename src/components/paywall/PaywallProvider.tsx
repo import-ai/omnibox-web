@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 
+import { captureAtomic } from '@/lib/atomicEvents';
 import { captureBusiness } from '@/lib/businessEvents';
 import { track } from '@/lib/sendTrackEvent';
 
@@ -71,6 +72,12 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
       if (current) {
         const currentPriority = PAYWALL_SCENES[current.scene].priority;
         if (currentPriority >= PAYWALL_SCENES[scene].priority) {
+          captureAtomic('element_display_skipped', {
+            target_type: 'dialog',
+            element_id: 'paywall_dialog',
+            reason: current.scene === scene ? 'duplicate' : 'priority',
+            params: { scene, trigger: options.trigger },
+          });
           captureBusiness('paywall_suppressed', {
             attempt_id: uuid(),
             scene,

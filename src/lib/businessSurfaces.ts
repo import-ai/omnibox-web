@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid';
 
 import { captureBusiness } from './businessEvents';
 import { elementProperties } from './elementViewed';
+import { startElementView } from './elementViews';
 import { currentPageResourceId, currentProductPage } from './pageViews';
 import {
   hasPendingWebExposures,
@@ -63,6 +64,7 @@ export function observeBusinessSurfaces() {
           button_id: 'invite_referral_page_task_button',
           task_code: el.dataset.productValue,
           task_status: el.dataset.taskStatus,
+          task_module: el.dataset.taskModule,
           campaign_version: Number(el.dataset.campaignVersion) || undefined,
           code_type: el.dataset.codeType,
         },
@@ -103,12 +105,13 @@ export function observeBusinessSurfaces() {
     const exposure_id = uuid();
     seen.set(key, exposure_id);
     if (info.elementId === 'referral_task') el.dataset.exposureId = exposure_id;
-    captureBusiness('$element_viewed', {
+    const viewed = captureBusiness('$element_viewed', {
       ...elementProperties(info.elementId),
       ...info.props,
       exposure_id,
       $pageview_id: id,
     });
+    if (viewed) startElementView(el, info.elementId, exposure_id, viewed.uuid);
     return exposure_id;
   }
   const watched = new Set<HTMLElement>();
@@ -176,6 +179,7 @@ export function observeBusinessSurfaces() {
       'data-business-target',
       'data-business-app',
       'data-task-status',
+      'data-task-module',
       'data-campaign-version',
       'data-code-type',
       'data-business-conversation',

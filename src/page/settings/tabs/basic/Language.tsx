@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/omnibox/Select';
+import { captureElementValue } from '@/lib/inputAnalytics';
 import { http } from '@/lib/request';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 
@@ -19,6 +20,8 @@ export default function Language() {
   ];
   const toggleLanguage = (lang: string) => {
     trackButtonClick('settings_language_select', { language: lang });
+    if (lang !== i18n.language)
+      captureElementValue('settings_language_select', lang);
     i18n.changeLanguage(lang).then(() => {
       http.post('/user/option', {
         name: 'language',

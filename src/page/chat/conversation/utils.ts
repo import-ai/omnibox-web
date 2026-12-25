@@ -245,7 +245,7 @@ export interface AskOutcome {
 
 export interface AskOptions {
   analyticsSurface?: string;
-  traceparent?: string;
+  posthogEventId?: string;
   approvalMode?: ChatRequestBody['approval_mode'];
   // Report a pending decision in the outcome instead of showing it as an
   // error, so the caller can decide it and send the message again.
@@ -490,7 +490,7 @@ export function ask(
     },
     streamCancelUrl(url),
     undefined,
-    options.traceparent
+    options.posthogEventId
   );
   return {
     ...transport,
@@ -505,7 +505,7 @@ export function ask(
           analyticsId,
           conversationId,
           options.analyticsSurface ?? 'conversation',
-          options.traceparent
+          options.posthogEventId
         );
       try {
         await transport.start();

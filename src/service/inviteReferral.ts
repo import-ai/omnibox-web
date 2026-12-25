@@ -87,6 +87,47 @@ export function validateInviteCode(inviteCode: string) {
 
 const taskHeaders = { 'X-Invite-Tasks-Version': '2' };
 
+const signupOptions = {
+  mute: true,
+  skipAuthRedirect: true,
+  headers: taskHeaders,
+  timeout: 2500,
+};
+
+export async function activateNewcomerGift(userId: string) {
+  const config = await http.get('/config', {
+    mute: true,
+    skipAuthRedirect: true,
+    timeout: 1500,
+  });
+  if (!config.commercial || localStorage.getItem('uid') !== userId)
+    return false;
+  const gift = await http.post<{
+    is_invited_new_user: false;
+    task_expires_at: string;
+  } | null>('/invite-referral/activate', { user_id: userId }, signupOptions);
+  return (
+    gift?.is_invited_new_user === false &&
+    Date.parse(gift.task_expires_at) > Date.now()
+  );
+}
+
+// H5 can enroll on the server and return null for both a gift and no campaign.
+export async function hasActiveNewcomerGift() {
+  const overview = await http.get<InviteOverview>(
+    '/invite-referral/overview',
+    signupOptions
+  );
+  const tasks = overview?.newcomer_tasks;
+  return (
+    tasks?.audience === 'activation' &&
+    tasks.campaign_version === 2 &&
+    !tasks.code_type &&
+    tasks.items?.length > 0 &&
+    Date.parse(tasks.expires_at) > Date.now()
+  );
+}
+
 export function registerInviteReferral(
   inviteCode: string,
   source: InviteSource
@@ -97,7 +138,7 @@ export function registerInviteReferral(
       invite_code: inviteCode,
       source,
     },
-    { mute: true, headers: taskHeaders }
+    signupOptions
   );
 }
 

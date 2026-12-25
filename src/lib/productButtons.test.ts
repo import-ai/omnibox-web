@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import {
-  buttonTraceHeaders,
+  currentClickId,
   installButtonTracking,
   prepareProductAction,
   trackProductAction,
@@ -76,26 +76,38 @@ it('keeps resource actions inside the docked resource panel attributed to the re
   );
 });
 
-it('shares a W3C trace across requests for one activation and isolates subsequent activations', () => {
+it('shares a PostHog event UUID across requests for one activation and isolates subsequent activations', () => {
   const button = render(
     '<aside data-slot="sidebar"><button id="control" data-product-button="sidebar_refresh_resources_button"></button></aside>'
   );
-  const traces: string[] = [];
+  capture.mockReturnValueOnce('first').mockReturnValueOnce('second');
+  const eventIds: string[] = [];
   button.onclick = () => {
-    const header = buttonTraceHeaders()!.traceparent;
-    expect(buttonTraceHeaders()!.traceparent).toBe(header);
-    traces.push(header);
+    const header = currentClickId()!;
+    expect(currentClickId()!).toBe(header);
+    eventIds.push(header);
   };
   button.click();
   button.click();
-  expect(buttonTraceHeaders()).toBeUndefined();
+  expect(currentClickId()).toBeUndefined();
   jest.runOnlyPendingTimers();
   expect(capture).toHaveBeenCalledTimes(2);
-  expect(traces[0]).not.toBe(traces[1]);
-  for (const [i, header] of traces.entries()) {
-    expect(header).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
-    expect(capture.mock.calls[i][0].trace_id).toBe(header.split('-')[1]);
-  }
+  expect(eventIds).toEqual(['first', 'second']);
+});
+
+it('does not retry a dropped capture or repeat a click on pagehide', () => {
+  const button = render(
+    '<button id="control" data-product-button="send"></button>'
+  );
+  capturePageView('chat_home_page', {}, location.pathname);
+  button.onclick = () => {
+    expect(currentClickId()).toBeUndefined();
+    expect(currentClickId()).toBeUndefined();
+  };
+  button.click();
+  window.dispatchEvent(new Event('pagehide'));
+  jest.runOnlyPendingTimers();
+  expect(capture).toHaveBeenCalledTimes(1);
 });
 
 it('records only a committed deferred sidebar selection and only its resource_id', () => {
@@ -136,5 +148,24 @@ it.each([
     button.click();
     jest.runOnlyPendingTimers();
     expect(capture).not.toHaveBeenCalled();
+  }
+);
+
+it.each(['gift', 'tasks'])(
+  'retains %s attribution on the task click',
+  task_module => {
+    capturePageView('invite_referral_page', {}, location.pathname);
+    const button = render(
+      `<button id="control" data-product-button="task" data-product-value="phone_bound" data-business-target="referral_task" data-exposure-id="e" data-task-module="${task_module}"></button>`
+    );
+    button.click();
+    jest.runOnlyPendingTimers();
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task_module,
+        task_code: 'phone_bound',
+        exposure_id: 'e',
+      })
+    );
   }
 );

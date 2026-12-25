@@ -43,6 +43,7 @@ function NewcomerTasks({
   const tasks = overview.newcomer_tasks;
   if (!tasks) return null;
   const activation = tasks.audience === 'activation';
+  const taskModule = activation ? 'gift' : 'tasks';
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-background">
       <div className="flex items-center justify-between px-4 pt-[23px]">
@@ -113,6 +114,7 @@ function NewcomerTasks({
                   key={status}
                   data-business-target="referral_task"
                   data-task-status={status}
+                  data-task-module={taskModule}
                   data-code-type={tasks.code_type}
                   data-campaign-version={tasks.campaign_version}
                   data-product-button="task"
@@ -129,8 +131,7 @@ function NewcomerTasks({
                       'invite_referral_page_task_button',
                       'task',
                       {
-                        task_module:
-                          tasks.audience === 'activation' ? 'gift' : 'tasks',
+                        task_module: taskModule,
                         task_code: task.task_code,
                         task_status: status,
                         code_type: tasks.code_type,

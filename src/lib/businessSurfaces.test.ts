@@ -248,6 +248,23 @@ test('uses the SDK observer for all fourteen controls and links clicks to the vi
       $pageview_id: 'view-2',
       exposure_id: expect.not.stringMatching(id),
     });
+    const task = document.createElement('button');
+    Object.assign(task.dataset, {
+      businessTarget: 'referral_task',
+      productValue: 'file_uploaded',
+      taskModule: 'gift',
+    });
+    document.body.append(task);
+    hit = task;
+    await rescan();
+    expect(exposures().at(-1)?.properties).toMatchObject({
+      element_id: 'referral_task',
+      task_module: 'gift',
+      exposure_id: task.dataset.exposureId,
+    });
+    task.dataset.taskModule = 'tasks';
+    await rescan();
+    expect(exposures().at(-1)?.properties.task_module).toBe('tasks');
   } finally {
     await act(async () => stop?.());
     act(() => roots.forEach(root => root.unmount()));

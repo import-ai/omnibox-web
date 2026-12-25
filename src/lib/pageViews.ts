@@ -81,6 +81,12 @@ export function currentPageResourceId() {
     return activePage?.params.resource_id;
 }
 
+export function leaveProductForCaptcha() {
+  if (activePage) window.dispatchEvent(new Event('product-view-leaving'));
+  activePage = undefined;
+  lastView = undefined;
+}
+
 export function currentProductPage() {
   return activePage?.pathname === window.location.pathname
     ? activePage.page
