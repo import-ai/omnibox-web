@@ -22,6 +22,7 @@ const mockExpandPathTo = jest.fn();
 const mockToggleSpace = jest.fn();
 const mockActivate = jest.fn();
 const mockSidebarState = {
+  activeId: null as string | null,
   expandPathTo: mockExpandPathTo,
   toggleSpace: mockToggleSpace,
   activate: mockActivate,
@@ -46,25 +47,41 @@ jest.mock('./store', () => ({
   },
 }));
 
-async function flushLocate(
-  locating: Promise<void>,
-  frames: FrameRequestCallback[]
-) {
-  // expandPathTo resolves first. The virtual-row check settles before
-  // centerSidebarElement schedules its animation frames.
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  frames.shift()?.(0);
-  frames.shift()?.(16);
-  await locating;
-}
-
 describe('locateSidebarResource', () => {
+  const detailScroll = jest.fn();
+  const frames: FrameRequestCallback[] = [];
+
+  async function flushLocate(locating: Promise<void>) {
+    await Promise.resolve();
+    frames.shift()?.(0);
+    frames.shift()?.(16);
+    await locating;
+  }
+
+  beforeEach(() => {
+    Object.assign(window, { CSS: { escape: (id: string) => id } });
+    frames.length = 0;
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      frames.push(callback);
+      return frames.length;
+    });
+    mockExpandPathTo.mockResolvedValue(undefined);
+    detailScroll.mockClear();
+    mockSidebarState.activeId = null;
+    mockActivate.mockImplementation((id: string) => {
+      mockSidebarState.activeId = id;
+    });
+    const detail = document.createElement('div');
+    detail.dataset.resourceId = 'target';
+    detail.scrollIntoView = detailScroll;
+    document.body.appendChild(detail);
+  });
+
   afterEach(() => {
     document.body.replaceChildren();
     clearVirtualFolderSpans('space');
     jest.restoreAllMocks();
+    expect(detailScroll).not.toHaveBeenCalled();
     jest.clearAllMocks();
     mockSidebarState.nodes = {
       target: { spaceType: 'private' },
@@ -72,24 +89,18 @@ describe('locateSidebarResource', () => {
   });
 
   it('waits for a stable position and scrolls the sidebar container', async () => {
-    const frames: FrameRequestCallback[] = [];
-    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
-      frames.push(callback);
-      return frames.length;
-    });
-    mockExpandPathTo.mockResolvedValue(undefined);
-
     const container = document.createElement('div');
     container.dataset.sidebar = 'content';
     Object.defineProperty(container, 'clientHeight', { value: 100 });
     container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
     const target = document.createElement('div');
     target.dataset.resourceId = 'target';
+    target.dataset.resourceRowId = 'target';
     target.getBoundingClientRect = () => ({ top: 200, height: 20 }) as DOMRect;
     container.appendChild(target);
     document.body.appendChild(container);
 
-    await flushLocate(locateSidebarResource('target'), frames);
+    await flushLocate(locateSidebarResource('target'));
 
     expect(mockToggleSpace).toHaveBeenCalledWith('private', true);
     expect(mockActivate).toHaveBeenCalledWith('target');
@@ -97,13 +108,6 @@ describe('locateSidebarResource', () => {
   });
 
   it('animates the sidebar scroller when locate asks for smooth scrolling', async () => {
-    const frames: FrameRequestCallback[] = [];
-    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
-      frames.push(callback);
-      return frames.length;
-    });
-    mockExpandPathTo.mockResolvedValue(undefined);
-
     const container = document.createElement('div');
     container.dataset.sidebar = 'content';
     Object.defineProperty(container, 'clientHeight', { value: 100 });
@@ -112,25 +116,18 @@ describe('locateSidebarResource', () => {
     container.scrollTo = scrollTo;
     const target = document.createElement('div');
     target.dataset.resourceId = 'target';
+    target.dataset.resourceRowId = 'target';
     target.getBoundingClientRect = () => ({ top: 200, height: 20 }) as DOMRect;
     container.appendChild(target);
     document.body.appendChild(container);
 
-    await flushLocate(
-      locateSidebarResource('target', { behavior: 'smooth' }),
-      frames
-    );
+    await flushLocate(locateSidebarResource('target', { behavior: 'smooth' }));
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 160, behavior: 'smooth' });
     expect(container.scrollTop).toBe(0);
   });
 
   it('skips activate and scroll when the locate is aborted', async () => {
-    const frames: FrameRequestCallback[] = [];
-    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
-      frames.push(callback);
-      return frames.length;
-    });
     let resolveExpand: (() => void) | undefined;
     mockExpandPathTo.mockImplementation(
       () =>
@@ -154,64 +151,104 @@ describe('locateSidebarResource', () => {
     expect(frames).toHaveLength(0);
   });
 
-  it('scrolls an unmounted virtual row by its published index', async () => {
-    mockExpandPathTo.mockResolvedValue(undefined);
-    const index = 19;
+  function publishTarget(index: number) {
     setVirtualFolderLayout(
       'space',
-      Array.from({ length: index + 1 }, (_, rowIndex) => ({
+      Array.from({ length: 120 }, (_, rowIndex) => ({
         kind: 'node' as const,
         id: rowIndex === index ? 'target' : `row-${rowIndex}`,
         depth: 0,
       }))
     );
+  }
+
+  function createVirtualList() {
     const container = document.createElement('div');
     container.dataset.sidebar = 'content';
-    Object.defineProperty(container, 'clientHeight', { value: 100 });
-    container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    Object.defineProperty(container, 'clientHeight', { value: 400 });
+    container.getBoundingClientRect = () => ({ top: 10 }) as DOMRect;
+    container.scrollTo = jest.fn();
     const list = document.createElement('div');
     list.dataset.virtualResourceList = 'space';
-    list.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    list.getBoundingClientRect = () =>
+      ({ top: 50 - container.scrollTop }) as DOMRect;
     container.appendChild(list);
     document.body.appendChild(container);
+    return container;
+  }
 
-    await locateSidebarResource('target');
+  function expectedTop(index: number) {
+    return 40 + index * RESOURCE_ROW_HEIGHT - (400 - RESOURCE_ROW_HEIGHT) / 2;
+  }
 
-    expect(container.scrollTop).toBe(
-      index * RESOURCE_ROW_HEIGHT - (100 - RESOURCE_ROW_HEIGHT) / 2
-    );
-  });
+  it('locates an offscreen row again after scrolling past it', async () => {
+    const container = createVirtualList();
+    publishTarget(55);
 
-  it('animates an unmounted virtual row when locate asks for smooth scrolling', async () => {
-    mockExpandPathTo.mockResolvedValue(undefined);
-    const index = 19;
-    setVirtualFolderLayout(
-      'space',
-      Array.from({ length: index + 1 }, (_, rowIndex) => ({
-        kind: 'node' as const,
-        id: rowIndex === index ? 'target' : `row-${rowIndex}`,
-        depth: 0,
-      }))
-    );
-    const container = document.createElement('div');
-    container.dataset.sidebar = 'content';
-    Object.defineProperty(container, 'clientHeight', { value: 100 });
-    container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
-    const scrollTo = jest.fn();
-    container.scrollTo = scrollTo;
-    const list = document.createElement('div');
-    list.dataset.virtualResourceList = 'space';
-    list.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
-    container.appendChild(list);
-    document.body.appendChild(container);
+    await flushLocate(locateSidebarResource('target'));
+    expect(container.scrollTop).toBe(expectedTop(55));
 
-    await locateSidebarResource('target', { behavior: 'smooth' });
-
-    expect(scrollTo).toHaveBeenCalledWith({
-      top: index * RESOURCE_ROW_HEIGHT - (100 - RESOURCE_ROW_HEIGHT) / 2,
+    container.scrollTop = 4000;
+    await flushLocate(locateSidebarResource('target', { behavior: 'smooth' }));
+    expect(container.scrollTo).toHaveBeenCalledWith({
+      top: expectedTop(55),
       behavior: 'smooth',
     });
+  });
+
+  it('uses the updated index if the tree reorders while locating', async () => {
+    const container = createVirtualList();
+    publishTarget(90);
+    const locating = locateSidebarResource('target');
+    await Promise.resolve();
+    frames.shift()?.(0);
+    publishTarget(10);
+    frames.shift()?.(16);
     expect(container.scrollTop).toBe(0);
+    frames.shift()?.(32);
+    await locating;
+    expect(container.scrollTop).toBe(expectedTop(10));
+  });
+
+  it('stops waiting for a virtual row after the active resource changes', async () => {
+    const container = createVirtualList();
+    const locating = locateSidebarResource('target');
+    await Promise.resolve();
+    frames.shift()?.(0);
+    mockSidebarState.activeId = 'other';
+    publishTarget(80);
+    frames.shift()?.(16);
+    await locating;
+    expect(container.scrollTop).toBe(0);
+    expect(frames).toHaveLength(0);
+  });
+
+  it('does not reactivate the previous resource after a slow expansion', async () => {
+    const locating = locateSidebarResource('target');
+    mockSidebarState.activeId = 'other';
+    await locating;
+
+    expect(mockActivate).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(0);
+  });
+
+  it('respects reduced motion when a virtual list appears late', async () => {
+    const container = createVirtualList();
+    const original = window.matchMedia;
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    try {
+      const locating = locateSidebarResource('target', { behavior: 'smooth' });
+      await Promise.resolve();
+      frames.shift()?.(0);
+      publishTarget(90);
+      frames.shift()?.(16);
+      frames.shift()?.(32);
+      await locating;
+      expect(container.scrollTop).toBe(expectedTop(90));
+      expect(container.scrollTo).not.toHaveBeenCalled();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
 

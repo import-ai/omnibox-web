@@ -6,7 +6,7 @@ import {
   navigateToResource,
 } from '@/page/resource/resourceNavigation';
 import { getSmartFolderParentIdFromChildKey } from '@/page/sidebar/components/smart-folder';
-import { centerSidebarElement } from '@/page/sidebar/sidebarScroll';
+import { scrollSidebarResourceIntoView } from '@/page/sidebar/sidebarScroll';
 import { type TreeNode, useSidebarStore } from '@/page/sidebar/store';
 import type { ResourceSorts } from '@/page/sidebar/store/resourceSort';
 import {
@@ -145,12 +145,13 @@ export function useSidebarInit(props: IProps) {
         : currentResourceId;
 
     store.expandPathTo(expandId, { expandTarget: true }).then(() => {
-      if (cancelled) {
-        return;
-      }
-      return centerSidebarElement(`[data-resource-id="${scrollTargetId}"]`, {
-        options: { shouldApply: () => !cancelled },
-      });
+      const shouldApply = () =>
+        !cancelled && useSidebarStore.getState().activeId === scrollTargetId;
+      if (!shouldApply()) return;
+      const state = useSidebarStore.getState();
+      const node = state.nodes[expandId];
+      if (node) state.toggleSpace(node.spaceType, true);
+      return scrollSidebarResourceIntoView(scrollTargetId, { shouldApply });
     });
 
     return () => {

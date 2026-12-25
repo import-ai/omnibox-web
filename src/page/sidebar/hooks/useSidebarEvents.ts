@@ -192,9 +192,20 @@ export function useSidebarEvents(namespaceId: string) {
       parentId?: string
     ) => {
       if (parentId) {
+        const { activeId } = useSidebarStore.getState();
+        const pathname = locationRef.current.pathname;
         await handleRefreshResourceChildren(parentId);
+        const state = useSidebarStore.getState();
+        if (
+          state.namespaceId !== namespaceId ||
+          locationRef.current.pathname !== pathname ||
+          (state.activeId && state.activeId !== activeId)
+        ) {
+          return;
+        }
       }
       await locateSidebarResource(targetId, { behavior: 'smooth' });
+      if (useSidebarStore.getState().activeId !== targetId) return;
 
       // Smart-folder children keep selection via location.state.sidebarActiveKey.
       // Locate switches to the source resource, so clear that key or the old
@@ -223,12 +234,8 @@ export function useSidebarEvents(namespaceId: string) {
     hooks.push(
       app.on(
         'generate_resource',
-        (
-          resourceIdOrParentId: string,
-          resource?: Resource | Resource[],
-          options?: GeneratedResourceOptions
-        ) => {
-          handleGeneratedResource(resourceIdOrParentId, resource, options);
+        (resourceIdOrParentId: string, resource?: Resource | Resource[]) => {
+          handleGeneratedResource(resourceIdOrParentId, resource);
         }
       )
     );

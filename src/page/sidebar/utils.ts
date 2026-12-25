@@ -2,8 +2,8 @@ import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import { openFilePicker } from '@/lib/openFilePicker';
 
 import {
-  centerSidebarElement,
-  scrollVirtualResourceIntoView,
+  scrollSidebarResourceIntoView,
+  type SidebarScrollOptions,
 } from './sidebarScroll';
 import { useSidebarStore } from './store';
 
@@ -44,46 +44,41 @@ export function clearSidebarActiveKeyFromState(state: unknown): {
   };
 }
 
-export type LocateSidebarResourceOptions = {
-  signal?: AbortSignal;
-  shouldApply?: () => boolean;
-  /** Locate clicks animate. Refresh and route opens stay instant. */
-  behavior?: ScrollBehavior;
-};
-
-function canApplyLocate(options?: LocateSidebarResourceOptions) {
-  if (options?.signal?.aborted) return false;
-  if (options?.shouldApply && !options.shouldApply()) return false;
-  return true;
-}
-
-async function expandAndActivateSidebarNode(
-  nodeId: string,
-  options?: LocateSidebarResourceOptions
-) {
-  await useSidebarStore.getState().expandPathTo(nodeId, { expandTarget: true });
-  if (!canApplyLocate(options)) return false;
-
-  const store = useSidebarStore.getState();
-  const node = store.nodes[nodeId];
-  if (node) {
-    store.toggleSpace(node.spaceType, true);
-  }
-  store.activate(nodeId);
-  return true;
-}
+export type LocateSidebarResourceOptions = SidebarScrollOptions;
 
 export async function locateSidebarResource(
   resourceId: string,
   options?: LocateSidebarResourceOptions
 ) {
-  const applied = await expandAndActivateSidebarNode(resourceId, options);
-  if (!applied) return;
-  // Unmounted virtual rows have no element to center. Scroll by row index, and
-  // keep the measured-rect path for rows that are already mounted.
-  const scrolled = await scrollVirtualResourceIntoView(resourceId, { options });
-  if (scrolled) return;
-  await centerSidebarElement(`[data-resource-id="${resourceId}"]`, {
-    options,
+  const { activeId, namespaceId, expandPathTo } = useSidebarStore.getState();
+  await expandPathTo(resourceId, { expandTarget: true });
+
+  const store = useSidebarStore.getState();
+  if (
+    options?.signal?.aborted ||
+    options?.shouldApply?.() === false ||
+    store.namespaceId !== namespaceId ||
+    (store.activeId !== activeId && store.activeId !== resourceId)
+  ) {
+    return;
+  }
+
+  await activateAndScrollSidebarResource(resourceId, options);
+}
+
+/** For callers that have already expanded the path to the resource. */
+export function activateAndScrollSidebarResource(
+  resourceId: string,
+  options?: LocateSidebarResourceOptions
+) {
+  const store = useSidebarStore.getState();
+  const node = store.nodes[resourceId];
+  if (node) store.toggleSpace(node.spaceType, true);
+  store.activate(resourceId);
+  return scrollSidebarResourceIntoView(resourceId, {
+    ...options,
+    shouldApply: () =>
+      useSidebarStore.getState().activeId === resourceId &&
+      options?.shouldApply?.() !== false,
   });
 }

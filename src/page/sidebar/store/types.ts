@@ -99,7 +99,6 @@ export interface SidebarState {
   renamingId: string | null;
   dialogs: DialogsState;
   spaceExpanded: Record<SpaceType, boolean>;
-  autoExpandedKeys: Record<string, boolean>;
   selectedIds: Record<string, boolean>;
   selectionMode: boolean;
   lastSelectedId: string | null;
@@ -242,7 +241,6 @@ export const initialState: SidebarState = {
   renamingId: null,
   dialogs: initialDialogsState,
   spaceExpanded: { private: true, teamspace: true },
-  autoExpandedKeys: {},
   selectedIds: {},
   selectionMode: false,
   lastSelectedId: null,

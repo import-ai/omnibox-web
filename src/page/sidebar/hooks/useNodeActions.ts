@@ -314,12 +314,13 @@ export function useNodeActions(
       return;
     }
 
-    const previousParentId =
-      useSidebarStore.getState().nodes[resourceId]?.parentId ?? null;
-    await useSidebarStore
-      .getState()
+    const before = useSidebarStore.getState();
+    const previousParentId = before.nodes[resourceId]?.parentId ?? null;
+    await before
       .move(resourceId, targetId)
       .then(async () => {
+        const after = useSidebarStore.getState();
+        if (before.namespaceId !== after.namespaceId) return;
         const currentResourceId = getCurrentResourceId(
           loc.pathname,
           namespaceId
@@ -330,7 +331,9 @@ export function useNodeActions(
           movedId: resourceId,
           previousParentId,
           targetId,
+          skipLocate: true,
         });
+        if (before.activeId !== after.activeId) return;
         // Locate selects the moved resource. Open it when the detail pane is
         // still showing a different resource.
         if (currentResourceId !== resourceId) {

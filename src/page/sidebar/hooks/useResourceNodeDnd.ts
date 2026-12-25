@@ -15,6 +15,7 @@ import {
   isDescendant,
   isManagedChildrenNode,
 } from '../store/utils';
+import { applyManualDropAndLocate } from './manualDropSync';
 import {
   type DndItem,
   isDisabledBatchDropTarget,
@@ -193,7 +194,8 @@ export function useResourceNodeDnd(
       const isShallowOver = monitor.isOver({ shallow: true });
       const isBatchDisabledTarget =
         isCardOver &&
-        Boolean(item?.ids?.length) &&
+        item !== null &&
+        Boolean(item.ids?.length) &&
         isDisabledBatchDropTarget(nodes, item, nodeId);
       return {
         isOver: isShallowOver && monitor.canDrop(),
@@ -249,15 +251,13 @@ export function useResourceNodeDnd(
           position: dropState.target.position,
         };
         if (store.resourceSorts[node.spaceType].sort_by === 'manual') {
-          store
-            .applyManualDrop(pendingDrop, () => {
-              toast.error(t('sidebar.sort.sync_failed'), {
-                position: 'bottom-right',
-              });
-            })
-            .catch(() => {
-              // request.ts handles backend error toasts.
+          applyManualDropAndLocate(pendingDrop, () => {
+            toast.error(t('sidebar.sort.sync_failed'), {
+              position: 'bottom-right',
             });
+          }).catch(() => {
+            // request.ts handles backend error toasts.
+          });
         } else {
           store.setPendingManualDrop(pendingDrop);
         }

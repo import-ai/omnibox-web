@@ -24,7 +24,6 @@ import {
   CreateSmartFolderRequest,
   getSmartFolderSourceParentId,
   getSmartFolderSourceResourceId,
-  isSmartFolderChildResource,
   SmartFolderOwnerScope,
   SmartFolderResponse,
 } from '@/page/sidebar/components/smart-folder';
@@ -46,6 +45,7 @@ import BatchMoveDialog from './components/BatchMoveDialog';
 import { ManualSortConfirmDialog } from './components/ManualSortConfirmDialog';
 import ResourceTree from './components/resource-tree';
 import { Toolbar } from './components/toolbar';
+import { applyManualDropAndLocate } from './hooks/manualDropSync';
 import { useBatchOperations } from './hooks/useBatchOperations';
 import { useRssFolderQuotaExhausted } from './hooks/useRssFolderQuotaExhausted';
 import { useSidebarEvents } from './hooks/useSidebarEvents';
@@ -56,7 +56,10 @@ import {
 } from './sidebarBehavior';
 import { TreeNode, useSidebarStore } from './store';
 import { getBatchSelectionSummary, getNodeResourceSort } from './store/utils';
-import { locateSidebarResource } from './utils';
+import {
+  activateAndScrollSidebarResource,
+  locateSidebarResource,
+} from './utils';
 
 interface IProps {
   currentNamespace?: Namespace;
@@ -64,21 +67,6 @@ interface IProps {
   resourceId: string;
   namespaceId: string;
   onSearchResources: () => void;
-}
-
-interface LocateSnapshot {
-  id: string;
-  smartFolderId?: string;
-  spaceType?: SpaceType;
-}
-
-function scrollToResource(resourceId: string) {
-  requestAnimationFrame(() => {
-    const element = document.querySelector(
-      `[data-resource-id="${resourceId}"]`
-    );
-    element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  });
 }
 
 function isTreeNode(node: TreeNode | undefined): node is TreeNode {
@@ -123,26 +111,6 @@ function getNodeDepth(nodes: Record<string, TreeNode>, id: string) {
   }
 
   return depth;
-}
-
-function getLocateSnapshot(
-  nodes: Record<string, TreeNode>,
-  id: string | null
-): LocateSnapshot | null {
-  if (!id || id === 'chat') return null;
-
-  const node = nodes[id];
-  if (!node) return { id };
-
-  if (isSmartFolderChildResource(node)) {
-    return {
-      id,
-      smartFolderId: node.parentId || undefined,
-      spaceType: node.spaceType,
-    };
-  }
-
-  return { id, spaceType: node.spaceType };
 }
 
 export function BodyForSidebar(props: IProps) {
@@ -235,6 +203,9 @@ export function BodyForSidebar(props: IProps) {
     () => getBatchSelectionSummary(nodes, batch.selectedIds),
     [batch.selectedIds, nodes]
   );
+  const visibleResourceId = previewResourceId || resourceId;
+  const visibleResourceRef = useRef(visibleResourceId);
+  visibleResourceRef.current = visibleResourceId;
   const locateResourceId = previewResourceId || activeId || resourceId;
   const canLocateCurrentResource =
     !!locateResourceId && locateResourceId !== 'chat';
@@ -334,15 +305,25 @@ export function BodyForSidebar(props: IProps) {
     }
   };
 
+  const locateAfterRefresh = async (previousActiveId: string | null) => {
+    const id = previewResourceId || previousActiveId || resourceId;
+    const state = useSidebarStore.getState();
+    if (
+      !id ||
+      id === 'chat' ||
+      state.namespaceId !== namespaceId ||
+      visibleResourceRef.current !== visibleResourceId ||
+      (state.activeId && state.activeId !== previousActiveId)
+    ) {
+      return;
+    }
+    await locateSidebarResource(id);
+  };
+
   const handleRefreshSidebarResources = async () => {
     if (refreshingResources) return;
 
-    const state = useSidebarStore.getState();
-
-    const locateSnapshot = getLocateSnapshot(
-      state.nodes,
-      previewResourceId || state.activeId || resourceId
-    );
+    const previousActiveId = useSidebarStore.getState().activeId;
 
     setRefreshingResources(true);
     try {
@@ -352,10 +333,7 @@ export function BodyForSidebar(props: IProps) {
         )
       );
 
-      // Expand/activate first so collapsed folders recover.
-      if (locateSnapshot) {
-        await locateSidebarResource(locateSnapshot.id);
-      }
+      await locateAfterRefresh(previousActiveId);
     } catch {
       // request.ts handles backend error toasts.
     } finally {
@@ -372,10 +350,6 @@ export function BodyForSidebar(props: IProps) {
     const sourceSort = store.resourceSorts[spaceType];
     const rootId = store.rootIds[spaceType];
     if (!rootId) return;
-    const locateSnapshot = getLocateSnapshot(
-      store.nodes,
-      previewResourceId || store.activeId || resourceId
-    );
 
     store.setResourceSort(spaceType, sort);
     setSortingSpace(spaceType);
@@ -392,9 +366,7 @@ export function BodyForSidebar(props: IProps) {
       }
       await updateResourceSortPreference(namespaceId, spaceType, sort);
       await refreshSpaceResources(spaceType, sort);
-      if (locateSnapshot) {
-        await locateSidebarResource(locateSnapshot.id);
-      }
+      await locateAfterRefresh(store.activeId);
     } catch {
       store.setResourceSort(spaceType, sourceSort);
       // request.ts handles backend error toasts.
@@ -430,7 +402,7 @@ export function BodyForSidebar(props: IProps) {
       store.setResourceSort(spaceType, manualSort);
       await updateResourceSortPreference(namespaceId, spaceType, manualSort);
       await refreshSpaceResources(spaceType, manualSort);
-      await useSidebarStore.getState().applyManualDrop(pending, () => {
+      await applyManualDropAndLocate(pending, () => {
         toast.error(t('sidebar.sort.sync_failed'), {
           position: 'bottom-right',
         });
@@ -474,13 +446,10 @@ export function BodyForSidebar(props: IProps) {
         });
       })
       .then(id => {
-        useSidebarStore.getState().activate(id);
+        void activateAndScrollSidebarResource(id, { behavior: 'smooth' });
         navigateToResource(navigate, `/${namespaceId}/${id}`, {
           state: { fromSidebar: true },
         });
-        window.setTimeout(() => {
-          scrollToResource(id);
-        }, 0);
         useSidebarStore.getState().refetchSmartFolderEntitlements();
         toast.success(t('smart_folder.create.success'));
       });
@@ -517,13 +486,10 @@ export function BodyForSidebar(props: IProps) {
         });
       })
       .then(id => {
-        useSidebarStore.getState().activate(id);
+        void activateAndScrollSidebarResource(id, { behavior: 'smooth' });
         navigateToResource(navigate, `/${namespaceId}/${id}`, {
           state: { fromSidebar: true },
         });
-        window.setTimeout(() => {
-          scrollToResource(id);
-        }, 0);
         useSidebarStore.getState().refetchRssFolderLimits();
         toast.success(t('rss_folder.create.success'));
       });
@@ -591,12 +557,7 @@ export function BodyForSidebar(props: IProps) {
           getNodeResourceSort(useSidebarStore.getState(), movedParentId)
         ).then(children => {
           store.refreshChildren(movedParentId, children);
-          return store.expandPathTo(nodeId, { expandTarget: true }).then(() => {
-            store.activate(nodeId);
-            window.setTimeout(() => {
-              scrollToResource(nodeId);
-            }, 0);
-          });
+          return locateSidebarResource(nodeId, { behavior: 'smooth' });
         });
       });
   };

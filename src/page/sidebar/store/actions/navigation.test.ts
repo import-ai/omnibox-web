@@ -95,6 +95,31 @@ describe('sidebar navigation actions', () => {
     });
   });
 
+  it('reopens a collapsed ancestor of an already expanded target', async () => {
+    useSidebarStore.setState({
+      nodes: {
+        parent: {
+          ...folderNode(),
+          id: 'parent',
+          resourceType: 'folder',
+          children: [FOLDER_ID],
+        },
+        [FOLDER_ID]: { ...folderNode(), parentId: 'parent' },
+      },
+    });
+    mockFetchChildren.mockResolvedValue([]);
+    await useSidebarStore.getState().expand(FOLDER_ID);
+    await useSidebarStore.getState().expand('parent');
+    useSidebarStore.getState().collapse('parent');
+
+    await useSidebarStore.getState().expandPathTo(FOLDER_ID, {
+      expandTarget: true,
+    });
+
+    expect(useSidebarStore.getState().ui.parent.expanded).toBe(true);
+    expect(useSidebarStore.getState().ui[FOLDER_ID].expanded).toBe(true);
+  });
+
   it('keeps the saved link name while the destination is still loading', async () => {
     let finishLoading: (children: Resource[]) => void = () => undefined;
     mockFetchChildren.mockReturnValue(
@@ -145,6 +170,7 @@ describe('sidebar navigation actions', () => {
         parent_id: FOLDER_ID,
         name: '',
         resource_type: 'link',
+        space_type: 'private',
         has_children: false,
         attrs: { url: 'https://v.douyin.com/1vtkpRm_WQU/' },
       } as Resource,

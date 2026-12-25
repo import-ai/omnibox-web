@@ -1,5 +1,6 @@
 import type { Resource } from '@/interface';
 import { isReservedWorkspaceSegment } from '@/page/resource/resourceNavigation';
+import { getSmartFolderParentIdFromChildKey } from '@/page/sidebar/components/smart-folder';
 
 import type { TreeNode } from '../store';
 import { useSidebarStore } from '../store';
@@ -42,6 +43,7 @@ export function syncMoveResult(options: {
   previousParentIds: Record<string, string | null>;
   movedIds: string[];
   targetId: string;
+  skipLocate?: boolean;
 }) {
   const { app, currentResourceId, movedIds, previousParentIds, targetId } =
     options;
@@ -90,6 +92,20 @@ export function syncMoveResult(options: {
     space_type: currentNode.spaceType,
     path,
   } as Resource);
+
+  // The user may have opened another resource while the move was pending.
+  const { activeId } = useSidebarStore.getState();
+  if (
+    !options.skipLocate &&
+    movedIds.includes(currentResourceId) &&
+    previousParentIds[currentResourceId] !== targetId &&
+    currentNode.parentId === targetId &&
+    activeId &&
+    (activeId === currentResourceId ||
+      getSmartFolderParentIdFromChildKey(activeId, currentResourceId))
+  ) {
+    app.fire('scroll_to_resource', currentResourceId);
+  }
 }
 
 export function syncSingleMoveResult(options: {
@@ -98,16 +114,12 @@ export function syncSingleMoveResult(options: {
   movedId: string;
   previousParentId: string | null;
   targetId: string;
+  skipLocate?: boolean;
 }) {
-  const { app, currentResourceId, movedId, previousParentId, targetId } =
-    options;
+  const { movedId, previousParentId, ...rest } = options;
   syncMoveResult({
-    app,
-    currentResourceId,
-    previousParentIds: {
-      [movedId]: previousParentId,
-    },
+    ...rest,
+    previousParentIds: { [movedId]: previousParentId },
     movedIds: [movedId],
-    targetId,
   });
 }
