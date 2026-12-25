@@ -17,6 +17,8 @@ interface PaymentPanelProps {
   amount: number;
   phase: PaymentPhase;
   failureMessage?: string;
+  retryDisabled?: boolean;
+  retryBlocked?: boolean;
   blocked?: boolean;
   autoRenewal?: boolean;
   url?: string;
@@ -30,6 +32,8 @@ export function PaymentPanel({
   amount,
   phase,
   failureMessage,
+  retryDisabled,
+  retryBlocked,
   blocked = false,
   autoRenewal = false,
   url,
@@ -59,11 +63,15 @@ export function PaymentPanel({
       >
         {phase === 'failed' ? (
           <FailedPayment
-            message={failureMessage || t('pricing.payment.failed_reason')}
-            onRetry={onRetry}
+            message={
+              retryBlocked && !retryDisabled
+                ? t('pricing.payment.retry_blocked')
+                : failureMessage || t('pricing.payment.failed_reason')
+            }
+            onRetry={retryDisabled ? undefined : onRetry}
           />
         ) : phase === 'paying' ? (
-          <PayingState onRefresh={onRefresh} />
+          <PayingState onRefresh={onRefresh} retryBlocked={retryBlocked} />
         ) : (
           <QrSlot
             url={url}
@@ -157,13 +165,23 @@ function Corner({ className }: { className: string }) {
   );
 }
 
-function PayingState({ onRefresh }: { onRefresh?: () => void }) {
+function PayingState({
+  onRefresh,
+  retryBlocked,
+}: {
+  onRefresh?: () => void;
+  retryBlocked?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <div className="flex h-[134px] flex-col items-center">
       <CircleCheck className="size-10 text-green-500" strokeWidth={1.75} />
       <p className="mt-3.5 text-sm leading-5 font-medium text-[#475569]">
-        {t('pricing.payment.scanned')}
+        {t(
+          retryBlocked
+            ? 'pricing.payment.retry_blocked'
+            : 'pricing.payment.scanned'
+        )}
       </p>
       {onRefresh && (
         <button
@@ -184,7 +202,7 @@ function FailedPayment({
   onRetry,
 }: {
   message: string;
-  onRetry: () => void;
+  onRetry?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -202,13 +220,15 @@ function FailedPayment({
       <p className="mt-[13px] max-w-[260px] text-center text-[13px] leading-5 font-medium text-[#475569]">
         {message}
       </p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-auto h-9 w-full max-w-[260px] rounded-[8px] bg-foreground text-sm font-medium text-[#fafafa]"
-      >
-        {t('pricing.payment.retry')}
-      </button>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-auto h-9 w-full max-w-[260px] rounded-[8px] bg-foreground text-sm font-medium text-[#fafafa]"
+        >
+          {t('pricing.payment.retry')}
+        </button>
+      )}
     </div>
   );
 }

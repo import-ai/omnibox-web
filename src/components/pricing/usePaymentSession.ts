@@ -21,9 +21,18 @@ type Issue =
   | 'query'
   | 'unavailable'
   | 'cancel'
+  | 'checkout_failed'
+  | 'checkout_canceled'
+  | 'checkout_settlement'
   | 'failed'
   | 'fulfillment_failed';
-type State = { session?: Session; issue?: Issue; pap?: Signup };
+type State = {
+  scanned?: boolean;
+  retryBlocked?: boolean;
+  session?: Session;
+  issue?: Issue;
+  pap?: Signup;
+};
 
 function usable(value: Code) {
   return !!value?.code && Date.parse(value.expires_at) > Date.now();
@@ -33,12 +42,13 @@ export function usePaymentSession(
   namespaceId: string,
   enabled: boolean,
   auto: boolean,
-  onPaid: () => void
+  onPaid: () => void,
+  selection = ''
 ) {
   const [generation, restart] = useState(0);
   const key = useMemo(
-    () => ({ namespaceId, enabled, auto, generation }),
-    [namespaceId, enabled, auto, generation]
+    () => ({ namespaceId, enabled, auto, selection, generation }),
+    [namespaceId, enabled, auto, selection, generation]
   );
   const [state, setState] = useState<State & { key: typeof key }>({ key });
   const paid = useRef(onPaid);
@@ -54,6 +64,8 @@ export function usePaymentSession(
     let refreshing = false;
     let polling = false;
     let canceling = false;
+    let scanned = false;
+    let retryBlocked = false;
     let errors = 0;
     let issue: Issue | undefined;
     let session: Session | undefined;
@@ -61,7 +73,8 @@ export function usePaymentSession(
     let timer: ReturnType<typeof setTimeout>;
     let refreshTimer: ReturnType<typeof setTimeout>;
     const publish = () => {
-      if (!stopped) setState({ key, session, issue, pap });
+      if (!stopped)
+        setState({ key, session, issue, pap, scanned, retryBlocked });
     };
     const finish = () => {
       stopped = true;
@@ -70,7 +83,8 @@ export function usePaymentSession(
     };
 
     async function refresh() {
-      if (!session || stopped || refreshing || pap?.status || issue) return;
+      if (!session || stopped || refreshing || scanned || pap?.status || issue)
+        return;
       clearTimeout(refreshTimer);
       const remaining = Date.parse(session.expires_at) - Date.now();
       if (remaining > DAY) {
@@ -96,7 +110,7 @@ export function usePaymentSession(
           Math.max(60000, Date.parse(next.expires_at) - Date.now() - DAY)
         );
       } catch {
-        issue = 'refresh';
+        if (!scanned) issue = 'refresh';
       } finally {
         refreshing = false;
         publish();
@@ -124,7 +138,28 @@ export function usePaymentSession(
           paid.current();
           return;
         }
-        if (auto && pap?.status !== 'completed') {
+        // A mobile event is not proof of settlement. Keep polling even
+        // after a cancellation in case a confirmed payment arrives late.
+        if (result.status === 'paying' || result.status === 'failed') {
+          scanned = true;
+          clearTimeout(refreshTimer);
+          if (result.status === 'failed') {
+            issue =
+              result.reason === 'fulfillment_failed'
+                ? 'checkout_settlement'
+                : result.reason === 'canceled'
+                  ? 'checkout_canceled'
+                  : 'checkout_failed';
+          } else if (issue !== 'cancel') {
+            issue = undefined;
+          }
+          publish();
+        }
+        if (
+          auto &&
+          pap?.status !== 'completed' &&
+          issue !== 'checkout_settlement'
+        ) {
           const next: Signup = await http.get(signup + '/' + id, options);
           if (stopped) return;
           if (next.status) {
@@ -137,9 +172,11 @@ export function usePaymentSession(
               issue =
                 next.status === 'fulfillment_failed'
                   ? 'fulfillment_failed'
-                  : 'failed';
+                  : next.status === 'canceled'
+                    ? 'checkout_canceled'
+                    : 'failed';
               finish();
-              setState({ key, session, issue, pap });
+              setState({ key, session, issue, pap, scanned, retryBlocked });
               return;
             }
             if (issue !== 'cancel' || next.status !== 'signing')
@@ -177,7 +214,11 @@ export function usePaymentSession(
             return;
           }
         }
-        const next: Session = await http.post(sessions, undefined, options);
+        const next: Session = await http.post(
+          sessions,
+          { track: true },
+          options
+        );
         if (stopped) return;
         if (!next?.session_id || !usable(next))
           throw new Error('Invalid session');
@@ -216,13 +257,44 @@ export function usePaymentSession(
       }
     }
 
+    async function prepareRetry() {
+      if (!session || canceling || stopped) return;
+      canceling = true;
+      try {
+        const response = await http.post(
+          sessions + '/' + session.session_id + '/retry',
+          undefined,
+          options
+        );
+        if (stopped) return;
+        if (response.can_retry === true) {
+          finish();
+          restart(n => n + 1);
+          return;
+        }
+      } catch {
+        // An uncertain close must never start a second payment.
+      } finally {
+        canceling = false;
+      }
+      retryBlocked = true;
+      publish();
+      void poll();
+    }
+
     function resume() {
       if (document.hidden || stopped) return;
       void poll();
       void refresh();
     }
     action.current = () => {
-      if (!session || issue === 'failed' || issue === 'fulfillment_failed') {
+      if (issue === 'fulfillment_failed' || issue === 'checkout_settlement')
+        return;
+      if (
+        !session ||
+        issue === 'failed' ||
+        (pap?.status === 'canceled' && issue === 'checkout_canceled')
+      ) {
         restart(n => n + 1);
         return;
       }
@@ -231,7 +303,8 @@ export function usePaymentSession(
         errors = 0;
         publish();
         resume();
-      } else void cancel();
+      } else if (pap?.status === 'signing') void cancel();
+      else if (scanned) void prepareRetry();
     };
     // Defer the write until React has settled the mount and selection.
     const start = setTimeout(create, 150);
@@ -247,12 +320,16 @@ export function usePaymentSession(
   }, [key, namespaceId, auto, enabled]);
 
   const current: State = enabled && state.key === key ? state : {};
-  const { session, issue, pap } = current;
+  const { session, issue, pap, scanned, retryBlocked } = current;
   const locked =
-    !!pap?.status && issue !== 'failed' && issue !== 'fulfillment_failed';
+    (!!pap?.status || !!scanned) &&
+    issue !== 'failed' &&
+    pap?.status !== 'canceled';
   return {
     issue,
     locked,
+    retryBlocked,
+    canRefresh: (pap?.status === 'signing' || (!!scanned && !auto)) && !issue,
     pap,
     code:
       !issue && !locked && session && usable(session)

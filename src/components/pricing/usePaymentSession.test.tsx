@@ -14,8 +14,8 @@ const get = jest.mocked(http.get),
 const paid = jest.fn();
 let root: Root;
 let value: ReturnType<typeof usePaymentSession>;
-function Probe({ auto = false, active = true }) {
-  value = usePaymentSession('ns', active, auto, paid);
+function Probe({ auto = false, active = true, selection = '' }) {
+  value = usePaymentSession('ns', active, auto, paid, selection);
   return null;
 }
 async function tick(ms = 1500) {
@@ -119,4 +119,79 @@ it('recovers queries on the original session after network errors', async () => 
   await act(async () => value.retry());
   expect(paid).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('hides the QR on scan and honors a late settlement after cancellation', async () => {
+  get
+    .mockResolvedValueOnce({ paid: false, status: 'paying' })
+    .mockResolvedValueOnce({
+      paid: false,
+      status: 'failed',
+      reason: 'canceled',
+    })
+    .mockResolvedValue({ paid: true, order_id: 'paid' });
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  expect(value.locked).toBe(true);
+  expect(value.code).toBeUndefined();
+  await tick();
+  expect(value.issue).toBe('checkout_canceled');
+  await tick(4500);
+  expect(paid).toHaveBeenCalledTimes(1);
+});
+
+it('does not restart until the server confirms retirement', async () => {
+  get.mockResolvedValue({ paid: false, status: 'failed', reason: 'failed' });
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  expect(value.issue).toBe('checkout_failed');
+  post.mockResolvedValueOnce({ can_retry: false });
+  await act(async () => {
+    value.retry();
+    value.retry();
+  });
+  expect(value.retryBlocked).toBe(true);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1][0]).toBe('payments/sessions/id/retry');
+  post
+    .mockResolvedValueOnce({ can_retry: true })
+    .mockResolvedValueOnce(session('replacement'));
+  get.mockResolvedValue({ status: 'waiting', paid: false });
+  await act(async () => value.retry());
+  await tick(150);
+  expect(value.code).toBe('replacement');
+});
+
+it('never treats a fulfillment issue as permission to pay again', async () => {
+  get.mockResolvedValue({
+    status: 'failed',
+    reason: 'fulfillment_failed',
+    paid: false,
+  });
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  expect(value.issue).toBe('checkout_settlement');
+  await act(async () => value.retry());
+  await tick();
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(value.locked).toBe(true);
+});
+
+it('ignores a previous selection scan while a replacement QR is active', async () => {
+  let deliver!: (s: unknown) => void;
+  get.mockReturnValueOnce(
+    new Promise(r => {
+      deliver = r;
+    })
+  );
+  post
+    .mockResolvedValueOnce(session('old'))
+    .mockResolvedValueOnce({ ...session('new'), session_id: 'other' });
+  await act(async () => root.render(<Probe selection="year" />));
+  await tick(150);
+  await act(async () => root.render(<Probe selection="quarter" />));
+  await tick(150);
+  await act(async () => deliver({ paid: false, status: 'paying' }));
+  expect(value.code).toBe('new');
+  expect(value.locked).toBe(false);
 });

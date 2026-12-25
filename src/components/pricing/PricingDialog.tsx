@@ -132,7 +132,13 @@ export function PricingDialogBody({
       app.fire('namespaces_refetch');
       void refresh({ force: true });
       showPricingSuccess();
-    }
+    },
+    JSON.stringify([
+      quote?.order.items,
+      discount?.code,
+      discount?.amount,
+      quote?.total,
+    ])
   );
   const amount =
     session.pap?.amount != null
@@ -162,7 +168,13 @@ export function PricingDialogBody({
         : !namespace?.tier && checkout.products
           ? 'create'
           : session.issue;
-  const failed = issue === 'failed' || issue === 'fulfillment_failed';
+  const settlementIssue =
+    issue === 'fulfillment_failed' || issue === 'checkout_settlement';
+  const failed =
+    settlementIssue ||
+    issue === 'failed' ||
+    issue === 'checkout_failed' ||
+    issue === 'checkout_canceled';
   const locked = session.locked;
   const payLabelKey =
     tab === 'addon'
@@ -407,16 +419,14 @@ export function PricingDialogBody({
                         ? 'paying'
                         : paymentPhase
                   }
+                  retryDisabled={settlementIssue}
+                  retryBlocked={session.retryBlocked}
                   failureMessage={
                     failed ? t('pricing.payment.qr_' + issue) : paymentMessage
                   }
                   blocked={addonUnselected}
                   autoRenewal={autoRenewal}
-                  onRefresh={
-                    session.pap?.status === 'signing'
-                      ? session.retry
-                      : undefined
-                  }
+                  onRefresh={session.canRefresh ? session.retry : undefined}
                   onRetry={() => {
                     setPaymentPhase('idle');
                     if (!ready) checkout.retry();
