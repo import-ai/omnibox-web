@@ -258,6 +258,10 @@ request.interceptors.response.use(
       ) {
         // @ts-ignore
         errorMessage = err.response.data.message;
+      } else if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
+        errorMessage = i18next.t('request.timeout');
+      } else if (err.code === 'ERR_NETWORK') {
+        errorMessage = i18next.t('request.network_error');
       } else {
         switch (err.status) {
           case 400:
