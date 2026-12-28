@@ -2070,6 +2070,8 @@
     }
   },
   "pricing": {
+    "contact_owner": "Please contact the namespace owner to make a purchase.",
+    "permission_failed": "Unable to check namespace permissions. Please try again later.",
     "remaining": "Kibble left",
     "tabs": {
       "upgrade": "Upgrade to Premium",
@@ -2182,6 +2184,29 @@
       "alipay_pay": "Alipay",
       "browser_unavailable": "Not available in this mobile browser",
       "link_failed": "Alipay could not be opened",
+      "h5": {
+        "opening": "Opening WeChat…",
+        "owner_only": "Only the namespace owner can start a monthly subscription.",
+        "existing": "A monthly subscription is active or pending. Check its status before trying again.",
+        "unavailable": "WeChat Pay is unavailable here. Open pricing on a computer and scan the code with WeChat.",
+        "unknown": "We could not confirm the order. Check your WeChat payment history before trying again.",
+        "launched": "If WeChat did not open, check that it is installed. Return here after payment to confirm the result.",
+        "returned": "Check the result of your recent monthly subscription payment.",
+        "link_error": "WeChat Pay could not be opened. Check the original order before trying again.",
+        "check_error": "We could not confirm your payment. Check again later and do not pay twice.",
+        "checking": "Checking payment…",
+        "confirm": "Check payment status",
+        "pending": "Payment has not been confirmed yet. If you have paid, check again later.",
+        "changed": "The order total is now {{amount}}. Review the new amount before continuing.",
+        "resume": "{{amount}} · Continue with WeChat",
+        "closed": "This order was closed without payment.",
+        "refunded": "A refund was recorded. Check your WeChat payment history and do not pay again.",
+        "settlement_error": "Payment received, but benefits could not be applied. Contact support instead of paying again.",
+        "processing": "Payment received. Your benefits are being applied. Do not pay again.",
+        "signing": "First payment received. We are checking your auto-renewal status. Do not pay again.",
+        "unsigned": "First payment received. Auto-renewal is not active.",
+        "alipay_error": "Alipay could not be opened. Try again later."
+      },
       "auto_unavailable": "Auto-renewal is not available",
       "auto_agreement": "Auto-renewal agreement",
       "terms": "Terms",

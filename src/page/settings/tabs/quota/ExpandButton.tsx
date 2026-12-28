@@ -15,7 +15,7 @@ export function ExpandButton({ namespaceId }: ExpandButtonProps) {
 
   const currentNamespace = data.find(item => item.id === namespaceId);
 
-  if (!currentNamespace || !currentNamespace.is_owner) {
+  if (!currentNamespace) {
     return <div className="h-1" />;
   }
 

@@ -1,9 +1,10 @@
 import { Check } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { WeChatIcon } from '@/assets/icons/Wechat';
 import alipayIcon from '@/assets/pricing/alipay.svg';
+import { Spinner } from '@/components/ui/Spinner';
 import { cn } from '@/lib/utils';
 
 import { formatYuan } from './catalog';
@@ -12,6 +13,8 @@ import {
   type H5PayMethodNote,
   h5PayMethodStates,
 } from './h5PayMethods';
+import { usePricing } from './pricingContext';
+import type { WechatCheckout } from './wechatH5';
 
 const LEGAL_LINKS = [
   {
@@ -45,14 +48,17 @@ export function PaymentSheet({
   canPay,
   autoRenewal,
   onAlipayPay,
+  onWechatPay,
 }: {
   title: string;
   amount: number;
   canPay: boolean;
   autoRenewal: boolean;
   onAlipayPay?: () => Promise<void> | void;
+  onWechatPay?: () => Promise<WechatCheckout>;
 }) {
   const { t } = useTranslation();
+  const { showWechatCheckout } = usePricing();
   const availability = useMemo(
     () =>
       h5PayMethodStates(
@@ -65,8 +71,53 @@ export function PaymentSheet({
     availability.selected
   );
   const [submitting, setSubmitting] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const inFlight = useRef(false);
+  useEffect(
+    () => () => {
+      inFlight.current = false;
+    },
+    []
+  );
   const selected = availability.methods.find(item => item.method === method);
-  const payable = Boolean(selected && !selected.disabled && canPay);
+  const pay = method === 'wechat' ? onWechatPay : onAlipayPay;
+  const payable = Boolean(
+    selected && !selected.disabled && canPay && pay && failure !== 'unknown'
+  );
+
+  async function submit() {
+    if (!payable || !pay || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    setFailure(undefined);
+    try {
+      const checkout = await pay();
+      if (checkout && inFlight.current) showWechatCheckout(checkout);
+    } catch (error) {
+      if (!inFlight.current) return;
+      const response = (
+        error as {
+          response?: { status?: number; data?: { code?: string } };
+        }
+      )?.response;
+      if (method === 'wechat') {
+        const code = String(response?.data?.code ?? '').toUpperCase();
+        if (code === 'USER_NOT_OWNER') setFailure('owner_only');
+        else if (code === 'AUTO_RENEWAL_ALREADY_EXISTS') setFailure('existing');
+        else
+          setFailure(
+            response?.status && response.status < 500
+              ? 'unavailable'
+              : 'unknown'
+          );
+      } else if (!response) {
+        setFailure('alipay_error');
+      }
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  }
   const hero =
     autoRenewal && Number.isInteger(amount)
       ? `¥ ${amount}`
@@ -93,7 +144,7 @@ export function PaymentSheet({
             <MethodRow
               key={item.method}
               method={item.method}
-              disabled={item.disabled}
+              disabled={item.disabled || submitting}
               note={item.note ? t(NOTE_KEY[item.note]) : undefined}
               selected={item.method === method}
               label={t(
@@ -101,27 +152,37 @@ export function PaymentSheet({
                   ? 'pricing.payment.wechat_pay'
                   : 'pricing.payment.alipay_pay'
               )}
-              onSelect={() => setMethod(item.method)}
+              onSelect={() => {
+                if (method === item.method) return;
+                setFailure(undefined);
+                setMethod(item.method);
+              }}
             />
           ))}
         </div>
       </div>
+      {(failure || !pay) && (
+        <p
+          role="alert"
+          className="mt-2 text-center text-xs leading-5 text-destructive"
+        >
+          {t('pricing.payment.h5.' + (failure ?? 'unavailable'))}
+        </p>
+      )}
       <button
         type="button"
         disabled={!payable || submitting}
+        aria-busy={submitting}
         data-pricing-pay-method={payable ? method : undefined}
-        onClick={() => {
-          if (method !== 'alipay' || !onAlipayPay || submitting) return;
-          setSubmitting(true);
-          Promise.resolve(onAlipayPay())
-            .catch(() => undefined)
-            .finally(() => setSubmitting(false));
-        }}
+        onClick={submit}
         className="mt-6 flex h-12 w-full items-center justify-center rounded-[30px] bg-[#0a0a0a] text-base leading-normal font-semibold text-[#fafafa] disabled:opacity-40"
       >
-        {t('pricing.payment.pay', {
-          amount: formatYuan(amount),
-        })}
+        {submitting && <Spinner className="mr-2" aria-hidden="true" />}
+        {submitting && method === 'wechat'
+          ? t('pricing.payment.h5.opening')
+          : t('pricing.payment.pay', {
+              amount: formatYuan(amount),
+            })}
       </button>
       <div className="mt-3.5 flex items-center justify-center gap-1.5 text-xs leading-[17px] font-normal">
         {LEGAL_LINKS.map(link => (

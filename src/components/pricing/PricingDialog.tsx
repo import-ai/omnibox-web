@@ -39,6 +39,7 @@ import { type PricingDismissReason, usePricing } from './pricingContext';
 import { PromoField } from './PromoField';
 import { useCheckoutQuote } from './useCheckoutQuote';
 import { usePaymentSession } from './usePaymentSession';
+import { startWechatH5Payment } from './wechatH5';
 
 export function PricingDialog() {
   const { request, hidePricing } = usePricing();
@@ -70,7 +71,9 @@ export function PricingDialogBody({
       ? 'motion-safe:slide-in-from-left-2'
       : 'motion-safe:slide-in-from-right-2'
   );
-  const [planId, setPlanId] = useState<UpgradePlanId>('yearly');
+  const [planId, setPlanId] = useState<UpgradePlanId>(
+    request.initialPlan ?? 'yearly'
+  );
   const app = useApp();
   const origin = usePublicSiteOrigin();
   const [desktop, setDesktop] = useState(
@@ -507,6 +510,22 @@ export function PricingDialogBody({
                 amount={amount}
                 canPay={tab === 'upgrade' || amount > 0}
                 autoRenewal={autoRenewal}
+                onWechatPay={
+                  autoRenewal &&
+                  quote?.auto &&
+                  preview &&
+                  window.location.protocol === 'https:' &&
+                  !/micromessenger/i.test(navigator.userAgent)
+                    ? () =>
+                        startWechatH5Payment({
+                          namespaceId: request.namespaceId,
+                          quote,
+                          preview,
+                          promotionCode,
+                          entry: request.entry,
+                        })
+                    : undefined
+                }
                 onAlipayPay={() => {
                   const returnUrl = new URL(window.location.href);
                   returnUrl.searchParams.set('payment_method', 'alipay');

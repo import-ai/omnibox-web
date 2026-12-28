@@ -18,11 +18,7 @@ export function UpgradeButton() {
 
   const currentNamespace = data.find(item => item.id === namespaceId);
 
-  if (
-    !currentNamespace ||
-    currentNamespace.tier !== NamespaceTier.BASIC ||
-    !currentNamespace.is_owner
-  ) {
+  if (!currentNamespace || currentNamespace.tier !== NamespaceTier.BASIC) {
     return null;
   }
 

@@ -22,10 +22,6 @@ interface UpgradeUsageTooltipProps {
 
 interface UpgradeActionButtonProps {
   namespaceId?: string;
-  hasPermission?: boolean;
-  disabledReason?: string;
-  /** Keep the button clickable for members and route the press to a paywall. */
-  onDeniedPress?: () => void;
   className?: string;
   labelKey?: string;
   trackName?: string;
@@ -67,9 +63,6 @@ export function UpgradeUsageTooltip({
 
 export function UpgradeActionButton({
   namespaceId,
-  hasPermission = true,
-  disabledReason,
-  onDeniedPress,
   className = 'text-sm h-5',
   labelKey = 'namespace.upgrade',
   trackName,
@@ -80,10 +73,6 @@ export function UpgradeActionButton({
   const { showPricing } = usePricing();
 
   const handleClick = () => {
-    if (!hasPermission) {
-      onDeniedPress?.();
-      return;
-    }
     if (!namespaceId) {
       return;
     }
@@ -96,7 +85,7 @@ export function UpgradeActionButton({
     });
   };
 
-  const button = (
+  return (
     <Button
       type="button"
       variant="default"
@@ -104,24 +93,8 @@ export function UpgradeActionButton({
       className={className}
       trackName={trackName}
       onClick={handleClick}
-      disabled={!hasPermission && !onDeniedPress}
     >
       {t(labelKey)}
     </Button>
-  );
-
-  if (hasPermission || !disabledReason || onDeniedPress) {
-    return button;
-  }
-
-  return (
-    <Tooltip delayDuration={0}>
-      <TooltipTrigger asChild>
-        <span className="inline-flex text-muted-foreground cursor-pointer">
-          {button}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{disabledReason}</TooltipContent>
-    </Tooltip>
   );
 }

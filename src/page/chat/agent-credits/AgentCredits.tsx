@@ -1,13 +1,11 @@
 import { useTranslation } from 'react-i18next';
 
-import { usePaywall } from '@/components/paywall/paywallContext';
 import {
   UpgradeActionButton,
   UpgradeUsageTooltip,
 } from '@/components/upgrade-action-button';
 import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { NamespaceTier } from '@/interface';
-import { useNamespaceRole } from '@/lib/useNamespaceRole.ts';
 import { cn } from '@/lib/utils';
 import type { AgentCreditsResponseDto } from '@/page/chat/agent-credits/useAgentCredits';
 
@@ -21,14 +19,8 @@ export function AgentCredits({
   compact?: boolean;
 }) {
   const { t } = useTranslation();
-  const { showPaywall } = usePaywall();
   const { namespace } = useNamespaceInfo(namespaceId);
-  const { role, loading: roleLoading } = useNamespaceRole(namespaceId);
   const tier = namespace?.tier ?? NamespaceTier.BASIC;
-  const isOwner = namespace?.is_owner ?? role === 'owner';
-  // The role request resolves after the first render; until then the button
-  // must not treat an owner as a member and offer the contact-owner copy.
-  const ownerResolved = namespace?.is_owner !== undefined || !roleLoading;
   const labelKey =
     tier === NamespaceTier.PREMIUM
       ? 'chat.agent_credits.buy_button'
@@ -60,19 +52,6 @@ export function AgentCredits({
       )}
       <UpgradeActionButton
         namespaceId={namespaceId}
-        hasPermission={isOwner}
-        disabledReason={t('chat.agent_credits.not_owner')}
-        onDeniedPress={
-          ownerResolved
-            ? () =>
-                showPaywall('credits_limit', {
-                  namespaceId,
-                  tier,
-                  isOwner,
-                  trigger: 'chat_agent_credits',
-                })
-            : undefined
-        }
         className="h-5 shrink-0 bg-blue-500 text-sm text-white hover:bg-blue-600"
         labelKey={labelKey}
         trackName="chat_plan_upgrade"

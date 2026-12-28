@@ -8,6 +8,7 @@ export type PaymentPhase = 'idle' | 'paying' | 'failed';
 export type ScrollArrow = 'left' | 'right' | null;
 
 export interface PricingRequest {
+  initialPlan?: UpgradePlanId;
   id: number;
   namespaceId: string;
   tab: PricingTab;
@@ -16,6 +17,7 @@ export interface PricingRequest {
 }
 
 export interface ShowPricingOptions {
+  initialPlan?: UpgradePlanId;
   namespaceId: string;
   tab?: PricingTab;
   entry?: string;

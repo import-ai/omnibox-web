@@ -31,7 +31,7 @@ import { SettingButton } from '@/page/settings/SettingButton';
 import { useSidebarStore } from '@/page/sidebar/store';
 import { Logout } from '@/page/user/Logout';
 
-import { getPricingEntryVariant } from '../pricingEntry';
+import { canCreateNamespace, getPricingEntryVariant } from '../pricingEntry';
 import Generate from './Generate';
 import { InviteButton } from './InviteButton';
 import { NamespaceList } from './NamespaceList';
@@ -161,9 +161,11 @@ export function Switcher(props: IProps) {
               />
             </div>
             <DropdownMenuSeparator className="mx-0" />
-            <DropdownMenuLabel className="p-0">
-              <Generate onCloseDropdown={() => setDropdownOpen(false)} />
-            </DropdownMenuLabel>
+            {canCreateNamespace(commercial) && (
+              <DropdownMenuLabel className="p-0">
+                <Generate onCloseDropdown={() => setDropdownOpen(false)} />
+              </DropdownMenuLabel>
+            )}
             <DropdownMenuLabel className="p-0">
               <Logout />
             </DropdownMenuLabel>

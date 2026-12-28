@@ -1,7 +1,11 @@
-/** @jest-environment jsdom */
+/**
+ * @jest-environment jsdom
+ * @jest-environment-options {"url":"https://app.example.org/"}
+ */
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import { TextEncoder } from 'util';
 
 import { invalidateNamespaceInfo } from '@/hooks/useNamespaceInfo';
@@ -12,13 +16,20 @@ import { PaymentPanel } from './PaymentPanel';
 import { usePricing } from './pricingContext';
 import { PricingDialogBody } from './PricingDialog';
 import { PricingProvider } from './PricingProvider';
+import * as wechatH5 from './wechatH5';
 
 Object.assign(globalThis, { TextEncoder });
+
+jest.mock('sonner', () => ({
+  toast: { info: jest.fn(), error: jest.fn() },
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: { amount?: string }) =>
-      values?.amount && key !== 'pricing.payment.auto_amount_label'
+      values?.amount &&
+      !key.startsWith('pricing.payment.h5.') &&
+      key !== 'pricing.payment.auto_amount_label'
         ? `${values.amount} · pay`
         : key,
     i18n: { language: 'zh-CN' },
@@ -48,8 +59,10 @@ jest.mock('@/hooks/publicSiteContext', () => ({
 }));
 jest.mock('@/lib/request', () => ({
   http: {
-    get: jest.fn(async (path: string) =>
-      path.startsWith('products?')
+    get: jest.fn(async (path: string) => {
+      if (path === 'namespaces/namespace-a/me')
+        return { namespace_id: 'namespace-a', user_id: 'buyer', role: 'owner' };
+      return path.startsWith('products?')
         ? [
             {
               id: 'p',
@@ -94,8 +107,8 @@ jest.mock('@/lib/request', () => ({
               ],
             },
           ]
-        : []
-    ),
+        : [];
+    }),
     post: jest.fn(
       async (
         path: string,
@@ -199,6 +212,7 @@ describe('PricingDialog', () => {
   let root: Root;
 
   beforeEach(() => {
+    localStorage.setItem('uid', 'buyer');
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -207,6 +221,122 @@ describe('PricingDialog', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    localStorage.removeItem('uid');
+  });
+
+  describe('purchase access', () => {
+    const owner = {
+      namespace_id: 'namespace-a',
+      user_id: 'buyer',
+      role: 'owner',
+    };
+    const get = jest.mocked(http.get);
+    function Entries() {
+      const { showPricing } = usePricing();
+      return (
+        <>
+          <button
+            onClick={() =>
+              showPricing({ namespaceId: 'namespace-a', tab: 'upgrade' })
+            }
+          >
+            upgrade
+          </button>
+          <button
+            onClick={() =>
+              showPricing({ namespaceId: 'namespace-b', tab: 'addon' })
+            }
+          >
+            addon
+          </button>
+        </>
+      );
+    }
+    beforeEach(async () => {
+      jest.clearAllMocks();
+      await act(async () =>
+        root.render(
+          <PricingProvider>
+            <Entries />
+          </PricingProvider>
+        )
+      );
+    });
+
+    function expectBlocked() {
+      expect(container.textContent).toBe('upgradeaddon');
+      expect(get.mock.calls.every(([path]) => path.endsWith('/me'))).toBe(true);
+      expect(http.post).not.toHaveBeenCalled();
+      expect(track).not.toHaveBeenCalled();
+    }
+
+    it.each(['member', 'admin'])(
+      'only shows one notice for repeated %s clicks',
+      async role => {
+        get.mockResolvedValueOnce({ ...owner, role });
+        const button = container.querySelector('button')!;
+        await act(async () => {
+          button.click();
+          button.click();
+        });
+        expect(get).toHaveBeenCalledTimes(1);
+        expect(toast.info).toHaveBeenCalledTimes(1);
+        expect(toast.info).toHaveBeenCalledWith('pricing.contact_owner', {
+          id: 'pricing-access',
+          position: 'bottom-right',
+          duration: 3000,
+        });
+        expectBlocked();
+      }
+    );
+
+    it('does not open on a late owner response after selecting another namespace', async () => {
+      let resolve!: (value: typeof owner) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise(done => {
+            resolve = done;
+          })
+      );
+      const [upgrade, addon] = container.querySelectorAll('button');
+      await act(async () => upgrade.click());
+      expectBlocked();
+      get.mockResolvedValueOnce({
+        ...owner,
+        namespace_id: 'namespace-b',
+        role: 'member',
+      });
+      await act(async () => addon.click());
+      await act(async () => resolve(owner));
+      expect(toast.info).toHaveBeenCalledTimes(1);
+      expectBlocked();
+    });
+
+    it('ignores an owner response after switching accounts', async () => {
+      get.mockResolvedValueOnce(owner);
+      await act(async () => {
+        container.querySelector('button')!.click();
+        localStorage.setItem('uid', 'another-user');
+      });
+      expect(toast.info).not.toHaveBeenCalled();
+      expectBlocked();
+    });
+
+    it('fails closed on unknown permissions and checks again on retry', async () => {
+      const button = container.querySelector('button')!;
+      get.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => button.click());
+      expect(toast.error).toHaveBeenCalledWith(
+        'pricing.permission_failed',
+        expect.objectContaining({ position: 'bottom-right' })
+      );
+      get.mockResolvedValueOnce({ ...owner, namespace_id: 'wrong' });
+      await act(async () => button.click());
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expectBlocked();
+      await act(async () => button.click());
+      expect(container.textContent).toContain('¥ 415.77');
+    });
   });
 
   async function renderDialog() {
@@ -415,6 +545,303 @@ describe('PricingDialog', () => {
     await act(async () => card('pricing.plans.yearly_price')?.click());
     expect(agreement()).toBeNull();
     expect(container.textContent).not.toContain('pricing.payment.wechat_sign');
+  });
+
+  describe('mobile browser subscription checkout', () => {
+    const pap = 'payments/wechat/pap';
+    const transaction = {
+      order_id: 'one',
+      auto_renewal_id: 'contract',
+      mweb_url: 'https://wx.tenpay.com/checkout?prepay_id=one',
+    };
+    const order = {
+      id: 'one',
+      namespace_id: 'namespace-a',
+      currency: 'CNY',
+      amount: 4000,
+      status: 'pending',
+    };
+    const paid = { ...order, status: 'paid', processing_status: 'processed' };
+    const get = jest.mocked(http.get);
+    const post = jest.mocked(http.post);
+    const pay = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-pricing-pay-method="wechat"]'
+      )!;
+    const byText = (value: string) =>
+      Array.from(container.querySelectorAll('button')).find(
+        btn => btn.textContent === value
+      )!;
+    const confirm = () => byText('pricing.payment.h5.confirm');
+    const resume = () => byText('pricing.payment.h5.resume');
+    function OpenSubscription() {
+      const { showPricing } = usePricing();
+      return (
+        <button
+          onClick={() =>
+            showPricing({
+              namespaceId: 'namespace-a',
+              initialPlan: 'monthly_auto',
+            })
+          }
+        >
+          open
+        </button>
+      );
+    }
+    async function open() {
+      await act(async () =>
+        root.render(
+          <PricingProvider>
+            <OpenSubscription />
+          </PricingProvider>
+        )
+      );
+      await act(async () => byText('open').click());
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('footer button')!.click()
+      );
+    }
+    async function launch() {
+      await open();
+      post.mockResolvedValueOnce(transaction);
+      get.mockResolvedValueOnce(order);
+      await act(async () => pay().click());
+    }
+    beforeEach(() => {
+      jest.clearAllMocks();
+      localStorage.setItem('uid', 'buyer');
+      localStorage.setItem('token', 'local-test-only');
+      jest.spyOn(wechatH5, 'openWechatLink').mockReturnValue(true);
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+      localStorage.clear();
+      window.history.replaceState(null, '', '/');
+    });
+
+    it.each(['iPhone Safari', 'Android Chrome'])(
+      'launches the signed-up H5 order only once on %s',
+      async ua => {
+        jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
+        await open();
+        expect(pay().disabled).toBe(false);
+        expect(
+          container.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1]
+            .disabled
+        ).toBe(true);
+        let resolve!: (value: typeof transaction) => void;
+        post.mockImplementationOnce(
+          () =>
+            new Promise(done => {
+              resolve = done;
+            })
+        );
+        get.mockResolvedValueOnce(order);
+        const submit = pay();
+        await act(async () => {
+          submit.click();
+          submit.click();
+        });
+        expect(submit.disabled).toBe(true);
+        expect(submit.textContent).toContain('pricing.payment.h5.opening');
+        expect(
+          post.mock.calls.filter(([url]) => url === pap + '/transactions/h5')
+        ).toHaveLength(1);
+        await act(async () => resolve(transaction));
+        expect(wechatH5.openWechatLink).toHaveBeenCalledTimes(1);
+        expect(wechatH5.openWechatLink).toHaveBeenCalledWith(
+          expect.objectContaining({
+            order: expect.objectContaining({
+              orderId: 'one',
+              renewalId: 'contract',
+              amount: 4000,
+            }),
+            link: expect.objectContaining({
+              href: expect.stringContaining('https://wx.tenpay.com/'),
+            }),
+          })
+        );
+        expect(confirm()).toBeTruthy();
+        expect(
+          get.mock.calls.filter(([url]) => url.includes('/query/'))
+        ).toHaveLength(0);
+      }
+    );
+
+    it('does not launch MWEB inside the WeChat browser', async () => {
+      jest
+        .spyOn(navigator, 'userAgent', 'get')
+        .mockReturnValue('MicroMessenger/8.0');
+      await open();
+      expect(pay()).toBeNull();
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'pricing.payment.h5.unavailable'
+      );
+      expect(wechatH5.openWechatLink).not.toHaveBeenCalled();
+    });
+
+    it('displays a failed launch instead of silently discarding a rejected request', async () => {
+      await open();
+      post.mockRejectedValueOnce(new Error('Timed out'));
+      const submit = pay();
+      await act(async () => submit.click());
+      expect(submit.disabled).toBe(true);
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[role="radio"]')!.click();
+        submit.click();
+      });
+      expect(submit.disabled).toBe(true);
+      expect(
+        post.mock.calls.filter(([url]) => url === pap + '/transactions/h5')
+      ).toHaveLength(1);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'pricing.payment.h5.unknown'
+      );
+      expect(wechatH5.openWechatLink).not.toHaveBeenCalled();
+    });
+
+    it('restores an order without querying the gateway on redirect, and resumes only the original order', async () => {
+      await launch();
+      await act(async () => root.render(null));
+      window.history.replaceState(
+        null,
+        '',
+        '/namespace-a/chat?wechat_h5_order=one'
+      );
+      get.mockClear();
+      await act(async () =>
+        root.render(<PricingProvider>app</PricingProvider>)
+      );
+      expect(confirm()).toBeTruthy();
+      expect(get).not.toHaveBeenCalled();
+      get.mockResolvedValueOnce(order);
+      await act(async () => confirm().click());
+      expect(get).toHaveBeenCalledWith(pap + '/query/one', expect.anything());
+      expect(container.textContent).toContain('pricing.payment.h5.pending');
+      get.mockResolvedValueOnce(order);
+      post.mockResolvedValueOnce(transaction);
+      await act(async () => resume().click());
+      expect(post).toHaveBeenLastCalledWith(
+        pap + '/transactions/h5/one',
+        {},
+        expect.anything()
+      );
+      expect(wechatH5.openWechatLink).toHaveBeenCalledTimes(2);
+      expect(
+        post.mock.calls.filter(([url]) => url === pap + '/transactions/h5')
+      ).toHaveLength(1);
+    });
+
+    it('does not charge again when the order settles before a second launch, and waits for its own agreement', async () => {
+      jest.useFakeTimers();
+      await launch();
+      get.mockResolvedValueOnce({ ...paid, processing_status: 'pending' });
+      await act(async () => resume().click());
+      expect(container.textContent).toContain('pricing.payment.h5.processing');
+      expect(resume()).toBeUndefined();
+      expect(wechatH5.openWechatLink).toHaveBeenCalledTimes(1);
+      get
+        .mockResolvedValueOnce(paid)
+        .mockResolvedValueOnce({ id: 'other', status: 'active' });
+      await act(async () => jest.advanceTimersByTimeAsync(1500));
+      expect(container.textContent).toContain('pricing.payment.h5.signing');
+      get
+        .mockResolvedValueOnce(paid)
+        .mockResolvedValueOnce({ id: 'contract', status: 'active' });
+      await act(async () => jest.advanceTimersByTimeAsync(1500));
+      expect(container.textContent).toContain('pricing.success.title');
+      expect(invalidateNamespaceInfo).toHaveBeenCalledWith('namespace-a');
+      expect(
+        jest
+          .mocked(track)
+          .mock.calls.filter(([event]) => event === 'pricing_success_view')
+      ).toHaveLength(1);
+      expect(
+        get.mock.calls.filter(([url]) => url.includes('/query/'))
+      ).toHaveLength(1);
+    });
+
+    it('keeps a paid order out of the retry flow when the renewal fails', async () => {
+      await launch();
+      get
+        .mockResolvedValueOnce(paid)
+        .mockResolvedValueOnce({ id: 'contract', status: 'failed' });
+      await act(async () => confirm().click());
+      expect(container.textContent).toContain('pricing.payment.h5.unsigned');
+      expect(resume()).toBeUndefined();
+      expect(container.textContent).not.toContain('pricing.success.title');
+    });
+
+    it('does not launch a different charge without an explicit second confirmation', async () => {
+      await open();
+      post.mockResolvedValueOnce(transaction);
+      get.mockResolvedValueOnce({ ...order, amount: 4100 });
+      await act(async () => pay().click());
+      expect(container.textContent).toContain('pricing.payment.h5.changed');
+      expect(wechatH5.openWechatLink).not.toHaveBeenCalled();
+      get.mockResolvedValueOnce({ ...order, amount: 4200 });
+      await act(async () => resume().click());
+      expect(wechatH5.openWechatLink).not.toHaveBeenCalled();
+      get.mockResolvedValueOnce({ ...order, amount: 4200 });
+      post.mockResolvedValueOnce(transaction);
+      await act(async () => resume().click());
+      expect(post).toHaveBeenLastCalledWith(
+        pap + '/transactions/h5/one',
+        {},
+        expect.anything()
+      );
+      expect(wechatH5.openWechatLink).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not act on a pending payment after an account change', async () => {
+      await launch();
+      let resolve!: (value: typeof order) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise(done => {
+            resolve = done;
+          })
+      );
+      await act(async () => resume().click());
+      await act(async () => {
+        localStorage.setItem('uid', 'other-user');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'uid' }));
+      });
+      await act(async () => resolve(order));
+      expect(wechatH5.openWechatLink).toHaveBeenCalledTimes(1);
+      expect(confirm()).toBeUndefined();
+    });
+
+    it('stops background order reads and leaves manual status confirmation available', async () => {
+      jest.useFakeTimers();
+      await launch();
+      for (let i = 0; i <= 20; i++) get.mockResolvedValueOnce(order);
+      await act(async () => confirm().click());
+      await act(async () => jest.advanceTimersByTimeAsync(32000));
+      const count = get.mock.calls.length;
+      await act(async () => jest.advanceTimersByTimeAsync(60000));
+      expect(get).toHaveBeenCalledTimes(count);
+      expect(
+        get.mock.calls.filter(([url]) => url === pap + '/query/one')
+      ).toHaveLength(1);
+      expect(confirm().disabled).toBe(false);
+    });
+
+    it('offers a fresh checkout only after closure and returns to monthly auto', async () => {
+      await launch();
+      get.mockResolvedValueOnce({ ...order, status: 'closed' });
+      await act(async () => confirm().click());
+      expect(container.textContent).toContain('pricing.payment.failed');
+      await act(async () => byText('pricing.payment.retry').click());
+      expect(container.querySelector('footer button')?.textContent).toContain(
+        '¥ 40'
+      );
+      expect(
+        post.mock.calls.filter(([url]) => url === pap + '/transactions/h5')
+      ).toHaveLength(1);
+    });
   });
 
   it('dismisses the mobile checkout when switching to desktop', async () => {
