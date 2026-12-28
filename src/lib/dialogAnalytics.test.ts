@@ -197,3 +197,16 @@ describe('dialog_close', () => {
     jest.restoreAllMocks();
   });
 });
+
+it('links an opening to the event that caused it', async () => {
+  document.body.innerHTML =
+    '<div data-product-dialog="paywall_dialog" data-dialog-params=\'{"scene":"storage_limit"}\' data-dialog-parent-event="request-1"></div>' +
+    '<div data-product-dialog="profile_password_dialog"></div>';
+  await settle();
+  expect(opens.mock.calls[0][0]).toMatchObject({
+    dialog_id: 'paywall_dialog',
+    scene: 'storage_limit',
+    parent_event_id: 'request-1',
+  });
+  expect(opens.mock.calls[1][0]).not.toHaveProperty('parent_event_id');
+});

@@ -32,6 +32,7 @@ import { failAction } from './businessEvents';
 import { currentClickId } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
 import { POSTHOG_EVENT_HEADER, posthogEventHeaders } from './posthogEvent';
+import { rememberRequestError } from './requestErrorEvent';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
@@ -67,7 +68,7 @@ function endAtomicRequest(
   const started = config && atomicRequests.get(config);
   if (!started) return;
   atomicRequests.delete(config);
-  captureAtomic(
+  const id = captureAtomic(
     'api_request_ended',
     {
       http_request_method: started.method as 'POST',
@@ -83,6 +84,7 @@ function endAtomicRequest(
     },
     { parentEventId: started.parent ?? null, unload: isPageUnloading() }
   );
+  rememberRequestError(error, id);
 }
 
 const pendingWrites = new WeakMap<

@@ -13,6 +13,7 @@ import { type Namespace, ResourceMeta, SpaceType } from '@/interface';
 import { deleteResource } from '@/lib/deleteResource';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import type {
   CreateRssFolderPayload,
@@ -655,6 +656,7 @@ export function BodyForSidebar(props: IProps) {
             tier: currentNamespace?.tier,
             isOwner: currentNamespace?.is_owner,
             trigger: 'sidebar_upload',
+            parentEventId: requestErrorEventId(err),
           }
         );
         return;
