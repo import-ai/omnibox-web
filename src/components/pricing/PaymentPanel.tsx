@@ -2,7 +2,7 @@ import { CircleCheck, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { WeChatIcon } from '@/assets/icons/Wechat';
-import addonQrPlaceholder from '@/assets/pricing/addon-qr-placeholder.svg';
+import qrPlaceholder from '@/assets/pricing/addon-qr-placeholder.svg';
 import alipayIcon from '@/assets/pricing/alipay.svg';
 import paymentFailed from '@/assets/pricing/payment-failed.png';
 import { cn } from '@/lib/utils';
@@ -71,6 +71,7 @@ export function PaymentPanel({
           <PayingState refreshing={refreshing} onRefresh={onRefresh} />
         ) : (
           <QrSlot
+            autoRenewal={autoRenewal}
             url={url}
             issue={issue}
             retry={onRetry}
@@ -110,28 +111,51 @@ export function PaymentPanel({
 }
 
 function QrSlot({
+  autoRenewal,
   hint,
   url,
   issue,
   retry,
 }: {
+  autoRenewal: boolean;
   hint?: string;
   url?: string;
   issue?: string;
   retry: () => void;
 }) {
   const { t } = useTranslation();
-  if (hint) {
+  const placeholder = !!hint || (autoRenewal && !!issue);
+  const message = (
+    <div
+      role="status"
+      className={cn(
+        'text-center text-sm leading-5',
+        placeholder
+          ? 'w-[164px] rounded-[8px] bg-background px-3 py-[5px] text-[#171717]'
+          : 'w-[140px]'
+      )}
+    >
+      {hint ?? issue ?? t('pricing.payment.qr_loading')}
+      {!hint && issue && (
+        <button
+          type="button"
+          onClick={retry}
+          className="mx-auto block text-blue-600 underline"
+        >
+          {t('pricing.payment.retry_action')}
+        </button>
+      )}
+    </div>
+  );
+
+  if (placeholder) {
     return (
       <div
         data-pricing-qr-slot=""
-        role="status"
         className="grid size-[142px] place-items-center justify-center bg-no-repeat bg-position-[-16px_-16px]"
-        style={{ backgroundImage: `url(${addonQrPlaceholder})` }}
+        style={{ backgroundImage: `url(${qrPlaceholder})` }}
       >
-        <span className="w-[164px] rounded-[8px] bg-background px-3 py-[5px] text-center text-sm leading-5 text-[#171717]">
-          {hint}
-        </span>
+        {message}
       </div>
     );
   }
@@ -145,22 +169,7 @@ function QrSlot({
       <Corner className="top-0 right-0 rounded-tr-md border-t-2 border-r-2" />
       <Corner className="bottom-0 left-0 rounded-bl-md border-b-2 border-l-2" />
       <Corner className="right-0 bottom-0 rounded-br-md border-r-2 border-b-2" />
-      {url && !issue ? (
-        <CheckoutQr url={url} />
-      ) : (
-        <div role="status" className="w-[140px] text-center text-sm leading-5">
-          {issue ?? t('pricing.payment.qr_loading')}
-          {issue && (
-            <button
-              type="button"
-              onClick={retry}
-              className="mx-auto block text-blue-600 underline"
-            >
-              {t('pricing.payment.retry_action')}
-            </button>
-          )}
-        </div>
-      )}
+      {url && !issue ? <CheckoutQr url={url} /> : message}
     </div>
   );
 }

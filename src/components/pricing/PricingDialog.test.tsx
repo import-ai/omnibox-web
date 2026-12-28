@@ -8,6 +8,7 @@ import { invalidateNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { http } from '@/lib/request';
 import { track } from '@/lib/sendTrackEvent';
 
+import { PaymentPanel } from './PaymentPanel';
 import { usePricing } from './pricingContext';
 import { PricingDialogBody } from './PricingDialog';
 import { PricingProvider } from './PricingProvider';
@@ -299,6 +300,33 @@ describe('PricingDialog', () => {
       window.matchMedia = previous;
       jest.useRealTimers();
     }
+  });
+
+  it('shows the placeholder behind unavailable monthly signup and keeps retry active', async () => {
+    const onRetry = jest.fn();
+    const panel = (issue?: string) => (
+      <PaymentPanel
+        autoRenewal
+        amount={40}
+        phase="idle"
+        issue={issue}
+        url="https://example.org/checkout"
+        onRetry={onRetry}
+      />
+    );
+    await act(async () => root.render(panel('pricing.payment.qr_unavailable')));
+    const slot = () =>
+      container.querySelector<HTMLElement>('[data-pricing-qr-slot]')!;
+    expect(slot().style.backgroundImage).toContain('url(');
+    expect(slot().textContent).toContain('pricing.payment.qr_unavailable');
+    expect(slot().querySelector('svg')).toBeNull();
+    await act(async () => slot().querySelector('button')?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.render(panel()));
+    expect(slot().style.backgroundImage).toBe('');
+    expect(slot().querySelector('svg')).not.toBeNull();
+    expect(slot().querySelector('button')).toBeNull();
   });
 
   it('opens on the yearly premium plan with the live space balance', async () => {
