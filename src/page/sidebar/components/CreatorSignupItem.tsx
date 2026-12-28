@@ -1,4 +1,4 @@
-import { Radar } from 'lucide-react';
+import { Megaphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -165,7 +165,7 @@ export function CreatorSignupItem() {
             if (event.button === 1) openForm();
           }}
         >
-          <Radar className="size-4 text-muted-foreground" />
+          <Megaphone className="size-4 text-blue-500" />
           <span className="font-normal">{t('sidebar.creator_signup')}</span>
         </button>
       </SidebarMenuButton>

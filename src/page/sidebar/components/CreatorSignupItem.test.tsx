@@ -76,7 +76,9 @@ describe('CreatorSignupItem', () => {
     expect(container.querySelector('a')).toBeNull();
     const button = container.querySelector('button');
     expect(button?.textContent).toBe('sidebar.creator_signup');
-    expect(button?.querySelector('svg.lucide-radar')).not.toBeNull();
+    expect(
+      button?.querySelector('svg.lucide-megaphone.size-4.text-blue-500')
+    ).not.toBeNull();
     const url = active.url + 'Updated';
     mockGet.mockResolvedValueOnce({ ...active, url });
     await click();
