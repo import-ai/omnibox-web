@@ -26,6 +26,7 @@ import { IResourceData, Resource, ResourceMeta } from '@/interface';
 import { openFilePicker } from '@/lib/openFilePicker';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { cn } from '@/lib/utils';
 import { buttonExposureId, useWebExposure } from '@/lib/webExposures';
@@ -192,6 +193,7 @@ export default function FeatureCards() {
             tier: namespace?.tier,
             isOwner: namespace?.is_owner,
             trigger: 'home_upload',
+            parentEventId: requestErrorEventId(error),
           }
         );
         return;

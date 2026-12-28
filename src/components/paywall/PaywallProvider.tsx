@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid';
 
 import { captureAtomic } from '@/lib/atomicEvents';
 import { captureBusiness } from '@/lib/businessEvents';
+import { currentClickId } from '@/lib/buttonInteraction';
 import { track } from '@/lib/sendTrackEvent';
 
 import { endPaywall } from './paywallAnalytics';
@@ -68,16 +69,21 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
     (scene: PaywallScene, options: ShowPaywallOptions = {}) => {
       const quotaExhausted =
         options.quotaExhausted ?? PAYWALL_SCENES[scene].quotaExhausted ?? true;
+      const parentEventId = options.parentEventId ?? currentClickId();
       const current = requestRef.current;
       if (current) {
         const currentPriority = PAYWALL_SCENES[current.scene].priority;
         if (currentPriority >= PAYWALL_SCENES[scene].priority) {
-          captureAtomic('element_display_skipped', {
-            target_type: 'dialog',
-            element_id: 'paywall_dialog',
-            reason: current.scene === scene ? 'duplicate' : 'priority',
-            params: { scene, trigger: options.trigger },
-          });
+          captureAtomic(
+            'element_display_skipped',
+            {
+              target_type: 'dialog',
+              element_id: 'paywall_dialog',
+              reason: current.scene === scene ? 'duplicate' : 'priority',
+              params: { scene, trigger: options.trigger },
+            },
+            { parentEventId: parentEventId ?? null }
+          );
           captureBusiness('paywall_suppressed', {
             attempt_id: uuid(),
             scene,
@@ -103,6 +109,7 @@ export function PaywallProvider({ children }: { children: ReactNode }) {
         ...options,
         id: ++nextIdRef.current,
         scene,
+        parentEventId,
         quotaExhausted,
       };
       requestRef.current = next;
