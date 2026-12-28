@@ -8,6 +8,7 @@ import {
   paywallExposure,
 } from '@/components/paywall/paywallAnalytics';
 import type { PaywallRequest } from '@/components/paywall/paywallTypes';
+import type { ChatResponse } from '@/page/chat/core/types/chatResponse';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 import { referralInteraction } from '@/page/inviteReferral/businessEvents';
 
@@ -20,6 +21,7 @@ import {
   pendingChat,
   reconcileChatHistory,
 } from './chatBusinessEvents';
+import { observeChatStream, resetChatSteps } from './chatSteps';
 import {
   discardResourceDraft,
   resourceWrite,
@@ -45,6 +47,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+  resetChatSteps();
 });
 test('reports a confirmed registration once with the account identity and method', () => {
   captureRegistration({ id: 'existing' }, 'wechat');
@@ -199,6 +202,49 @@ test('correlates a queued first turn with its own terminal server reply', () => 
     message_id: 'answer',
   });
   expect(events()).toHaveLength(2);
+});
+test('a history refresh after a normal end closes the turn without ending it twice', () => {
+  beginChat('turn', 'conv', 'conversation', 'send');
+  const stream = observeChatStream({ requestId: 'turn', chatId: 'conv' });
+  const frame = (item: unknown) => stream.frame(item as ChatResponse);
+  frame({
+    response_type: 'bos',
+    role: 'user',
+    id: 'question',
+    attrs: { client_request_id: 'turn' },
+  });
+  bindChatMessage('turn', 'question', 'user');
+  frame({
+    response_type: 'bos',
+    role: 'assistant',
+    id: 'answer',
+    attrs: { turn_id: 'question', answer_phase: 'answer' },
+  });
+  frame({ response_type: 'delta', id: 'answer', message: { content: 'Hi' } });
+  frame({ response_type: 'eos', id: 'answer' });
+  frame({ response_type: 'done' });
+  reconcileChatHistory('conv', {
+    current_node: 'answer',
+    mapping: {
+      question: { id: 'question', message: { role: 'user' } },
+      answer: {
+        id: 'answer',
+        parent_id: 'question',
+        message: { role: 'assistant', content: 'Hi' },
+        status: 'success',
+      },
+    },
+  } as unknown as ConversationDetail);
+  expect(events().map(item => item.event)).toEqual([
+    'ai_conversation_started',
+    'ai_conversation_success',
+  ]);
+  expect(steps().map(item => item.step)).toEqual([
+    'request_accepted',
+    'final_started',
+    'final_ended',
+    'turn_ended',
+  ]);
 });
 test('distinguishes an unshown paywall from a real presentation and dismissal', () => {
   const req: PaywallRequest = {

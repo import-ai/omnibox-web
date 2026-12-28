@@ -80,6 +80,7 @@ function startAttempt({ requestId, clickEventId }: ChatTurnContext) {
   const known = requestId && requests.get(requestId);
   if (known) remember(requests, requestId, { ...known, clickEventId });
   recorded.delete(`settled:${requestId}`);
+  recorded.delete(`ended:${requestId}`);
 }
 
 /**
@@ -173,6 +174,8 @@ export function settleChatTurn(
       send(step, context, { ...ids, ...(textAt && { occurred_at: textAt }) });
     }
   }
+  // The history is also refreshed after a stream that ended normally.
+  if (recorded.has(`ended:${requestId}`)) return;
   remember(recorded, `settled:${requestId}`, true);
   send('turn_ended', context, { ...ids, outcome, error_code: turn.errorCode });
 }
@@ -208,6 +211,7 @@ export function observeChatStream(initial: ChatTurnContext) {
     ended = true;
     // The history already told how this turn ended.
     if (recorded.has(`settled:${requestId}`)) return;
+    if (requestId) remember(recorded, `ended:${requestId}`, true);
     emit('turn_ended', {
       message_id: messageId,
       outcome,
@@ -239,6 +243,7 @@ export function observeChatStream(initial: ChatTurnContext) {
     }
     if (response.response_type === 'delta') {
       const id = response.id ?? messageId;
+      messageId ??= id;
       // Without its opening frame a message was already partly shown, so its
       // first text cannot be told apart from a continuation.
       const state = id ? messages.get(id) : undefined;

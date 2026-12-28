@@ -342,6 +342,45 @@ describe('a turn settled from the history', () => {
     expect(capture.mock.calls.at(-1)?.[2]).toEqual({ parentEventId: 'c1' });
   });
 
+  it.each([
+    ['done', 'success'],
+    ['stopped', 'cancelled'],
+    ['error', 'failed'],
+  ] as const)(
+    'adds nothing after a stream that ended with %s',
+    (type, outcome) => {
+      const stream = observeChatStream({ requestId: 'r1' });
+      frames(stream, [
+        user,
+        start('a1', 'assistant', { answer_phase: 'answer' }),
+        text('a1', 'Hi'),
+        end('a1'),
+        { response_type: type },
+      ]);
+      const before = names();
+      settleChatTurn({ requestId: 'r1' }, { ...turn, outcome });
+      expect(names()).toEqual(before);
+      expect(before.filter(step => step === 'turn_ended')).toHaveLength(1);
+    }
+  );
+
+  it('adds nothing after the user stopped the turn', async () => {
+    const stream = observeChatStream({ requestId: 'r1' });
+    frames(stream, [user]);
+    await stream.cancel(async () => {});
+    settleChatTurn({ requestId: 'r1' }, { ...turn, outcome: 'cancelled' });
+    expect(names()).toEqual(['request_accepted', 'turn_ended']);
+  });
+
+  it('names the message when a resumed stream continues it', () => {
+    const stream = observeChatStream({ requestId: 'r1' });
+    frames(stream, [text('a1', 'rest'), end('a1'), { response_type: 'done' }]);
+    expect(steps().at(-1)).toMatchObject({
+      step: 'turn_ended',
+      message_id: 'a1',
+    });
+  });
+
   it('does not time an answer that was first seen after a reload', () => {
     settleChatTurn({ requestId: 'r1', clickEventId: 'c1' }, turn);
     expect(names()).toEqual(['turn_ended']);
