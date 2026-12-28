@@ -6,6 +6,7 @@ import {
   beginChat,
   bindChatMessage,
   finishChat,
+  pendingChat,
 } from '@/lib/chatBusinessEvents';
 import {
   chatErrorDetails,
@@ -13,6 +14,7 @@ import {
   isTransientChatError,
 } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
+import { type ChatTrigger, observeChatStream } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 import { createStreamTransport } from '@/lib/streamTransport';
 import { WizardLang } from '@/lib/wizardLang';
@@ -243,6 +245,7 @@ export interface AskOutcome {
 }
 
 export interface AskOptions {
+  trigger?: ChatTrigger;
   analyticsSurface?: string;
   posthogEventId?: string;
   approvalMode?: ChatRequestBody['approval_mode'];
@@ -354,6 +357,19 @@ export function ask(
   const errorStage = tool_call?.decisions?.length ? 'decision' : 'stream';
   const outcome: AskOutcome = { failed: false, requestId: pendingId };
 
+  const observer = observeChatStream({
+    chatId: conversationId,
+    requestId: pendingId ?? analyticsId,
+    clickEventId: options.posthogEventId,
+    trigger: tool_call?.decisions?.length
+      ? 'approval'
+      : (options.trigger ?? 'send'),
+    // Only the user can resend through here.
+    isAuto: false,
+    edition,
+    level,
+  });
+
   const transport = createStreamTransport(
     url,
     chatReq,
@@ -388,6 +404,7 @@ export function ask(
         };
         return;
       }
+      observer.frame(chatResponse);
       if (
         chatResponse.response_type === 'bos' &&
         chatResponse.id &&
@@ -481,14 +498,14 @@ export function ask(
       }
     },
     streamCancelUrl(url),
-    undefined,
+    observer.opened,
     options.posthogEventId
   );
   return {
     ...transport,
     outcome,
     cancel: async () => {
-      await transport.cancel();
+      await observer.cancel(transport.cancel);
       finishChat(analyticsId, 'cancelled');
     },
     start: async () => {
@@ -499,8 +516,13 @@ export function ask(
           options.analyticsSurface ?? 'conversation',
           options.posthogEventId
         );
+      observer.requested(Boolean(tool_call?.decisions?.length));
       try {
-        await transport.start();
+        try {
+          await transport.start();
+        } finally {
+          observer.closed(Boolean(transport.isDetached?.()));
+        }
         if (
           !transport.isDetached?.() &&
           !streamError &&
@@ -571,6 +593,12 @@ export function resumeStream(
   onOpen?: () => void
 ) {
   const requestId = context.requestId || uuidv4();
+  const active = pendingChat(conversationId);
+  const observer = observeChatStream({
+    chatId: conversationId,
+    ...active,
+    ...(context.requestId && { requestId: context.requestId }),
+  });
   const transport = createStreamTransport(
     url,
     {
@@ -580,6 +608,7 @@ export function resumeStream(
     },
     async data => {
       const chatResponse = parseChatResponse(data);
+      observer.frame(chatResponse);
       if (chatResponse.response_type === 'error') {
         reportChatError(chatResponse, {
           conversationId,
@@ -594,13 +623,23 @@ export function resumeStream(
       messageProcessor(messageOperator, data);
     },
     streamCancelUrl(url),
-    onOpen
+    () => {
+      observer.opened();
+      onOpen?.();
+    },
+    active?.clickEventId
   );
   return {
     ...transport,
+    cancel: () => observer.cancel(transport.cancel),
     start: async () => {
+      observer.connecting();
       try {
-        await transport.start();
+        try {
+          await transport.start();
+        } finally {
+          observer.closed(Boolean(transport.isDetached?.()));
+        }
       } catch (error) {
         if (!isChatCancellation(error)) {
           reportChatError(error, {

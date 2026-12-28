@@ -728,7 +728,6 @@ test('forwards the recovery onOpen callback after telemetry context', () => {
     { channel: 'web' },
     onOpen
   );
-  expect((createStreamTransport as jest.Mock).mock.calls.at(-1)?.[4]).toBe(
-    onOpen
-  );
+  (createStreamTransport as jest.Mock).mock.calls.at(-1)?.[4]();
+  expect(onOpen).toHaveBeenCalledTimes(1);
 });

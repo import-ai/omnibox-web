@@ -1,0 +1,241 @@
+import type { ChatResponse } from '@/page/chat/core/types/chatResponse';
+
+import { captureAtomic } from './atomicEvents';
+import {
+  observeChatStream,
+  recordChatBlocked,
+  recordChatStep,
+  resetChatSteps,
+} from './chatSteps';
+
+jest.mock('./atomicEvents', () => ({ captureAtomic: jest.fn() }));
+const capture = jest.mocked(captureAtomic);
+
+const steps = () =>
+  capture.mock.calls
+    .filter(([event]) => event === 'chat_step')
+    .map(([, props]) => props as Record<string, unknown>);
+const names = () => steps().map(item => item.step);
+const frames = (
+  stream: ReturnType<typeof observeChatStream>,
+  list: unknown[]
+) => list.forEach(item => stream.frame(item as ChatResponse));
+
+const user = {
+  response_type: 'bos',
+  role: 'user',
+  id: 'u1',
+  attrs: { client_request_id: 'r1' },
+};
+const start = (id: string, role = 'assistant', attrs = {}) => ({
+  response_type: 'bos',
+  role,
+  id,
+  attrs: { turn_id: 'u1', ...attrs },
+});
+const text = (id: string, content: string, attrs = {}) => ({
+  response_type: 'delta',
+  id,
+  message: { content },
+  attrs,
+});
+const end = (id: string) => ({ response_type: 'eos', id });
+
+beforeEach(() => {
+  jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+  capture.mockClear();
+  resetChatSteps();
+});
+afterEach(() => jest.useRealTimers());
+
+it('records only the answer message as final', () => {
+  const stream = observeChatStream({ requestId: 'r1', clickEventId: 'c1' });
+  frames(stream, [
+    user,
+    start('a1'),
+    text('a1', 'Looking it up', { answer_phase: 'process' }),
+    {
+      response_type: 'delta',
+      id: 'a1',
+      message: {
+        tool_calls: [{ id: 't', function: { name: 'web_search' } }],
+      },
+    },
+    end('a1'),
+    start('t1', 'tool'),
+    {
+      response_type: 'delta',
+      id: 't1',
+      message: { tool_call_id: 't' },
+      attrs: { tool_call: { status: 'running' } },
+    },
+    end('t1'),
+    {
+      response_type: 'delta',
+      id: 't1',
+      message: { tool_call_id: 't', content: 'Result' },
+      attrs: { tool_call: { status: 'failed', error: 'Secret' } },
+    },
+    start('a2', 'assistant', { answer_phase: 'answer' }),
+    {
+      response_type: 'delta',
+      id: 'a2',
+      message: { reasoning_content: 'hidden' },
+    },
+    text('a2', '\n'),
+    text('a2', 'Answer'),
+    text('a2', ' continues'),
+    end('a2'),
+    { response_type: 'done' },
+  ]);
+  expect(names()).toEqual([
+    'request_accepted',
+    'tool_started',
+    'tool_ended',
+    'thinking_started',
+    'final_started',
+    'final_ended',
+    'turn_ended',
+  ]);
+  expect(steps()[1]).toMatchObject({
+    tool_name: 'web_search',
+    turn_id: 'u1',
+    request_id: 'r1',
+  });
+  expect(steps()[2]).toMatchObject({
+    tool_name: 'web_search',
+    outcome: 'failed',
+  });
+  expect(capture.mock.calls[0][2]).toEqual({ parentEventId: 'c1' });
+  const sent = JSON.stringify(capture.mock.calls);
+  for (const secret of ['Looking', 'Answer', 'hidden', 'Result', 'Secret'])
+    expect(sent).not.toContain(secret);
+  expect(sent).not.toMatch(/_ms"/);
+});
+
+it('keeps the first text time of a message without a phase', () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  frames(stream, [user, start('a1'), text('a1', 'Hi')]);
+  expect(names()).not.toContain('final_started');
+  jest.setSystemTime(new Date('2026-01-01T00:00:05.000Z'));
+  stream.frame(end('a1') as ChatResponse);
+  expect(steps().slice(-2)).toMatchObject([
+    { step: 'final_started', occurred_at: '2026-01-01T00:00:00.000Z' },
+    { step: 'final_ended', occurred_at: '2026-01-01T00:00:05.000Z' },
+  ]);
+});
+
+it('continues a turn on another connection without repeating steps', () => {
+  recordChatStep('request_accepted', { requestId: 'r1', clickEventId: 'c1' });
+  const first = observeChatStream({ requestId: 'r1' });
+  const answer = start('a1', 'assistant', { answer_phase: 'answer' });
+  frames(first, [user, answer, text('a1', 'Hi')]);
+  first.closed(false);
+  const second = observeChatStream({});
+  second.connecting();
+  frames(second, [text('a1', ' there'), end('a1'), { response_type: 'done' }]);
+  second.closed(false);
+  expect(names()).toEqual([
+    'request_accepted',
+    'final_started',
+    'stream_interrupted',
+    'stream_connecting',
+    'final_ended',
+    'turn_ended',
+  ]);
+  expect(steps().at(-1)).toMatchObject({ request_id: 'r1', turn_id: 'u1' });
+  expect(capture.mock.calls.at(-1)?.[2]).toEqual({ parentEventId: 'c1' });
+});
+
+it('does not invent a first text when joining mid-message', () => {
+  const stream = observeChatStream({});
+  frames(stream, [
+    text('old', 'middle', { answer_phase: 'answer' }),
+    end('old'),
+  ]);
+  expect(names()).toEqual([]);
+});
+
+it('records approvals, failures and local disconnects', () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  frames(stream, [
+    user,
+    start('t1', 'tool'),
+    {
+      response_type: 'delta',
+      id: 't1',
+      message: { tool_call_id: 't' },
+      attrs: { tool_call: { interrupts: [{ name: 'x', args: {} }] } },
+    },
+    { response_type: 'error', code: 'upstream', message: 'Raw' },
+  ]);
+  expect(names()).toEqual(['request_accepted', 'approval_shown', 'turn_ended']);
+  expect(steps().at(-1)).toMatchObject({
+    outcome: 'failed',
+    error_code: 'upstream',
+  });
+  capture.mockClear();
+  observeChatStream({ requestId: 'r2' }).closed(true);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it('does not end a tool that keeps running in the background', () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  const status = (value: string) => ({
+    response_type: 'delta',
+    id: 't1',
+    message: { tool_call_id: 't' },
+    attrs: { tool_call: { status: value } },
+  });
+  frames(stream, [user, start('t1', 'tool'), status('running'), end('t1')]);
+  expect(names()).toEqual(['request_accepted', 'tool_started']);
+  frames(stream, [start('a1'), status('success'), status('success')]);
+  expect(names().slice(2)).toEqual(['tool_ended']);
+  expect(steps().at(-1)).toMatchObject({
+    message_id: 't1',
+    outcome: 'success',
+  });
+});
+
+it('tells automatic retries from the ones a user starts', () => {
+  recordChatStep('loading', {
+    requestId: 'r1',
+    trigger: 'send',
+    isAuto: false,
+  });
+  recordChatStep('loading', {
+    requestId: 'r1',
+    trigger: 'retry',
+    isAuto: true,
+  });
+  recordChatStep('request_sent', { requestId: 'r1' });
+  recordChatStep('loading', {
+    requestId: 'r1',
+    trigger: 'retry',
+    isAuto: false,
+  });
+  expect(steps().map(item => item.is_auto)).toEqual([
+    undefined,
+    true,
+    true,
+    false,
+  ]);
+});
+
+it('records why a send was blocked', () => {
+  recordChatBlocked('send', 'empty');
+  expect(capture).toHaveBeenCalledWith('chat_send_blocked', {
+    action: 'send',
+    reason: 'empty',
+    occurred_at: '2026-01-01T00:00:00.000Z',
+    chat_id: undefined,
+    message_id: undefined,
+  });
+});
+
+it('ends a stopped turn as cancelled instead of interrupted', async () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  await stream.cancel(async () => stream.closed(false));
+  expect(names()).toEqual(['turn_ended']);
+  expect(steps()[0].outcome).toBe('cancelled');
+});

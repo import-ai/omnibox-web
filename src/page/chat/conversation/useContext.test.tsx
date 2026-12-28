@@ -8,6 +8,7 @@ import { registerBehaviorRequestStarter } from '@/lib/behaviorRequest';
 import * as buttons from '@/lib/buttonInteraction';
 import { setPendingChatPayload } from '@/lib/chatBridge';
 import * as chatEvents from '@/lib/chatBusinessEvents';
+import * as chatSteps from '@/lib/chatSteps';
 import { getChatInputDraft } from '@/page/chat/chat-input/chatInputDraft';
 import {
   beginChatSubmissionPreparation,
@@ -593,8 +594,9 @@ describe('useContext conversation cache failures', () => {
     ['manual without capture', { posthogEventId: undefined }, undefined],
   ] as const)(
     'keeps the submission id and uses the correct event on text retry (%s)',
-    async (_kind, trigger, expectedEventId) => {
+    async (kind, trigger, expectedEventId) => {
       const begin = jest.spyOn(chatEvents, 'beginChat');
+      const record = jest.spyOn(chatSteps, 'recordChatStep');
       const loaded = cachedConversation();
       loaded.mapping['message-a'].message.role = 'assistant' as never;
       setCachedConversation(cacheScope, loaded);
@@ -627,6 +629,15 @@ describe('useContext conversation cache failures', () => {
       );
       expect(begin.mock.calls.at(-1)?.[3]).toBe(expectedEventId);
       begin.mockRestore();
+      expect(
+        record.mock.calls
+          .filter(([step]) => step === 'loading')
+          .map(([, { trigger, isAuto }]) => [trigger, isAuto])
+      ).toEqual([
+        ['send', false],
+        ['retry', kind === 'automatic'],
+      ]);
+      record.mockRestore();
       expect(mockPost.mock.calls[0][2]?.headers['x-omnibox-action-id']).toBe(
         'action-1'
       );

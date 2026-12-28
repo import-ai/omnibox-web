@@ -233,7 +233,7 @@ export default function SharedChatConversationPage() {
         undefined,
         editedMessage.attrs?.edition,
         editedMessage.attrs?.level,
-        { posthogEventId: currentClickId() }
+        { posthogEventId: currentClickId(), trigger: 'edit' }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -304,7 +304,7 @@ export default function SharedChatConversationPage() {
         undefined,
         parentMessage.attrs?.edition,
         parentMessage.attrs?.level,
-        { posthogEventId: currentClickId() }
+        { posthogEventId: currentClickId(), trigger: 'regenerate' }
       );
       recovery.reset();
       recovery.track(askFN);

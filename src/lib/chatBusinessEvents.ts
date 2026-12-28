@@ -4,6 +4,7 @@ import { v4 as uuid } from 'uuid';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import { captureBusiness } from './businessEvents';
+import { linkChatTurn, rememberChatRequest } from './chatSteps';
 
 interface Attempt {
   conversation: string;
@@ -44,6 +45,11 @@ export function beginChat(
   posthogEventId?: string
 ) {
   if (!posthog.__loaded) return;
+  rememberChatRequest({
+    requestId: id,
+    chatId: conversation || undefined,
+    clickEventId: posthogEventId,
+  });
   const attempts = pending();
   const existing = attempts[id];
   if (existing) {
@@ -68,12 +74,23 @@ export function beginChat(
   });
 }
 
+/** The unfinished turn of a conversation, when there is exactly one. */
+export function pendingChat(conversation: string) {
+  const matches = Object.entries(pending()).filter(
+    ([, attempt]) => attempt.conversation === conversation
+  );
+  if (matches.length !== 1) return undefined;
+  const [requestId, attempt] = matches[0];
+  return { requestId, clickEventId: attempt.fields.click_event_id };
+}
+
 export function bindChatMessage(
   id: string | undefined,
   message: string | undefined,
   role: 'user' | 'assistant'
 ) {
   if (!id || !message) return;
+  if (role === 'user') linkChatTurn(message, id);
   const attempts = pending();
   const attempt = attempts[id];
   if (attempt) {
