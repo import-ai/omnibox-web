@@ -2,6 +2,7 @@ import { CircleCheck, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { WeChatIcon } from '@/assets/icons/Wechat';
+import addonQrPlaceholder from '@/assets/pricing/addon-qr-placeholder.svg';
 import alipayIcon from '@/assets/pricing/alipay.svg';
 import paymentFailed from '@/assets/pricing/payment-failed.png';
 import { cn } from '@/lib/utils';
@@ -120,24 +121,36 @@ function QrSlot({
   retry: () => void;
 }) {
   const { t } = useTranslation();
+  if (hint) {
+    return (
+      <div
+        data-pricing-qr-slot=""
+        role="status"
+        className="grid size-[142px] place-items-center justify-center bg-no-repeat bg-position-[-16px_-16px]"
+        style={{ backgroundImage: `url(${addonQrPlaceholder})` }}
+      >
+        <span className="w-[164px] rounded-[8px] bg-background px-3 py-[5px] text-center text-sm leading-5 text-[#171717]">
+          {hint}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div
       data-pricing-qr-slot=""
-      className={cn(
-        'relative grid min-h-[142px] min-w-[142px] place-items-center',
-        hint && 'text-[#171717] [&>span]:opacity-60'
-      )}
+      className="relative grid min-h-[142px] min-w-[142px] place-items-center"
     >
       <Corner className="top-0 left-0 rounded-tl-md border-t-2 border-l-2" />
       <Corner className="top-0 right-0 rounded-tr-md border-t-2 border-r-2" />
       <Corner className="bottom-0 left-0 rounded-bl-md border-b-2 border-l-2" />
       <Corner className="right-0 bottom-0 rounded-br-md border-r-2 border-b-2" />
-      {url && !hint && !issue ? (
+      {url && !issue ? (
         <CheckoutQr url={url} />
       ) : (
         <div role="status" className="w-[140px] text-center text-sm leading-5">
-          {hint ?? issue ?? t('pricing.payment.qr_loading')}
-          {!hint && issue && (
+          {issue ?? t('pricing.payment.qr_loading')}
+          {issue && (
             <button
               type="button"
               onClick={retry}
