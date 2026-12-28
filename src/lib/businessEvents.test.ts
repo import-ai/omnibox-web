@@ -35,10 +35,12 @@ jest.mock('./pageViews', () => ({
   currentProductPage: () => 'chat_home_page',
   pageNames: { chat_home_page: '对话首页' },
 }));
-const events = (): Record<string, unknown>[] =>
+const captured = (): Record<string, unknown>[] =>
   jest
     .mocked(posthog.capture)
     .mock.calls.map(([event, props]) => ({ event, ...props }));
+const events = () => captured().filter(item => item.event !== 'chat_step');
+const steps = () => captured().filter(item => item.event === 'chat_step');
 beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
@@ -178,6 +180,14 @@ test('correlates a queued first turn with its own terminal server reply', () => 
   expect(events()).toHaveLength(1);
   reconcileChatHistory('conv', snapshot('question', 'success'));
   finishChat(id, 'cancelled');
+  expect(steps().map(item => item.step)).toEqual(['turn_ended']);
+  expect(steps()[0]).toMatchObject({
+    outcome: 'success',
+    request_id: id,
+    chat_id: 'conv',
+    turn_id: 'question',
+    message_id: 'answer',
+  });
   const [start, result] = events();
   expect(result).toMatchObject({
     event: 'ai_conversation_success',
@@ -273,5 +283,11 @@ test('reports a recovered filter code once without sending the error text', () =
     event: 'ai_conversation_failed',
     error_code: 'content_filter_output',
   });
-  expect(JSON.stringify(events())).not.toContain('private');
+  expect(steps()).toHaveLength(1);
+  expect(steps()[0]).toMatchObject({
+    step: 'turn_ended',
+    outcome: 'failed',
+    error_code: 'content_filter_output',
+  });
+  expect(JSON.stringify(captured())).not.toContain('private');
 });

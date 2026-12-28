@@ -79,6 +79,7 @@ export function rememberChatRequest(context: ChatTurnContext) {
 function startAttempt({ requestId, clickEventId }: ChatTurnContext) {
   const known = requestId && requests.get(requestId);
   if (known) remember(requests, requestId, { ...known, clickEventId });
+  recorded.delete(`settled:${requestId}`);
 }
 
 /**
@@ -144,6 +145,38 @@ export function recordChatBlocked(
   });
 }
 
+/**
+ * A turn can finish while its stream is down, so its answer arrives whole from
+ * the history. The steps the stream did not deliver happen at that moment.
+ */
+export function settleChatTurn(
+  context: ChatTurnContext & { requestId: string },
+  turn: {
+    turnId?: string;
+    messageId: string;
+    outcome: NonNullable<StepProperties['outcome']>;
+    errorCode?: string;
+    hasAnswer: boolean;
+  }
+) {
+  const { requestId } = context;
+  const { messageId, outcome } = turn;
+  const ids = { turn_id: turn.turnId, message_id: messageId };
+  // A turn first seen after a reload may have shown its answer long ago.
+  if (outcome === 'success' && turn.hasAnswer && requests.has(requestId)) {
+    for (const step of ['final_started', 'final_ended'] as const) {
+      const id = `${step}:${messageId}`;
+      if (recorded.has(id)) continue;
+      remember(recorded, id, true);
+      const textAt =
+        step === 'final_started' && messages.get(messageId)?.textAt;
+      send(step, context, { ...ids, ...(textAt && { occurred_at: textAt }) });
+    }
+  }
+  remember(recorded, `settled:${requestId}`, true);
+  send('turn_ended', context, { ...ids, outcome, error_code: turn.errorCode });
+}
+
 /** Follows the frames of one connection. */
 export function observeChatStream(initial: ChatTurnContext) {
   rememberChatRequest(initial);
@@ -173,6 +206,8 @@ export function observeChatStream(initial: ChatTurnContext) {
   ) => {
     if (ended) return;
     ended = true;
+    // The history already told how this turn ended.
+    if (recorded.has(`settled:${requestId}`)) return;
     emit('turn_ended', {
       message_id: messageId,
       outcome,

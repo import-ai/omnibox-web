@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import { captureBusiness } from './businessEvents';
-import { linkChatTurn, rememberChatRequest } from './chatSteps';
+import { linkChatTurn, rememberChatRequest, settleChatTurn } from './chatSteps';
 
 interface Attempt {
   conversation: string;
@@ -150,14 +150,31 @@ export function reconcileChatHistory(
     )
       continue;
     bindChatMessage(id, leaf.id, 'assistant');
-    finishChat(
-      id,
+    const outcome =
       leaf.status === 'stopped'
         ? 'cancelled'
         : leaf.status === 'failed'
           ? 'failed'
-          : 'success',
-      leaf.status === 'failed' ? leaf.attrs?.error_code : undefined
+          : 'success';
+    const errorCode = outcome === 'failed' ? leaf.attrs?.error_code : undefined;
+    const phase = leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase;
+    finishChat(id, outcome, errorCode);
+    settleChatTurn(
+      {
+        requestId: id,
+        chatId: conversation,
+        clickEventId: attempt.clickEventId ?? attempt.fields.click_event_id,
+      },
+      {
+        turnId: parent?.id,
+        messageId: leaf.id,
+        outcome,
+        errorCode,
+        hasAnswer:
+          phase !== 'process' &&
+          !leaf.message.tool_calls?.length &&
+          Boolean(leaf.message.content?.trim()),
+      }
     );
   }
 }

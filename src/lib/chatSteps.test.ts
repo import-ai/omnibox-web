@@ -7,6 +7,7 @@ import {
   recordChatBlocked,
   recordChatStep,
   resetChatSteps,
+  settleChatTurn,
 } from './chatSteps';
 
 jest.mock('./atomicEvents', () => ({ captureAtomic: jest.fn() }));
@@ -304,4 +305,55 @@ it('sending again belongs to the new click, even an unknown one', () => {
       .slice(0, 5)
       .map(([, , options]) => options?.parentEventId)
   ).toEqual(['c1', 'c2', 'c2', null, 'c3']);
+});
+
+describe('a turn settled from the history', () => {
+  const turn = {
+    turnId: 'u1',
+    messageId: 'a1',
+    outcome: 'success' as const,
+    hasAnswer: true,
+  };
+
+  it('records only the steps the lost connection missed', () => {
+    const stream = observeChatStream({ requestId: 'r1', clickEventId: 'c1' });
+    frames(stream, [
+      user,
+      start('a1', 'assistant', { answer_phase: 'answer' }),
+      text('a1', 'Hi'),
+    ]);
+    stream.closed(false);
+    settleChatTurn({ requestId: 'r1' }, turn);
+    // A late frame of the old connection adds nothing.
+    frames(stream, [{ response_type: 'done' }]);
+    expect(names()).toEqual([
+      'request_accepted',
+      'final_started',
+      'stream_interrupted',
+      'final_ended',
+      'turn_ended',
+    ]);
+    expect(steps().at(-1)).toMatchObject({
+      outcome: 'success',
+      request_id: 'r1',
+      turn_id: 'u1',
+      message_id: 'a1',
+    });
+    expect(capture.mock.calls.at(-1)?.[2]).toEqual({ parentEventId: 'c1' });
+  });
+
+  it('does not time an answer that was first seen after a reload', () => {
+    settleChatTurn({ requestId: 'r1', clickEventId: 'c1' }, turn);
+    expect(names()).toEqual(['turn_ended']);
+    expect(capture.mock.calls[0][2]).toEqual({ parentEventId: 'c1' });
+  });
+
+  it('lets a later attempt end anew', () => {
+    recordChatStep('loading', { requestId: 'r1' });
+    settleChatTurn({ requestId: 'r1' }, { ...turn, outcome: 'failed' });
+    const stream = observeChatStream({ requestId: 'r1' });
+    stream.requested();
+    frames(stream, [{ response_type: 'done' }]);
+    expect(names().filter(step => step === 'turn_ended')).toHaveLength(2);
+  });
 });
