@@ -160,6 +160,57 @@ describe('useSidebarEvents resource location', () => {
     mockSidebarState.nodes = {};
   });
 
+  it('skips the sidebar move notification but still handles external edits', async () => {
+    const fetch = jest.requireMock('@/service/resource')
+      .fetchChildren as jest.Mock;
+    fetch.mockClear();
+    const delta = { id: 'doc-1', parent_id: 'target' };
+    await act(async () =>
+      app.fire('update_resource', delta, { sidebarSynced: true })
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    await act(async () => app.fire('update_resource', delta));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['first', 'doc-1', 'other'],
+    ['doc-1', 'first'],
+  ])(
+    'discards a listing after a local drop or reorder starting with %s',
+    async (...children) => {
+      mockSidebarState.refreshChildren.mockClear();
+      mockSidebarState.nodes = {
+        target: { children: ['first', 'doc-1'] },
+        'doc-1': { parentId: 'target' },
+      };
+      await act(async () => {
+        app.fire('update_resource', { id: 'doc-1', parent_id: 'target' });
+        mockSidebarState.nodes.target = { children };
+      });
+      expect(mockSidebarState.refreshChildren).not.toHaveBeenCalled();
+      mockSidebarState.nodes = {};
+    }
+  );
+
+  it('accepts only the latest listing even if the first request finishes first', async () => {
+    const fetch = jest.requireMock('@/service/resource')
+      .fetchChildren as jest.Mock;
+    fetch
+      .mockResolvedValueOnce([{ id: 'old' }])
+      .mockResolvedValueOnce([{ id: 'new' }]);
+    mockSidebarState.nodes = { target: { children: [] } };
+    mockSidebarState.refreshChildren.mockClear();
+    await act(async () => {
+      app.fire('refresh_resource_children', 'target');
+      app.fire('refresh_resource_children', 'target');
+    });
+    expect(mockSidebarState.refreshChildren.mock.calls).toEqual([
+      ['target', [{ id: 'new' }]],
+    ]);
+    mockSidebarState.nodes = {};
+  });
+
   it('still locates when refreshing a parent removes the old row', async () => {
     mockSidebarState.refreshChildren.mockImplementationOnce(() => {
       mockSidebarState.activeId = null;
@@ -167,7 +218,10 @@ describe('useSidebarEvents resource location', () => {
     await act(async () => {
       app.fire('scroll_to_resource', 'doc-1', 'old-parent');
     });
-    expect(locate).toHaveBeenCalledWith('doc-1', { behavior: 'smooth' });
+    expect(locate).toHaveBeenCalledWith('doc-1', {
+      behavior: 'smooth',
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it('ignores a late parent refresh after selecting another resource', async () => {
@@ -344,6 +398,7 @@ describe('useSidebarEvents delete undo restores the detail page', () => {
     );
     expect(locateSidebarResource).toHaveBeenCalledWith('doc-1', {
       behavior: 'smooth',
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -366,6 +421,7 @@ describe('useSidebarEvents delete undo restores the detail page', () => {
     );
     expect(locateSidebarResource).toHaveBeenCalledWith('doc-1', {
       behavior: 'smooth',
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -388,6 +444,7 @@ describe('useSidebarEvents delete undo restores the detail page', () => {
     );
     expect(locateSidebarResource).toHaveBeenCalledWith('doc-1', {
       behavior: 'smooth',
+      signal: expect.any(AbortSignal),
     });
   });
 });

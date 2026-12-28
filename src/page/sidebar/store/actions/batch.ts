@@ -41,10 +41,15 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
     }
   };
 
-  const refreshIfAutomaticallySorted = async (parentId: string) => {
+  const refreshAfterInsert = async (parentId: string) => {
     const state = get();
     const parent = state.nodes[parentId];
-    if (!parent || state.resourceSorts[parent.spaceType].sort_by === 'manual') {
+    if (!parent) return;
+    // Manual order is final locally only if we already had the full list.
+    if (
+      state.resourceSorts[parent.spaceType].sort_by === 'manual' &&
+      state.ui[parentId]?.loaded
+    ) {
       return;
     }
     await refreshSortedChildren(get, parentId);
@@ -269,11 +274,11 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
         nameConflictIds: [],
       };
       let requestError: unknown;
+      const originalPositions = new Map<string, number>();
       const snapshots = new Map<
         string,
         {
           parentId: string | null;
-          index: number;
           spaceType: SpaceType;
           descendantSpaceTypes: Record<string, SpaceType>;
         }
@@ -308,14 +313,17 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
           if (!node) continue;
           const oldParentId = node.parentId;
           if (!snapshots.has(id)) {
-            const oldParent = oldParentId ? s.nodes[oldParentId] : null;
+            if (oldParentId && !originalPositions.has(id)) {
+              s.nodes[oldParentId]?.children.forEach((childId, index) =>
+                originalPositions.set(childId, index)
+              );
+            }
             const descendantSpaceTypes: Record<string, SpaceType> = {};
             traverseDescendants(s.nodes, id, descendant => {
               descendantSpaceTypes[descendant.id] = descendant.spaceType;
             });
             snapshots.set(id, {
               parentId: oldParentId,
-              index: oldParent ? oldParent.children.indexOf(id) : -1,
               spaceType: node.spaceType,
               descendantSpaceTypes,
             });
@@ -402,11 +410,16 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
             sourceParentIds.add(snapshot.parentId);
             const oldParent = s.nodes[snapshot.parentId];
             if (oldParent && !oldParent.children.includes(item.id)) {
-              const insertIndex =
-                snapshot.index >= 0
-                  ? snapshot.index
-                  : oldParent.children.length;
-              oldParent.children.splice(insertIndex, 0, item.id);
+              // Use the next remaining sibling, regardless of the order of failures.
+              const index = originalPositions.get(item.id) ?? Infinity;
+              const next = oldParent.children.findIndex(
+                id => (originalPositions.get(id) ?? Infinity) > index
+              );
+              oldParent.children.splice(
+                next < 0 ? oldParent.children.length : next,
+                0,
+                item.id
+              );
               oldParent.hasChildren = true;
             }
           }
@@ -443,7 +456,7 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
       }
 
       if (result.success.length > 0) {
-        await refreshIfAutomaticallySorted(targetId);
+        await refreshAfterInsert(targetId);
       }
 
       return result;
@@ -529,7 +542,7 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
       });
 
       if (folder.id && folder.resource_type) {
-        await refreshIfAutomaticallySorted(parentId);
+        await refreshAfterInsert(parentId);
       }
 
       return {

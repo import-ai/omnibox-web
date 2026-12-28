@@ -12,19 +12,12 @@ import {
 import { invalidateRssFolderLinkNames } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
 import { withSmartFolderChildSidebarAttrs } from '@/page/sidebar/components/smart-folder';
 import { useSidebarStore } from '@/page/sidebar/store';
-import {
-  getNodeChildrenParams,
-  getNodeResourceSort,
-} from '@/page/sidebar/store/utils';
+import { refreshSortedChildren } from '@/page/sidebar/store/refreshSortedChildren';
 import {
   clearSidebarActiveKeyFromState,
   locateSidebarResource,
 } from '@/page/sidebar/utils';
-import {
-  fetchChildren,
-  fetchResource,
-  fetchSmartFolderChildren,
-} from '@/service/resource';
+import { fetchResource, fetchSmartFolderChildren } from '@/service/resource';
 
 function extractResourceId(
   pathname: string,
@@ -126,6 +119,7 @@ export function useSidebarEvents(namespaceId: string) {
 
   useEffect(() => {
     const hooks: Array<() => void> = [];
+    const controller = new AbortController();
     const handleGeneratedResource = async (
       resourceIdOrParentId: string,
       resource?: Resource | Resource[]
@@ -155,6 +149,7 @@ export function useSidebarEvents(namespaceId: string) {
           ? await fetchResource(namespaceId, delta)
           : delta;
 
+      if (useSidebarStore.getState().namespaceId !== namespaceId) return;
       useSidebarStore.getState().patch(resource.id, {
         name: resource.name,
         content: resource.content,
@@ -175,28 +170,14 @@ export function useSidebarEvents(namespaceId: string) {
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const handleRefreshResourceChildren = async (
-      resourceId: string,
+    const handleRefreshResourceChildren = (
+      parentId: string,
       updatedId?: string
-    ) => {
-      const before = useSidebarStore.getState();
-      const previousParentId = updatedId && before.nodes[updatedId]?.parentId;
-      const children = await fetchChildren(
-        namespaceId,
-        resourceId,
-        getNodeResourceSort(before, resourceId),
-        { params: getNodeChildrenParams(before, resourceId) }
-      );
-      const current = useSidebarStore.getState();
-      // A stale listing must not move the resource back after a later drop.
-      if (
-        current.namespaceId !== namespaceId ||
-        (updatedId && current.nodes[updatedId]?.parentId !== previousParentId)
-      ) {
-        return;
-      }
-      current.refreshChildren(resourceId, children);
-    };
+    ) =>
+      refreshSortedChildren(useSidebarStore.getState, parentId, {
+        updatedId,
+        mute: false,
+      });
 
     const handleScrollToResource = async (
       targetId: string,
@@ -215,8 +196,11 @@ export function useSidebarEvents(namespaceId: string) {
           return;
         }
       }
-      await locateSidebarResource(targetId, { behavior: 'smooth' });
-      if (useSidebarStore.getState().activeId !== targetId) return;
+      const { signal } = controller;
+      if (signal.aborted) return;
+      await locateSidebarResource(targetId, { behavior: 'smooth', signal });
+      if (signal.aborted || useSidebarStore.getState().activeId !== targetId)
+        return;
 
       // Smart-folder children keep selection via location.state.sidebarActiveKey.
       // Locate switches to the source resource, so clear that key or the old
@@ -361,9 +345,12 @@ export function useSidebarEvents(namespaceId: string) {
       })
     );
     hooks.push(
-      app.on('update_resource', (delta: Resource | string) => {
-        handleUpdatedResource(delta);
-      })
+      app.on(
+        'update_resource',
+        (delta: Resource | string, options?: { sidebarSynced?: boolean }) => {
+          if (!options?.sidebarSynced) handleUpdatedResource(delta);
+        }
+      )
     );
     hooks.push(
       app.on('refresh_resource', (delta: Resource | string) => {
@@ -407,7 +394,8 @@ export function useSidebarEvents(namespaceId: string) {
     );
 
     return () => {
+      controller.abort();
       hooks.forEach(unsub => unsub());
     };
-  }, [app, namespaceId, navigate, t]);
+  }, [app, namespaceId, navigate, t, location.key]);
 }

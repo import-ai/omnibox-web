@@ -308,6 +308,19 @@ export function BodyForSidebar(props: IProps) {
 
   const locateAfterRefresh = async (previousActiveId: string | null) => {
     const id = previewResourceId || previousActiveId || resourceId;
+    const store = useSidebarStore.getState();
+    const parentId = id && store.nodes[id]?.parentId;
+    // Collapsed smart folders were skipped during refresh. Validate the selected row before locating it.
+    if (
+      parentId &&
+      store.nodes[parentId]?.resourceType === 'smart_folder' &&
+      !store.ui[parentId]?.expanded &&
+      store.activeId === id &&
+      store.namespaceId === namespaceId
+    ) {
+      await store.expand(parentId);
+      if (!useSidebarStore.getState().ui[parentId]?.expanded) return;
+    }
     const state = useSidebarStore.getState();
     if (
       !id ||

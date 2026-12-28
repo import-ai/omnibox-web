@@ -98,12 +98,17 @@ export function syncMoveResult(options: {
     return;
   }
 
-  app.fire('update_resource', {
-    id: currentResourceId,
-    parent_id: currentNode.parentId ?? '',
-    space_type: currentNode.spaceType,
-    path,
-  } as Resource);
+  // The move has already updated the tree. Only notify other consumers of the new path.
+  app.fire(
+    'update_resource',
+    {
+      id: currentResourceId,
+      parent_id: currentNode.parentId ?? '',
+      space_type: currentNode.spaceType,
+      path,
+    } as Resource,
+    { sidebarSynced: true }
+  );
 
   // The user may have opened another resource while the move was pending.
   const { activeId } = useSidebarStore.getState();

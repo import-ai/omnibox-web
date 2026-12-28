@@ -130,7 +130,8 @@ export function useSidebarInit(props: IProps) {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     const store = useSidebarStore.getState();
     const persistedActiveKey = location.state?.sidebarActiveKey;
     const smartFolderParentId =
@@ -146,9 +147,10 @@ export function useSidebarInit(props: IProps) {
         ? persistedActiveKey
         : currentResourceId;
 
-    store.expandPathTo(expandId, { expandTarget: true }).then(() => {
+    store.expandPathTo(expandId, { expandTarget: true, signal }).then(() => {
       const shouldApply = () =>
-        !cancelled && useSidebarStore.getState().activeId === scrollTargetId;
+        !signal.aborted &&
+        useSidebarStore.getState().activeId === scrollTargetId;
       if (!shouldApply()) return;
       const state = useSidebarStore.getState();
       const node = state.nodes[expandId];
@@ -157,7 +159,7 @@ export function useSidebarInit(props: IProps) {
     });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [
     initialized,

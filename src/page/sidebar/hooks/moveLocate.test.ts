@@ -127,6 +127,7 @@ it('follows a manual drop across folders, ignoring sibling reorders', async () =
           expect.objectContaining({ id: 'doc' }),
         ],
       }),
+      { sidebarSynced: true },
     ],
   ]);
   // The detail menu uses the last parent received by update_resource.

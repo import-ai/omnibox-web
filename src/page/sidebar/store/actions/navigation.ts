@@ -28,25 +28,37 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
       });
     },
 
-    expand: async (id: string) => {
-      const existingPromise = expandPromises.get(id);
-      if (existingPromise) {
+    expand: async (id: string, signal?: AbortSignal) => {
+      if (signal?.aborted) return;
+      const { namespaceId, nodes, ui } = get();
+      const key = namespaceId + ':' + id;
+      const node = nodes[id];
+      if (!node) return;
+      const existingPromise = expandPromises.get(key);
+      if (existingPromise || ui[id]?.loading) {
         set(s => {
           ensureUI(s, id).expanded = true;
         });
         return existingPromise;
       }
 
-      const node = get().nodes[id];
-      const nodeUI = get().ui[id];
-      if (!node) return;
-      if (nodeUI?.loading) {
+      // Release the pending expansion immediately so a new route can open the same folder.
+      const cancel = () => {
+        expandPromises.delete(key);
+        if (get().namespaceId !== namespaceId) return;
         set(s => {
-          ensureUI(s, id).expanded = true;
+          const ui = s.ui[id];
+          if (ui) {
+            ui.loading = false;
+            ui.expanded = false;
+          }
         });
-        return;
-      }
-
+      };
+      signal?.addEventListener('abort', cancel);
+      const stale = () =>
+        signal?.aborted ||
+        get().namespaceId !== namespaceId ||
+        !get().nodes[id];
       const promise = (async () => {
         set(s => {
           const ui = ensureUI(s, id);
@@ -55,20 +67,27 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
         });
 
         try {
-          const rawChildren =
+          const children =
             node.resourceType === 'smart_folder'
-              ? await fetchSmartFolderChildren(get().namespaceId, id)
+              ? await fetchSmartFolderChildren(namespaceId, id)
               : await fetchChildren(
-                  get().namespaceId,
+                  namespaceId,
                   id,
                   getNodeResourceSort(get(), id),
-                  { params: getNodeChildrenParams(get(), id) }
+                  { params: getNodeChildrenParams(get(), id), signal }
                 );
-          const children = rawChildren.map(child =>
-            node.resourceType === 'smart_folder'
-              ? withSmartFolderChildSidebarAttrs(child, id)
-              : child
-          );
+          if (stale()) return;
+          if (node.resourceType === 'smart_folder') {
+            // A smart folder contains only the current query results.
+            set(s => {
+              ensureUI(s, id).loading = false;
+            });
+            get().refreshChildren(
+              id,
+              children.map(child => withSmartFolderChildSidebarAttrs(child, id))
+            );
+            return;
+          }
 
           set(s => {
             const ui = ensureUI(s, id);
@@ -99,6 +118,7 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
             }
           });
         } catch (err) {
+          if (stale()) return;
           if (
             node.resourceType === 'smart_folder' &&
             (err as { response?: { status?: number } }).response?.status === 404
@@ -119,19 +139,14 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
             return;
           }
           console.error('[sidebar] expand failed:', err);
-          set(s => {
-            const ui = s.ui[id];
-            if (ui) {
-              ui.loading = false;
-              ui.expanded = false;
-            }
-          });
+          cancel();
         } finally {
-          expandPromises.delete(id);
+          signal?.removeEventListener('abort', cancel);
+          if (!signal?.aborted) expandPromises.delete(key);
         }
       })();
 
-      expandPromises.set(id, promise);
+      expandPromises.set(key, promise);
       return promise;
     },
 
@@ -150,9 +165,12 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
 
     expandPathTo: async (
       targetId: string,
-      options?: { expandTarget?: boolean }
+      options?: { expandTarget?: boolean; signal?: AbortSignal }
     ) => {
-      const nodes = get().nodes;
+      const { nodes, namespaceId } = get();
+      const signal = options?.signal;
+      const stale = () => signal?.aborted || get().namespaceId !== namespaceId;
+      if (stale()) return;
       const target = nodes[targetId];
 
       // An expanded target can still be hidden by a collapsed or new ancestor.
@@ -160,25 +178,26 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
         const parentIds = collectParentIds(nodes, targetId);
         await Promise.all(
           parentIds.map(async pid => {
-            if (!get().ui[pid]?.expanded) {
-              await get().expand(pid);
+            const ui = get().ui[pid];
+            if (!ui?.expanded || ui.loading) {
+              await get().expand(pid, signal);
             }
           })
         );
         if (
+          !stale() &&
           options?.expandTarget &&
           target.hasChildren &&
           !get().ui[targetId]?.expanded
         ) {
-          await get().expand(targetId);
+          await get().expand(targetId, signal);
         }
         return;
       }
 
       try {
-        const namespaceId = get().namespaceId;
-        const resource = await fetchResource(namespaceId, targetId);
-        if (get().namespaceId !== namespaceId) return;
+        const resource = await fetchResource(namespaceId, targetId, signal);
+        if (stale()) return;
         const path = resource?.path;
         if (!path?.length) return;
 
@@ -198,9 +217,10 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
         if (missingIds.length > 0) {
           const missingResources = await fetchResourcesByIds(
             namespaceId,
-            missingIds
+            missingIds,
+            { signal }
           );
-          if (get().namespaceId !== namespaceId) return;
+          if (stale()) return;
 
           set(s => {
             for (const res of missingResources) {
@@ -246,12 +266,12 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
             const ui = get().ui[pid];
             const n = get().nodes[pid];
             if (n && ui && !ui.loaded && n.hasChildren) {
-              await get().expand(pid);
+              await get().expand(pid, signal);
             }
           })
         );
       } catch (err) {
-        console.error('[sidebar] expandPathTo failed:', err);
+        if (!stale()) console.error('[sidebar] expandPathTo failed:', err);
       }
     },
   };

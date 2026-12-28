@@ -51,7 +51,10 @@ export async function locateSidebarResource(
   options?: LocateSidebarResourceOptions
 ) {
   const { activeId, namespaceId, expandPathTo } = useSidebarStore.getState();
-  await expandPathTo(resourceId, { expandTarget: true });
+  await expandPathTo(resourceId, {
+    expandTarget: true,
+    signal: options?.signal,
+  });
 
   const store = useSidebarStore.getState();
   if (

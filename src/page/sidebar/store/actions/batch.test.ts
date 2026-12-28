@@ -52,7 +52,12 @@ function createStore(nodes: Record<string, TreeNode>): SidebarStore {
   const state = {
     namespaceId: 'namespace',
     nodes,
-    ui: {},
+    ui: Object.fromEntries(
+      Object.keys(nodes).map(id => [
+        id,
+        { expanded: false, loading: false, loaded: true },
+      ])
+    ),
     rootIds: { private: 'private', teamspace: 'teamspace' },
     activeId: null,
     dialogs: structuredClone(initialDialogsState),
@@ -244,6 +249,54 @@ it('appends batch-moved resources in manual sort mode', async () => {
 
   expect(state.nodes.target.children).toEqual(['existing', 'move-a', 'move-b']);
 });
+
+it('loads the full manual order when moving to an unopened folder', async () => {
+  const state = createStore({
+    private: node('private', null, ['a', 'b', 'target']),
+    target: { ...node('target', 'private'), hasChildren: true },
+    a: node('a', 'private', [], 'doc'),
+    b: node('b', 'private', [], 'doc'),
+  });
+  state.ui.target.loaded = false;
+  mockedBatchMoveResources.mockResolvedValueOnce({
+    success_ids: ['a', 'b'],
+    failed_ids: [],
+  });
+  const ids = [...Array.from({ length: 120 }, (_, i) => String(i)), 'a', 'b'];
+  mockedFetchChildren.mockResolvedValueOnce(
+    ids.map(id => resource(id, 'target'))
+  );
+
+  await actionsFor(state).batchMove(['a', 'b'], 'target');
+
+  expect(state.nodes.target.children).toEqual(ids);
+  expect(mockedFetchChildren).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { success: [], failed: ['a', 'b', 'c'], expected: ['a', 'b', 'c', 'd'] },
+  { success: ['b'], failed: ['c', 'a'], expected: ['a', 'c', 'd'] },
+])(
+  'restores original sibling order after failures for $failed',
+  async ({ success, failed, expected }) => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const state = createStore({
+      source: node('source', null, ids),
+      target: node('target', null),
+      ...Object.fromEntries(ids.map(id => [id, node(id, 'source', [], 'doc')])),
+    });
+    mockedBatchMoveResources.mockResolvedValueOnce({
+      success_ids: success,
+      failed_ids: failed,
+    });
+
+    await actionsFor(state).batchMove(['a', 'b', 'c'], 'target');
+
+    expect(state.nodes.source.children).toEqual(expected);
+    expect(state.nodes.target.children).toEqual(success);
+    expect(mockedFetchChildren).not.toHaveBeenCalled();
+  }
+);
 
 it('appends a batch-created folder in manual sort mode', async () => {
   const state = createStore({

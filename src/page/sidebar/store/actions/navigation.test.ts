@@ -4,6 +4,7 @@ import {
   fetchChildren,
   fetchResource,
   fetchResourcesByIds,
+  fetchSmartFolderChildren,
 } from '@/service/resource';
 
 import { useSidebarStore } from '..';
@@ -101,6 +102,81 @@ describe('sidebar navigation actions', () => {
     });
   });
 
+  it.each(['resource', 'path'])(
+    'ignores a cancelled %s lookup before it can expand the old path',
+    async stage => {
+      const controller = new AbortController();
+      const target = {
+        id: 'a',
+        parent_id: FOLDER_ID,
+        space_type: 'private',
+        path: [{ id: FOLDER_ID }, { id: 'a' }],
+      } as Resource;
+      jest.mocked(fetchResource).mockImplementationOnce(async () => {
+        if (stage === 'resource') controller.abort();
+        return target;
+      });
+      jest.mocked(fetchResourcesByIds).mockImplementation(async () => {
+        controller.abort();
+        return [target];
+      });
+
+      await useSidebarStore
+        .getState()
+        .expandPathTo('a', { signal: controller.signal });
+
+      expect(useSidebarStore.getState().nodes.a).toBeUndefined();
+      expect(useSidebarStore.getState().ui[FOLDER_ID].expanded).toBe(false);
+      expect(mockFetchChildren).not.toHaveBeenCalled();
+    }
+  );
+
+  it('allows a new search to load the same folder after cancelling the old one', async () => {
+    const controller = new AbortController();
+    let finish!: (list: Resource[]) => void;
+    mockFetchChildren.mockReturnValueOnce(
+      new Promise<Resource[]>(resolve => {
+        finish = resolve;
+      })
+    );
+    const { expand } = useSidebarStore.getState();
+    const old = expand(FOLDER_ID, controller.signal);
+    controller.abort();
+    expect(useSidebarStore.getState().ui[FOLDER_ID]).toMatchObject({
+      expanded: false,
+      loading: false,
+    });
+    mockFetchChildren.mockResolvedValueOnce([{ id: 'new' }]);
+    await expand(FOLDER_ID);
+    finish([{ id: 'old' } as Resource]);
+    await old;
+    expect(useSidebarStore.getState().nodes[FOLDER_ID].children).toEqual([
+      'new',
+    ]);
+  });
+
+  it('drops filtered-out virtual children on reopening a smart folder', async () => {
+    const folder = {
+      ...folderNode(),
+      resourceType: 'smart_folder' as const,
+      children: ['old'],
+    };
+    useSidebarStore.setState({
+      nodes: {
+        [FOLDER_ID]: folder,
+        old: { ...folderNode(), id: 'old', parentId: FOLDER_ID },
+      },
+      activeId: 'old',
+    });
+    jest.mocked(fetchSmartFolderChildren).mockResolvedValueOnce([]);
+
+    await useSidebarStore.getState().expand(FOLDER_ID);
+
+    expect(useSidebarStore.getState().nodes[FOLDER_ID].children).toEqual([]);
+    expect(useSidebarStore.getState().nodes.old).toBeUndefined();
+    expect(useSidebarStore.getState().activeId).toBeNull();
+  });
+
   it('discards destination nodes loaded for the previous workspace', async () => {
     const destination = {
       id: 'target',
@@ -148,7 +224,11 @@ describe('sidebar navigation actions', () => {
     } as Resource;
     jest.mocked(fetchResource).mockResolvedValueOnce(destination);
     jest.mocked(fetchResourcesByIds).mockResolvedValueOnce([destination]);
-    mockFetchChildren.mockResolvedValue([]);
+    mockFetchChildren.mockImplementation(async (_ns, id) =>
+      id === 'target'
+        ? [{ id: 'doc', parent_id: 'target', resource_type: 'doc' }]
+        : []
+    );
     jest.mocked(batchMoveResources).mockResolvedValueOnce({
       success_ids: ['doc'],
       failed_ids: ['other'],

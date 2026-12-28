@@ -240,6 +240,7 @@ describe('useSidebarInit Copilot resource sync', () => {
 
     expect(expandPathTo).toHaveBeenLastCalledWith('route-resource', {
       expandTarget: true,
+      signal: expect.any(AbortSignal),
     });
     expect(activate).toHaveBeenLastCalledWith('route-resource');
   });
@@ -434,6 +435,7 @@ describe('useSidebarInit direct open scroll', () => {
 
     expect(expandPathTo).toHaveBeenCalledWith('resource-1', {
       expandTarget: true,
+      signal: expect.any(AbortSignal),
     });
     expect(mockSidebarState.toggleSpace).toHaveBeenCalledWith('private', true);
     expect(mockSidebarState.activeId).toBe('resource-1');
@@ -477,6 +479,7 @@ describe('useSidebarInit direct open scroll', () => {
 
     expect(expandPathTo).toHaveBeenCalledWith('folder-1', {
       expandTarget: true,
+      signal: expect.any(AbortSignal),
     });
     expect(mockSidebarState.toggleSpace).toHaveBeenCalledWith('private', true);
     expect(mockSidebarState.activeId).toBe(key);

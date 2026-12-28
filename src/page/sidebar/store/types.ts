@@ -125,7 +125,7 @@ export interface SidebarActions {
     onSortSyncFailure?: () => void
   ) => Promise<void>;
   init: (roots: Record<string, RootResource>) => void;
-  expand: (id: string) => Promise<void>;
+  expand: (id: string, signal?: AbortSignal) => Promise<void>;
   collapse: (id: string) => void;
   toggleSpace: (spaceType: SpaceType, open?: boolean) => void;
 
@@ -169,7 +169,7 @@ export interface SidebarActions {
 
   expandPathTo: (
     targetId: string,
-    options?: { expandTarget?: boolean }
+    options?: { expandTarget?: boolean; signal?: AbortSignal }
   ) => Promise<void>;
   patch: (
     id: string,
