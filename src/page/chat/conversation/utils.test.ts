@@ -14,6 +14,8 @@ jest.mock('@/lib/request', () => ({
 
 import { webcrypto } from 'node:crypto';
 
+import * as atomicEvents from '@/lib/atomicEvents';
+import { linkChatTurn, resetChatSteps } from '@/lib/chatSteps';
 import { createStreamTransport } from '@/lib/streamTransport';
 import {
   AgentRequestChannel,
@@ -535,6 +537,43 @@ describe('ask preflight refusals for a direct decision send', () => {
       .calls[0];
     return { run, requestBody, onData, messageOperator };
   }
+
+  it.each([
+    [{ status: 400, code: 'QA_INVALID' }, 'turn_ended', 'failed'],
+    [{ code: 'ERR_NETWORK' }, 'stream_interrupted', undefined],
+  ])(
+    'records how a request under an answered question ends (%j)',
+    async (failure, step, outcome) => {
+      resetChatSteps();
+      linkChatTurn('decision-d', 'first-request');
+      const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+      const { run, onData } = start({ trigger: 'regenerate' });
+      const transport = (createStreamTransport as jest.Mock).mock.results.at(
+        -1
+      )?.value;
+      transport.start = async () => {
+        await onData(
+          JSON.stringify({
+            response_type: 'bos',
+            role: OpenAIMessageRole.ASSISTANT,
+            id: 'answer-2',
+            attrs: { turn_id: 'decision-d' },
+          })
+        );
+        throw Object.assign(new Error('Refused'), failure);
+      };
+      await run.start();
+      const steps = capture.mock.calls.map(
+        ([, props]) => props as Record<string, unknown>
+      );
+      expect(steps.at(-1)).toMatchObject({ step, turn_id: 'decision-d' });
+      expect(steps.at(-1)?.outcome).toBe(outcome);
+      expect(steps.filter(item => item.step === step)).toHaveLength(1);
+      expect(new Set(steps.map(item => item.request_id)).size).toBe(1);
+      expect(steps[0].request_id).not.toBe('first-request');
+      capture.mockRestore();
+    }
+  );
 
   it('reports an interrupt decided elsewhere despite the seeded parent', async () => {
     const { run, onData, messageOperator } = start({

@@ -2,6 +2,7 @@ import type { ChatResponse } from '@/page/chat/core/types/chatResponse';
 
 import { captureAtomic } from './atomicEvents';
 import {
+  linkChatTurn,
   observeChatStream,
   recordChatBlocked,
   recordChatStep,
@@ -145,6 +146,57 @@ it('continues a turn on another connection without repeating steps', () => {
   ]);
   expect(steps().at(-1)).toMatchObject({ request_id: 'r1', turn_id: 'u1' });
   expect(capture.mock.calls.at(-1)?.[2]).toEqual({ parentEventId: 'c1' });
+});
+
+it('keeps a regenerated answer apart from the first one', () => {
+  const answer = (id: string) => [
+    start(id),
+    { response_type: 'delta', id, message: { reasoning_content: 'hidden' } },
+    text(id, 'Hi', { answer_phase: 'answer' }),
+  ];
+  const sent = observeChatStream({ requestId: 'r1', clickEventId: 'c1' });
+  frames(sent, [user, ...answer('a1'), end('a1'), { response_type: 'done' }]);
+  capture.mockClear();
+
+  linkChatTurn('u1', 'r2');
+  const again = observeChatStream({
+    requestId: 'r2',
+    clickEventId: 'c2',
+    trigger: 'regenerate',
+  });
+  frames(again, answer('a2'));
+  again.closed(false);
+  // The replayed question still names the request that first sent it.
+  const resumed = observeChatStream({});
+  frames(resumed, [
+    user,
+    ...answer('a2'),
+    end('a2'),
+    { response_type: 'done' },
+  ]);
+  expect(names()).toEqual([
+    'thinking_started',
+    'final_started',
+    'stream_interrupted',
+    'request_accepted',
+    'final_ended',
+    'turn_ended',
+  ]);
+  for (const step of steps())
+    expect(step).toMatchObject({ request_id: 'r2', trigger: 'regenerate' });
+  for (const [, , options] of capture.mock.calls)
+    expect(options).toEqual({ parentEventId: 'c2' });
+});
+
+it('ends a refused request as failed instead of interrupted', () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  stream.failed('QA_INVALID');
+  stream.closed(false);
+  expect(names()).toEqual(['turn_ended']);
+  expect(steps()[0]).toMatchObject({
+    outcome: 'failed',
+    error_code: 'QA_INVALID',
+  });
 });
 
 it('does not invent a first text when joining mid-message', () => {

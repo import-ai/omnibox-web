@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useLayoutEffect } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import {
@@ -27,7 +27,8 @@ export default function PageView({
   const id = resource?.id ?? resourceId;
   const resourceType = resource?.resource_type;
   const contentType = resource && resourcePageType(resource);
-  useEffect(() => {
+  // Before the effects of the page itself, which may already record events.
+  useLayoutEffect(() => {
     if (pathname !== window.location.pathname) return;
     const params: Record<string, string> = {};
     const query = new URLSearchParams(search);

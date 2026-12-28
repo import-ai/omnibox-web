@@ -1025,18 +1025,21 @@ export default function useContext() {
       );
       recordChatStep('request_accepted', step, { message_id: saved.id });
       bindChatMessage(retry.id, saved.id, 'user');
-      if (saved.disposition === 'failed') finishChat(retry.id, 'failed');
+      if (saved.disposition === 'failed') {
+        finishChat(retry.id, 'failed');
+        recordChatStep('turn_ended', step, { outcome: 'failed' });
+      }
       const parts = withUploadedImageParts(params.displayParts, retry.images);
       if (parts) cacheMessageDisplayParts(saved.id ?? retry.id, parts);
       submissionRetry.current = null;
       submissions.remember({ ...saved, query: params.query });
     } catch (error) {
-      if (!isTransientChatError(error))
-        finishChat(
-          retry.id,
-          isChatCancellation(error) ? 'cancelled' : 'failed',
-          chatErrorDetails(error).code
-        );
+      if (!isTransientChatError(error)) {
+        const outcome = isChatCancellation(error) ? 'cancelled' : 'failed';
+        const { code } = chatErrorDetails(error);
+        finishChat(retry.id, outcome, code);
+        recordChatStep('turn_ended', step, { outcome, error_code: code });
+      }
       throw error;
     }
   };

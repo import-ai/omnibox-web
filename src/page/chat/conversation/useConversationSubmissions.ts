@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { bindChatMessage, finishChat } from '@/lib/chatBusinessEvents';
+import { recordChatStep } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 
 interface Receipt {
@@ -85,6 +86,11 @@ export default function useConversationSubmissions(
           bindChatMessage(result.client_request_id, result.id, 'user');
           if (result.disposition === 'failed') {
             finishChat(result.client_request_id, 'failed');
+            recordChatStep(
+              'turn_ended',
+              { requestId: result.client_request_id },
+              { outcome: 'failed' }
+            );
             remember(result);
             continue;
           }

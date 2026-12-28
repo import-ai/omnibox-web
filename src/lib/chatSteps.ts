@@ -72,7 +72,10 @@ export function rememberChatRequest(context: ChatTurnContext) {
   });
 }
 
-/** Links the server's user message to the request that created it. */
+/**
+ * Links the server's user message to the request being answered. Regenerating
+ * answers the same message again, so the newest request takes it over.
+ */
 export function linkChatTurn(turnId?: string, requestId?: string) {
   if (turnId && requestId) remember(turnRequests, turnId, requestId);
 }
@@ -171,7 +174,10 @@ export function observeChatStream(initial: ChatTurnContext) {
     if (response.response_type === 'bos') {
       messageId = response.id;
       if (response.role === 'user') {
-        requestId = response.attrs?.client_request_id ?? requestId;
+        requestId =
+          turnRequests.get(response.id) ??
+          response.attrs?.client_request_id ??
+          requestId;
         linkChatTurn(response.id, requestId);
         turnId = response.id;
         once('request_accepted', requestId ?? response.id, {
@@ -203,7 +209,9 @@ export function observeChatStream(initial: ChatTurnContext) {
       }
       if (state.role === 'assistant') {
         if (message?.reasoning_content)
-          once('thinking_started', turnId ?? id, { message_id: id });
+          once('thinking_started', `${requestId}:${turnId ?? id}`, {
+            message_id: id,
+          });
         if (message?.content?.trim()) state.textAt ??= now();
         if (state.textAt && state.phase === 'answer')
           once('final_started', id, {
@@ -291,6 +299,8 @@ export function observeChatStream(initial: ChatTurnContext) {
     },
     connecting: () => emit('stream_connecting'),
     opened: () => emit('stream_opened'),
+    /** The request was refused, so there is no stream to come back to. */
+    failed: (errorCode?: string) => end('failed', errorCode),
     /** The connection closed; without a final frame it was cut off. */
     closed: (detached: boolean) => {
       if (!ended && !stopping && !detached) emit('stream_interrupted');

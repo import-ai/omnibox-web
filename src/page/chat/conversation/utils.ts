@@ -14,7 +14,11 @@ import {
   isTransientChatError,
 } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
-import { type ChatTrigger, observeChatStream } from '@/lib/chatSteps';
+import {
+  type ChatTrigger,
+  linkChatTurn,
+  observeChatStream,
+} from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 import { createStreamTransport } from '@/lib/streamTransport';
 import { WizardLang } from '@/lib/wizardLang';
@@ -357,9 +361,10 @@ export function ask(
   const errorStage = tool_call?.decisions?.length ? 'decision' : 'stream';
   const outcome: AskOutcome = { failed: false, requestId: pendingId };
 
+  const stepRequestId = pendingId ?? analyticsId ?? uuidv4();
   const observer = observeChatStream({
     chatId: conversationId,
-    requestId: pendingId ?? analyticsId,
+    requestId: stepRequestId,
     clickEventId: options.posthogEventId,
     trigger: tool_call?.decisions?.length
       ? 'approval'
@@ -376,6 +381,7 @@ export function ask(
     async data => {
       const chatResponse = parseChatResponse(data);
       data = JSON.stringify(chatResponse);
+      observer.frame(chatResponse);
       if (
         chatResponse.response_type === 'error' &&
         chatResponse.code === 'interrupt_already_decided' &&
@@ -404,7 +410,6 @@ export function ask(
         };
         return;
       }
-      observer.frame(chatResponse);
       if (
         chatResponse.response_type === 'bos' &&
         chatResponse.id &&
@@ -516,10 +521,16 @@ export function ask(
           options.analyticsSurface ?? 'conversation',
           options.posthogEventId
         );
+      // Answering an existing message: its turn now belongs to this request.
+      if (!pendingId) linkChatTurn(parent_message_id, stepRequestId);
       observer.requested(Boolean(tool_call?.decisions?.length));
       try {
         try {
           await transport.start();
+        } catch (error) {
+          if (!isChatCancellation(error) && !isTransientChatError(error))
+            observer.failed(chatErrorDetails(error).code);
+          throw error;
         } finally {
           observer.closed(Boolean(transport.isDetached?.()));
         }
