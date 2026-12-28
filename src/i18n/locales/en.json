@@ -215,6 +215,7 @@
     "created": "Created {{related_time}}"
   },
   "sidebar": {
+    "creator_signup": "Creator Incentive Program",
     "collapse_folder": "Collapse {{name}}",
     "locate_folder": "Go to {{name}}",
     "expand": "Expand Sidebar",
