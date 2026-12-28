@@ -22,18 +22,12 @@ export interface ShowPricingOptions {
   initialAddons?: Partial<Record<AddonSku, number>>;
 }
 
-/** List prices from the pricing dialog design, until checkout supplies them. */
-export const UPGRADE_PLANS: { id: UpgradePlanId; amount: number }[] = [
-  { id: 'yearly', amount: 369 },
-  { id: 'monthly_auto', amount: 35 },
-  { id: 'quarterly', amount: 109 },
-  { id: 'monthly', amount: 39 },
+export const UPGRADE_PLAN_IDS: UpgradePlanId[] = [
+  'yearly',
+  'monthly_auto',
+  'quarterly',
+  'monthly',
 ];
-
-export const ADDON_UNIT_PRICE: Record<AddonSku, number> = {
-  credits: 1,
-  storage: 1,
-};
 
 export const ADDON_MAX_QUANTITY = 999;
 
@@ -79,13 +73,6 @@ export function clampAddonQuantity(value: number) {
   return Math.min(ADDON_MAX_QUANTITY, Math.max(0, Math.floor(value)));
 }
 
-export function addonAmount(quantities: Record<AddonSku, number>) {
-  return (
-    quantities.credits * ADDON_UNIT_PRICE.credits +
-    quantities.storage * ADDON_UNIT_PRICE.storage
-  );
-}
-
 /**
  * Right and left arrows never show together. The right arrow stays until the
  * row is scrolled to the end, then only the left arrow remains.
@@ -102,7 +89,8 @@ export function exclusiveScrollArrow(metrics: {
   return 'left';
 }
 
-export function formatYuan(amount: number, compact = false) {
+export function formatYuan(amount: number | undefined, compact = false) {
+  if (amount === undefined) return '—';
   return `¥${compact ? '' : ' '}${amount.toLocaleString('zh-CN')}`;
 }
 

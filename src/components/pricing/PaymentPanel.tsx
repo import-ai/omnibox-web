@@ -14,11 +14,11 @@ import {
 } from './PaymentSheet';
 
 interface PaymentPanelProps {
-  amount: number;
+  amount: number | undefined;
   phase: PaymentPhase;
   failureMessage?: string;
   retryDisabled?: boolean;
-  retryBlocked?: boolean;
+  refreshing?: boolean;
   blocked?: boolean;
   autoRenewal?: boolean;
   url?: string;
@@ -33,7 +33,7 @@ export function PaymentPanel({
   phase,
   failureMessage,
   retryDisabled,
-  retryBlocked,
+  refreshing,
   blocked = false,
   autoRenewal = false,
   url,
@@ -63,15 +63,11 @@ export function PaymentPanel({
       >
         {phase === 'failed' ? (
           <FailedPayment
-            message={
-              retryBlocked && !retryDisabled
-                ? t('pricing.payment.retry_blocked')
-                : failureMessage || t('pricing.payment.failed_reason')
-            }
+            message={failureMessage || t('pricing.payment.failed_reason')}
             onRetry={retryDisabled ? undefined : onRetry}
           />
         ) : phase === 'paying' ? (
-          <PayingState onRefresh={onRefresh} retryBlocked={retryBlocked} />
+          <PayingState refreshing={refreshing} onRefresh={onRefresh} />
         ) : (
           <QrSlot
             url={url}
@@ -166,31 +162,31 @@ function Corner({ className }: { className: string }) {
 }
 
 function PayingState({
+  refreshing,
   onRefresh,
-  retryBlocked,
 }: {
+  refreshing?: boolean;
   onRefresh?: () => void;
-  retryBlocked?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div className="flex h-[134px] flex-col items-center">
       <CircleCheck className="size-10 text-green-500" strokeWidth={1.75} />
       <p className="mt-3.5 text-sm leading-5 font-medium text-[#475569]">
-        {t(
-          retryBlocked
-            ? 'pricing.payment.retry_blocked'
-            : 'pricing.payment.scanned'
-        )}
+        {t('pricing.payment.scanned')}
       </p>
       {onRefresh && (
         <button
           type="button"
           onClick={onRefresh}
+          disabled={refreshing}
+          aria-busy={refreshing}
           className="mt-1.5 inline-flex h-8 w-[136px] items-center justify-center gap-1.5 text-[13px] leading-[18px] font-medium text-[#3b82f6]"
         >
           {t('pricing.payment.refresh')}
-          <RefreshCw className="size-3.5" />
+          <RefreshCw
+            className={cn('size-3.5', refreshing && 'motion-safe:animate-spin')}
+          />
         </button>
       )}
     </div>

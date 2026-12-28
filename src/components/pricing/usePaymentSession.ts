@@ -4,7 +4,7 @@ import { http } from '@/lib/request';
 
 import { blocksSignup } from './checkoutQuote';
 
-const DAY = 86400000;
+const REFRESH_THRESHOLD_MS = 10 * 60 * 1000;
 const sessions = 'payments/sessions';
 const signup = 'payments/wechat/pap/signup';
 const options = { mute: true, timeout: 6000 };
@@ -22,13 +22,12 @@ type Issue =
   | 'unavailable'
   | 'cancel'
   | 'checkout_failed'
-  | 'checkout_canceled'
   | 'checkout_settlement'
   | 'failed'
   | 'fulfillment_failed';
 type State = {
   scanned?: boolean;
-  retryBlocked?: boolean;
+  refreshing?: boolean;
   session?: Session;
   issue?: Issue;
   pap?: Signup;
@@ -42,13 +41,44 @@ export function usePaymentSession(
   namespaceId: string,
   enabled: boolean,
   auto: boolean,
-  onPaid: () => void,
-  selection = ''
+  onPaid: () => void
+) {
+  // Keep the regular checkout alive across product, coupon and signing changes.
+  const [started, setStarted] = useState(enabled && !auto);
+  useEffect(() => {
+    if (enabled && !auto) setStarted(true);
+  }, [enabled, auto]);
+  const completed = useRef(false);
+  function finishOnce() {
+    if (completed.current) return;
+    completed.current = true;
+    onPaid();
+  }
+  const regular = useSessionFlow(
+    namespaceId,
+    enabled && (started || !auto),
+    false,
+    finishOnce
+  );
+  const signing = useSessionFlow(
+    namespaceId,
+    enabled && auto,
+    true,
+    finishOnce
+  );
+  return auto ? signing : regular;
+}
+
+function useSessionFlow(
+  namespaceId: string,
+  enabled: boolean,
+  auto: boolean,
+  onPaid: () => void
 ) {
   const [generation, restart] = useState(0);
   const key = useMemo(
-    () => ({ namespaceId, enabled, auto, selection, generation }),
-    [namespaceId, enabled, auto, selection, generation]
+    () => ({ namespaceId, enabled, auto, generation }),
+    [namespaceId, enabled, auto, generation]
   );
   const [state, setState] = useState<State & { key: typeof key }>({ key });
   const paid = useRef(onPaid);
@@ -65,7 +95,7 @@ export function usePaymentSession(
     let polling = false;
     let canceling = false;
     let scanned = false;
-    let retryBlocked = false;
+    let revision = 0;
     let errors = 0;
     let issue: Issue | undefined;
     let session: Session | undefined;
@@ -73,8 +103,7 @@ export function usePaymentSession(
     let timer: ReturnType<typeof setTimeout>;
     let refreshTimer: ReturnType<typeof setTimeout>;
     const publish = () => {
-      if (!stopped)
-        setState({ key, session, issue, pap, scanned, retryBlocked });
+      if (!stopped) setState({ key, session, issue, pap, scanned, refreshing });
     };
     const finish = () => {
       stopped = true;
@@ -82,20 +111,45 @@ export function usePaymentSession(
       clearTimeout(refreshTimer);
     };
 
-    async function refresh() {
-      if (!session || stopped || refreshing || scanned || pap?.status || issue)
-        return;
+    function scheduleRefresh() {
       clearTimeout(refreshTimer);
-      const remaining = Date.parse(session.expires_at) - Date.now();
-      if (remaining > DAY) {
-        refreshTimer = setTimeout(
-          refresh,
-          Math.min(remaining - DAY, 2147483647)
-        );
+      if (
+        stopped ||
+        !session ||
+        scanned ||
+        pap?.status ||
+        issue ||
+        document.hidden
+      )
+        return;
+      const delay =
+        Date.parse(session.expires_at) - Date.now() - REFRESH_THRESHOLD_MS;
+      refreshTimer = setTimeout(
+        () => void refresh(false),
+        Math.min(Math.max(0, delay), 2147483647)
+      );
+    }
+
+    async function refresh(manual: boolean) {
+      if (
+        !session ||
+        stopped ||
+        refreshing ||
+        (!manual && (scanned || pap?.status || issue || document.hidden))
+      )
+        return;
+      if (
+        !manual &&
+        Date.parse(session.expires_at) - Date.now() > REFRESH_THRESHOLD_MS
+      ) {
+        scheduleRefresh();
         return;
       }
+      clearTimeout(refreshTimer);
       refreshing = true;
-      if (remaining <= 0) publish();
+      revision++;
+      publish();
+      let checkPaid = false;
       try {
         const next: Code = await http.post(
           sessions + '/' + session.session_id + '/code',
@@ -105,15 +159,26 @@ export function usePaymentSession(
         if (stopped) return;
         if (!usable(next)) throw new Error('Invalid session code');
         session = { ...session, code: next.code, expires_at: next.expires_at };
-        refreshTimer = setTimeout(
-          refresh,
-          Math.max(60000, Date.parse(next.expires_at) - Date.now() - DAY)
-        );
-      } catch {
-        if (!scanned) issue = 'refresh';
+        scanned = false;
+        issue = undefined;
+        errors = 0;
+        scheduleRefresh();
+      } catch (error) {
+        const code = (error as { response?: { data?: { code?: string } } })
+          .response?.data?.code;
+        if (code === 'SESSION_ALREADY_PAID') {
+          scanned = true;
+          issue = undefined;
+          checkPaid = true;
+        } else issue = 'refresh';
       } finally {
         refreshing = false;
         publish();
+        if (checkPaid) void poll();
+        else if (!stopped && !polling) {
+          clearTimeout(timer);
+          timer = setTimeout(poll, 1500);
+        }
       }
     }
 
@@ -122,12 +187,14 @@ export function usePaymentSession(
         stopped ||
         !session ||
         polling ||
+        refreshing ||
         document.hidden ||
         issue === 'query'
       )
         return;
       clearTimeout(timer);
       polling = true;
+      const atStart = revision;
       let delay = 1500;
       try {
         const id = session.session_id;
@@ -138,31 +205,37 @@ export function usePaymentSession(
           paid.current();
           return;
         }
-        // A mobile event is not proof of settlement. Keep polling even
-        // after a cancellation in case a confirmed payment arrives late.
+        // A response started before rotation may still confirm a late payment,
+        // but its unpaid state belongs to the previous code.
+        if (atStart !== revision) return;
         if (result.status === 'paying' || result.status === 'failed') {
           scanned = true;
           clearTimeout(refreshTimer);
           if (result.status === 'failed') {
             issue =
               result.reason === 'fulfillment_failed'
-                ? 'checkout_settlement'
-                : result.reason === 'canceled'
-                  ? 'checkout_canceled'
-                  : 'checkout_failed';
-          } else if (issue !== 'cancel') {
+                ? auto
+                  ? 'fulfillment_failed'
+                  : 'checkout_settlement'
+                : 'checkout_failed';
+          } else if (issue !== 'cancel' && issue !== 'refresh') {
             issue = undefined;
           }
           publish();
+          if (
+            issue === 'fulfillment_failed' ||
+            issue === 'checkout_settlement'
+          ) {
+            finish();
+            return;
+          }
         }
-        if (
-          auto &&
-          pap?.status !== 'completed' &&
-          issue !== 'checkout_settlement'
-        ) {
+        if (auto && pap?.status !== 'completed') {
           const next: Signup = await http.get(signup + '/' + id, options);
           if (stopped) return;
           if (next.status) {
+            clearTimeout(refreshTimer);
+            scanned = true;
             pap = next;
             if (
               ['failed', 'expired', 'canceled', 'fulfillment_failed'].includes(
@@ -172,11 +245,9 @@ export function usePaymentSession(
               issue =
                 next.status === 'fulfillment_failed'
                   ? 'fulfillment_failed'
-                  : next.status === 'canceled'
-                    ? 'checkout_canceled'
-                    : 'failed';
+                  : 'failed';
               finish();
-              setState({ key, session, issue, pap, scanned, retryBlocked });
+              setState({ key, session, issue, pap, scanned, refreshing });
               return;
             }
             if (issue !== 'cancel' || next.status !== 'signing')
@@ -186,6 +257,7 @@ export function usePaymentSession(
         }
         errors = 0;
       } catch (error) {
+        if (atStart !== revision || stopped) return;
         if (
           (error as { response?: { status: number } }).response?.status === 429
         )
@@ -197,8 +269,8 @@ export function usePaymentSession(
         }
       } finally {
         polling = false;
+        if (!stopped && issue !== 'query') timer = setTimeout(poll, delay);
       }
-      if (!stopped) timer = setTimeout(poll, delay);
     }
 
     async function create() {
@@ -214,17 +286,13 @@ export function usePaymentSession(
             return;
           }
         }
-        const next: Session = await http.post(
-          sessions,
-          { track: true },
-          options
-        );
+        const next: Session = await http.post(sessions, undefined, options);
         if (stopped) return;
         if (!next?.session_id || !usable(next))
           throw new Error('Invalid session');
         session = next;
         publish();
-        void refresh();
+        scheduleRefresh();
         void poll();
       } catch {
         issue = 'create';
@@ -257,54 +325,39 @@ export function usePaymentSession(
       }
     }
 
-    async function prepareRetry() {
-      if (!session || canceling || stopped) return;
-      canceling = true;
-      try {
-        const response = await http.post(
-          sessions + '/' + session.session_id + '/retry',
-          undefined,
-          options
-        );
-        if (stopped) return;
-        if (response.can_retry === true) {
-          finish();
-          restart(n => n + 1);
-          return;
-        }
-      } catch {
-        // An uncertain close must never start a second payment.
-      } finally {
-        canceling = false;
-      }
-      retryBlocked = true;
-      publish();
-      void poll();
-    }
-
     function resume() {
       if (document.hidden || stopped) return;
       void poll();
-      void refresh();
+      scheduleRefresh();
     }
+
     action.current = () => {
-      if (issue === 'fulfillment_failed' || issue === 'checkout_settlement')
+      if (
+        refreshing ||
+        canceling ||
+        issue === 'fulfillment_failed' ||
+        issue === 'checkout_settlement'
+      )
         return;
       if (
         !session ||
         issue === 'failed' ||
-        (pap?.status === 'canceled' && issue === 'checkout_canceled')
+        (auto && issue === 'checkout_failed' && !pap?.status)
       ) {
         restart(n => n + 1);
         return;
       }
-      if (issue === 'query' || issue === 'refresh') {
+      if (issue === 'query') {
         issue = undefined;
         errors = 0;
         publish();
         resume();
       } else if (pap?.status === 'signing') void cancel();
-      else if (scanned) void prepareRetry();
+      else if (
+        issue === 'refresh' ||
+        (!auto && (scanned || issue === 'checkout_failed'))
+      )
+        void refresh(true);
     };
     // Defer the write until React has settled the mount and selection.
     const start = setTimeout(create, 150);
@@ -320,7 +373,7 @@ export function usePaymentSession(
   }, [key, namespaceId, auto, enabled]);
 
   const current: State = enabled && state.key === key ? state : {};
-  const { session, issue, pap, scanned, retryBlocked } = current;
+  const { session, issue, pap, scanned, refreshing } = current;
   const locked =
     (!!pap?.status || !!scanned) &&
     issue !== 'failed' &&
@@ -328,7 +381,7 @@ export function usePaymentSession(
   return {
     issue,
     locked,
-    retryBlocked,
+    refreshing,
     canRefresh: (pap?.status === 'signing' || (!!scanned && !auto)) && !issue,
     pap,
     code:

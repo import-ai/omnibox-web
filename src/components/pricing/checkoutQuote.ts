@@ -39,8 +39,7 @@ export function checkoutQuote(
     featurePrice(product, 'credits'),
     featurePrice(product, 'storage'),
   ];
-  const orderItems = [];
-  let total = 0;
+
   for (const { priceId, quantity, priceType } of order.items) {
     const feature = features.find(f => f?.id === priceId);
     const standard = priceType === 'standard';
@@ -64,17 +63,44 @@ export function checkoutQuote(
         (quantity - (feature.min_quantity ?? 0)) % (feature.step || 1) !== 0)
     )
       return null;
-    total += unitPrice * quantity;
-    orderItems.push({ priceId, productId, quantity, unitPrice });
   }
-  if (!Number.isSafeInteger(total)) return null;
-  return { order, productId, total, orderItems, agreement, auto };
+  return { order, productId, agreement, auto };
 }
 
 export type Quote = NonNullable<ReturnType<typeof checkoutQuote>>;
-export interface Discount {
-  code: string;
-  amount: number;
+export interface Preview {
+  currency: string;
+  subtotal: number;
+  basic_space_diff: number;
+  order_total: number;
+  discount_amount: number;
+  final_amount: number;
+  items: Array<{
+    price_id: string;
+    product_id: string;
+    quantity: number;
+    unit_price: number;
+    total: number;
+  }>;
+}
+export function matchesPreview(quote: Quote, preview: Preview) {
+  return (
+    preview?.currency === 'CNY' &&
+    Number.isSafeInteger(preview.final_amount) &&
+    preview.final_amount > 0 &&
+    Array.isArray(preview.items) &&
+    preview.items.length === quote.order.items.length &&
+    quote.order.items.every(({ priceId, quantity }) =>
+      preview.items.some(
+        item =>
+          item.price_id === priceId &&
+          item.product_id === quote.productId &&
+          item.quantity === quantity &&
+          Number.isSafeInteger(item.total) &&
+          item.total > 0
+      )
+    )
+  );
 }
 
 export function buildCheckoutUrl(
@@ -84,7 +110,8 @@ export function buildCheckoutUrl(
   entry: string | undefined,
   quote: Quote,
   code: string,
-  discount?: Discount
+  preview: Preview,
+  promotionCode?: string
 ) {
   const url = new URL(
     '/' +
@@ -94,7 +121,8 @@ export function buildCheckoutUrl(
   );
   if (url.protocol !== 'https:' || !namespaceId || !code)
     throw new Error('Invalid checkout context');
-  const { order, productId, total, auto } = quote;
+  if (!matchesPreview(quote, preview)) throw new Error('Invalid preview');
+  const { order, productId, auto } = quote;
   const params = new URLSearchParams({
     code,
     items: JSON.stringify(order.items),
@@ -102,11 +130,11 @@ export function buildCheckoutUrl(
     productName: order.productName,
     orderType: order.orderType,
     productId,
-    quotedAmount: String(discount?.amount ?? total),
+    quotedAmount: String(preview.final_amount),
     currency: 'CNY',
   });
   if (entry && /^[a-z][a-z0-9_]{0,39}$/.test(entry)) params.set('entry', entry);
-  if (discount) params.set('promotionCode', discount.code);
+  if (promotionCode) params.set('promotionCode', promotionCode);
   if (auto) {
     params.set('autoRenewal', '1');
     params.set('tier', 'premium');

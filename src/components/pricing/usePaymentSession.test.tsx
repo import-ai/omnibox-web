@@ -14,8 +14,8 @@ const get = jest.mocked(http.get),
 const paid = jest.fn();
 let root: Root;
 let value: ReturnType<typeof usePaymentSession>;
-function Probe({ auto = false, active = true, selection = '' }) {
-  value = usePaymentSession('ns', active, auto, paid, selection);
+function Probe({ auto = false, active = true }) {
+  value = usePaymentSession('ns', active, auto, paid);
   return null;
 }
 async function tick(ms = 1500) {
@@ -53,11 +53,11 @@ it('creates one session, waits for the settled order and stops polling', async (
 });
 it('hides a failed refresh, then retries without replacing the session', async () => {
   post
-    .mockResolvedValueOnce(session('old', 1))
+    .mockResolvedValueOnce(session('old', 9 / 1440))
     .mockRejectedValueOnce(new Error())
     .mockResolvedValueOnce(session('new'));
   await act(async () => root.render(<Probe />));
-  await tick(150);
+  await tick(151);
   expect(value.issue).toBe('refresh');
   expect(value.code).toBeUndefined();
   await act(async () => value.retry());
@@ -121,13 +121,13 @@ it('recovers queries on the original session after network errors', async () => 
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-it('hides the QR on scan and honors a late settlement after cancellation', async () => {
+it('hides the QR on scan and honors a late settlement after a reported failure', async () => {
   get
     .mockResolvedValueOnce({ paid: false, status: 'paying' })
     .mockResolvedValueOnce({
       paid: false,
       status: 'failed',
-      reason: 'canceled',
+      reason: 'failed',
     })
     .mockResolvedValue({ paid: true, order_id: 'paid' });
   await act(async () => root.render(<Probe />));
@@ -135,31 +135,35 @@ it('hides the QR on scan and honors a late settlement after cancellation', async
   expect(value.locked).toBe(true);
   expect(value.code).toBeUndefined();
   await tick();
-  expect(value.issue).toBe('checkout_canceled');
+  expect(value.issue).toBe('checkout_failed');
   await tick(4500);
   expect(paid).toHaveBeenCalledTimes(1);
 });
 
-it('does not restart until the server confirms retirement', async () => {
-  get.mockResolvedValue({ paid: false, status: 'failed', reason: 'failed' });
+it('rotates a used code once, keeping the session for late settlement', async () => {
+  get.mockResolvedValue({ status: 'failed', reason: 'failed' });
   await act(async () => root.render(<Probe />));
   await tick(150);
   expect(value.issue).toBe('checkout_failed');
-  post.mockResolvedValueOnce({ can_retry: false });
+  post.mockResolvedValueOnce(session('replacement'));
+  get.mockResolvedValue({ status: 'waiting' });
   await act(async () => {
     value.retry();
     value.retry();
   });
-  expect(value.retryBlocked).toBe(true);
-  expect(post).toHaveBeenCalledTimes(2);
-  expect(post.mock.calls[1][0]).toBe('payments/sessions/id/retry');
-  post
-    .mockResolvedValueOnce({ can_retry: true })
-    .mockResolvedValueOnce(session('replacement'));
-  get.mockResolvedValue({ status: 'waiting', paid: false });
-  await act(async () => value.retry());
-  await tick(150);
+  expect(post.mock.calls.map(c => c[0])).toEqual([
+    'payments/sessions',
+    'payments/sessions/id/code',
+  ]);
   expect(value.code).toBe('replacement');
+  expect(value.locked).toBe(false);
+  get.mockResolvedValue({
+    status: 'success',
+    paid: true,
+    order_id: 'old-order',
+  });
+  await tick();
+  expect(paid).toHaveBeenCalledTimes(1);
 });
 
 it('never treats a fulfillment issue as permission to pay again', async () => {
@@ -177,21 +181,114 @@ it('never treats a fulfillment issue as permission to pay again', async () => {
   expect(value.locked).toBe(true);
 });
 
-it('ignores a previous selection scan while a replacement QR is active', async () => {
-  let deliver!: (s: unknown) => void;
-  get.mockReturnValueOnce(
-    new Promise(r => {
-      deliver = r;
-    })
-  );
+it('reuses the regular session after looking at signing', async () => {
   post
     .mockResolvedValueOnce(session('old'))
-    .mockResolvedValueOnce({ ...session('new'), session_id: 'other' });
-  await act(async () => root.render(<Probe selection="year" />));
+    .mockResolvedValueOnce({ ...session('sign'), session_id: 'other' });
+  get.mockImplementation(async path =>
+    path === 'auto-renewals' ? [] : { status: null }
+  );
+  await act(async () => root.render(<Probe />));
   await tick(150);
-  await act(async () => root.render(<Probe selection="quarter" />));
+  await act(async () => root.render(<Probe auto />));
   await tick(150);
-  await act(async () => deliver({ paid: false, status: 'paying' }));
+  expect(value.code).toBe('sign');
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  expect(value.code).toBe('old');
+  expect(post).toHaveBeenCalledTimes(2);
+});
+it('does not refresh until ten minutes remain', async () => {
+  post
+    .mockImplementationOnce(async () => session('old', 30 / 1440))
+    .mockResolvedValueOnce(session('rotated'));
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  await tick(20 * 60000 - 1);
+  expect(value.code).toBe('old');
+  await tick(1);
+  expect(value.code).toBe('rotated');
+});
+it('immediately rechecks a payment confirmed during refresh', async () => {
+  get
+    .mockResolvedValueOnce({ status: 'paying' })
+    .mockResolvedValue({ paid: true, order_id: 'o' });
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  post.mockRejectedValueOnce({
+    response: { data: { code: 'SESSION_ALREADY_PAID' } },
+  });
+  await act(async () => value.retry());
+  expect(paid).toHaveBeenCalledTimes(1);
+});
+it('refreshes a pending order even when the code has ample time left', async () => {
+  get
+    .mockResolvedValueOnce({ status: 'paying' })
+    .mockResolvedValue({ status: 'waiting' });
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  expect(value.canRefresh).toBe(true);
+  post.mockResolvedValueOnce(session('new'));
+  await act(async () => value.retry());
   expect(value.code).toBe('new');
   expect(value.locked).toBe(false);
+  expect(post.mock.calls[1][0]).toBe('payments/sessions/id/code');
+});
+
+it('discards a pending poll from before manual code rotation', async () => {
+  let resolve!: (data: unknown) => void;
+  get.mockResolvedValueOnce({ status: 'paying' }).mockReturnValueOnce(
+    new Promise(r => {
+      resolve = r;
+    })
+  );
+  await act(async () => root.render(<Probe />));
+  await tick(1650);
+  post.mockResolvedValueOnce(session('fresh'));
+  await act(async () => value.retry());
+  await act(async () => resolve({ status: 'failed', reason: 'failed' }));
+  expect(value.code).toBe('fresh');
+  expect(value.issue).toBeUndefined();
+});
+
+it('requires a confirmed PAP cancellation before replacing a signing session', async () => {
+  get
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ status: 'paying' })
+    .mockResolvedValueOnce({ status: 'signing', order_id: 'o' })
+    .mockResolvedValueOnce([])
+    .mockResolvedValue({ status: null });
+  await act(async () => root.render(<Probe auto />));
+  await tick(150);
+  post
+    .mockResolvedValueOnce({ canceled: true })
+    .mockResolvedValueOnce(session('signed-again'));
+  await act(async () => value.retry());
+  await tick(150);
+  expect(value.code).toBe('signed-again');
+});
+
+it('backs off on rate limits and recovers without a second session', async () => {
+  get.mockRejectedValueOnce({ response: { status: 429 } });
+  await act(async () => root.render(<Probe />));
+  await tick(150);
+  await tick(5999);
+  expect(get).toHaveBeenCalledTimes(1);
+  await tick(1);
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('preserves the signing fulfillment failure and never offers a second debit', async () => {
+  get.mockResolvedValueOnce([]).mockResolvedValueOnce({
+    paid: false,
+    status: 'failed',
+    reason: 'fulfillment_failed',
+  });
+  await act(async () => root.render(<Probe auto />));
+  await tick(150);
+  expect(value.issue).toBe('fulfillment_failed');
+  await act(async () => value.retry());
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(value.canRefresh).toBe(false);
 });

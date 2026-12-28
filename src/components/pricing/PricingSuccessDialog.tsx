@@ -16,13 +16,13 @@ import { type PricingSuccessDismissReason, usePricing } from './pricingContext';
 export function PricingSuccessDialog() {
   const { t } = useTranslation();
   const app = useApp();
-  const { successOpen, hidePricingSuccess, request } = usePricing();
-  if (!successOpen) return null;
+  const { successNamespaceId, hidePricingSuccess } = usePricing();
+  if (!successNamespaceId) return null;
 
   const close = (reason: PricingSuccessDismissReason) => {
     void track('pricing_success_close', {
       reason,
-      namespace_id: request?.namespaceId,
+      namespace_id: successNamespaceId,
     }).catch(() => undefined);
     hidePricingSuccess(reason);
     if (reason === 'usage') {

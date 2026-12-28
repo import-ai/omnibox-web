@@ -1,13 +1,32 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { http } from '@/lib/request';
 
-import { checkoutQuote, type Discount } from './checkoutQuote';
+import {
+  checkoutQuote,
+  matchesPreview,
+  type Preview,
+  type Quote,
+} from './checkoutQuote';
 import {
   type CheckoutProduct,
   type CheckoutSelection,
   productLocale,
 } from './h5Checkout';
+
+async function fetchPreview(
+  namespaceId: string,
+  quote: Quote,
+  promotionCode?: string
+) {
+  const data: Preview = await http.post(
+    'orders/preview',
+    { namespaceId, items: quote.order.items, promotionCode },
+    { mute: true, timeout: 6000 }
+  );
+  if (!matchesPreview(quote, data)) throw new Error('Mismatched preview');
+  return data;
+}
 
 export function useCheckoutQuote(
   locale: string,
@@ -17,9 +36,14 @@ export function useCheckoutQuote(
   const [products, setProducts] = useState<CheckoutProduct[]>();
   const [reload, setReload] = useState(0);
   const [promo, setPromo] = useState('');
-  const [discount, setDiscount] = useState<Discount>();
-  const [pending, setPending] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<{
+    quote: Quote;
+    base: Preview | null;
+    discounted?: Preview;
+    code?: string;
+  }>();
   const generation = useRef(0);
   useEffect(() => {
     let active = true;
@@ -36,98 +60,82 @@ export function useCheckoutQuote(
       });
     return () => {
       active = false;
-      generation.current++;
-      setPending(false);
-      setDiscount(undefined);
     };
   }, [locale, reload]);
-  const base = products && checkoutQuote(products, selection);
-  const priceId = base?.auto ? base.order.items[0].priceId : undefined;
-  const [preview, setPreview] = useState<{ id: string; amount: number }>();
+
+  const { tab, planId, renewal, quantities } = selection;
+  const quote = useMemo(
+    () =>
+      products && checkoutQuote(products, { tab, planId, renewal, quantities }),
+    [products, tab, planId, renewal, quantities]
+  );
+  // Never expose an earlier selection's amount, even during the debounce window.
+  const current = result?.quote === quote ? result : undefined;
   useEffect(() => {
-    if (!priceId) return;
-    let active = true;
-    http
-      .get(
-        'namespaces/' +
-          encodeURIComponent(namespaceId) +
-          '/auto-renewal/preview?price_id=' +
-          encodeURIComponent(priceId),
-        { mute: true, timeout: 6000 }
-      )
-      .then(data => {
-        if (!active) return;
-        const valid =
-          data?.tier === 'premium' &&
-          data.currency === 'CNY' &&
-          Number.isSafeInteger(data.renew_amount) &&
-          data.renew_amount > 0;
-        setPreview({ id: priceId, amount: valid ? data.renew_amount : 0 });
-      })
-      .catch(() => {
-        if (active) setPreview({ id: priceId, amount: 0 });
-      });
-    return () => {
-      active = false;
-      setPreview(undefined);
-    };
-  }, [priceId, namespaceId]);
-  const quote = !base?.auto
-    ? base
-    : preview?.id !== priceId || !preview
-      ? undefined
-      : preview.amount
-        ? {
-            ...base,
-            total: preview.amount,
-            orderItems: base.orderItems.map(item => ({
-              ...item,
-              unitPrice: preview.amount,
-            })),
-          }
-        : null;
-  function clear(value = '') {
-    generation.current++;
-    setPromo(value);
-    setDiscount(undefined);
+    const id = ++generation.current;
     setPending(false);
     setInvalid(false);
+    if (!quote) return;
+    const load = async () => {
+      const base = await fetchPreview(namespaceId, quote).catch(() => null);
+      if (id === generation.current) setResult({ quote, base });
+    };
+    const timer = tab === 'addon' ? setTimeout(load, 150) : undefined;
+    if (tab !== 'addon') void load();
+    return () => {
+      clearTimeout(timer);
+      generation.current++;
+    };
+  }, [namespaceId, quote, tab]);
+
+  function clear(value = '') {
+    if (pending) generation.current++;
+    setPromo(value);
+    setInvalid(false);
+    setPending(false);
+    setResult(prev => prev && { quote: prev.quote, base: prev.base });
   }
+
   async function redeem() {
-    if (!quote || !promo.trim() || pending) return;
-    const id = ++generation.current;
     const code = promo.trim();
+    if (!quote || !current?.base || !code || pending) return;
+    const id = ++generation.current;
     setPending(true);
     setInvalid(false);
     try {
-      const result = await http.post(
-        'promotions/validate',
-        { code, orderItems: quote.orderItems, orderTotal: quote.total },
-        { mute: true, timeout: 6000 }
-      );
+      const discounted = await fetchPreview(namespaceId, quote, code);
       if (id !== generation.current) return;
-      if (
-        !Number.isSafeInteger(result.final_amount) ||
-        result.final_amount < 0 ||
-        result.final_amount > quote.total
-      )
-        throw new Error('Invalid quote');
-      setDiscount({ code, amount: Math.max(1, result.final_amount) });
+      setResult({ quote, base: current.base, discounted, code });
       return 'valid';
-    } catch {
+    } catch (error) {
       if (id !== generation.current) return;
-      setDiscount(undefined);
-      setInvalid(true);
-      return 'invalid';
+      const response = (
+        error as { response?: { status: number; data?: { code?: string } } }
+      ).response;
+      if (
+        response &&
+        response.status >= 400 &&
+        response.status < 500 &&
+        /^(PROMOTION_|MIN_PURCHASE_AMOUNT_NOT_MET|MAX_PURCHASE_AMOUNT_EXCEEDED|NO_APPLICABLE_PRODUCTS|HAS_EXCLUDED_PRODUCTS)/i.test(
+          response.data?.code ?? ''
+        )
+      ) {
+        setInvalid(true);
+        setResult({ quote, base: current.base });
+        return 'invalid';
+      }
+      setResult({ quote, base: null });
     } finally {
       if (id === generation.current) setPending(false);
     }
   }
+
   return {
     products,
     quote,
+    preview: current?.discounted ?? current?.base,
+    promotionCode: current?.code,
     promo,
-    discount,
     invalid,
     pending,
     clear,

@@ -2,10 +2,17 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { TextEncoder } from 'util';
+
+import { invalidateNamespaceInfo } from '@/hooks/useNamespaceInfo';
+import { http } from '@/lib/request';
+import { track } from '@/lib/sendTrackEvent';
 
 import { usePricing } from './pricingContext';
 import { PricingDialogBody } from './PricingDialog';
 import { PricingProvider } from './PricingProvider';
+
+Object.assign(globalThis, { TextEncoder });
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -41,62 +48,84 @@ jest.mock('@/hooks/publicSiteContext', () => ({
 jest.mock('@/lib/request', () => ({
   http: {
     get: jest.fn(async (path: string) =>
-      path.includes('auto-renewal/preview')
-        ? { tier: 'premium', currency: 'CNY', renew_amount: 3500 }
-        : path.startsWith('products?')
-          ? [
-              {
-                id: 'p',
-                type: 'upgrade_space',
-                product_name: 'Pro',
-                benefits: { namespace_tier: 'premium' },
-                prices: [
-                  {
-                    id: 'year',
-                    billing_period: 'yearly',
-                    active: true,
-                    amount: 36900,
-                    currency: 'CNY',
+      path.startsWith('products?')
+        ? [
+            {
+              id: 'p',
+              type: 'upgrade_space',
+              product_name: 'Pro',
+              benefits: { namespace_tier: 'premium' },
+              prices: [
+                {
+                  id: 'year',
+                  billing_period: 'yearly',
+                  active: true,
+                  amount: 36900,
+                  currency: 'CNY',
+                },
+                {
+                  id: 'month',
+                  billing_period: 'monthly_auto',
+                  active: true,
+                  amount: 3500,
+                  currency: 'CNY',
+                  metadata: {
+                    auto_renewal_agreement_url:
+                      'https://www.omnibox.pro/s/y8pkn5o6Oj',
                   },
-                  {
-                    id: 'month',
-                    billing_period: 'monthly_auto',
-                    active: true,
-                    amount: 3500,
-                    currency: 'CNY',
-                    metadata: {
-                      auto_renewal_agreement_url:
-                        'https://www.omnibox.pro/s/y8pkn5o6Oj',
+                },
+              ],
+            },
+            {
+              id: 'add',
+              type: 'upgrade_space',
+              product_name: 'Add',
+              customizable: true,
+              features: [
+                {
+                  data: [
+                    {
+                      pricing_key: 'credits',
+                      pricing: { id: 'c', unit_price: 100, currency: 'CNY' },
                     },
-                  },
-                ],
-              },
-              {
-                id: 'add',
-                type: 'upgrade_space',
-                product_name: 'Add',
-                customizable: true,
-                features: [
-                  {
-                    data: [
-                      {
-                        pricing_key: 'credits',
-                        pricing: { id: 'c', unit_price: 100, currency: 'CNY' },
-                      },
-                    ],
-                  },
-                ],
-              },
-            ]
-          : []
+                  ],
+                },
+              ],
+            },
+          ]
+        : []
     ),
-    post: jest.fn(async () => {
-      throw new Error('invalid');
-    }),
+    post: jest.fn(
+      async (
+        path: string,
+        body: { items: { priceId: string }[]; promotionCode?: string }
+      ) => {
+        if (path !== 'orders/preview') throw new Error('Unexpected endpoint');
+        if (body.promotionCode)
+          throw Object.assign(new Error(), {
+            response: { status: 400, data: { code: 'PROMOTION_EXPIRED' } },
+          });
+        const id = body.items[0].priceId;
+        const amount = id === 'year' ? 41577 : id === 'month' ? 4000 : 150;
+        return {
+          currency: 'CNY',
+          final_amount: amount,
+          items: [
+            {
+              price_id: id,
+              product_id: id === 'c' ? 'add' : 'p',
+              quantity: 1,
+              total: id === 'year' ? 36900 : amount,
+            },
+          ],
+        };
+      }
+    ),
   },
 }));
 
 jest.mock('@/hooks/useNamespaceInfo', () => ({
+  invalidateNamespaceInfo: jest.fn(),
   useNamespaceInfo: () => ({
     namespace: {
       id: 'namespace-a',
@@ -112,6 +141,7 @@ jest.mock('@/hooks/useNamespaceInfo', () => ({
 jest.mock('@/hooks/useQuota', () => ({
   __esModule: true,
   default: () => ({
+    refresh: jest.fn(),
     data: {
       agent_credits: {
         self: 0,
@@ -188,6 +218,89 @@ describe('PricingDialog', () => {
     );
   }
 
+  it('keeps one regular session from the initial quote through rotation and late settlement', async () => {
+    const previous = window.matchMedia;
+    const media = Object.assign(new EventTarget(), { matches: true });
+    window.matchMedia = jest.fn(() => media as MediaQueryList);
+    jest.useFakeTimers();
+    function Open() {
+      const { showPricing } = usePricing();
+      return (
+        <button onClick={() => showPricing({ namespaceId: 'namespace-a' })}>
+          open
+        </button>
+      );
+    }
+    const button = (key: string) =>
+      Array.from(container.querySelectorAll('button')).find(b =>
+        b.textContent?.includes(key)
+      );
+    const tick = async (ms: number) =>
+      act(() => jest.advanceTimersByTimeAsync(ms));
+    try {
+      await act(async () =>
+        root.render(
+          <PricingProvider>
+            <Open />
+          </PricingProvider>
+        )
+      );
+      await act(async () => button('open')?.click());
+      expect(container.textContent).toContain('¥ 415.77');
+      const expires_at = new Date(Date.now() + 1800000).toISOString();
+      const post = jest.mocked(http.post);
+      const get = jest.mocked(http.get);
+      post.mockResolvedValueOnce({
+        session_id: 'one',
+        code: 'initial',
+        expires_at,
+      });
+      get.mockResolvedValueOnce({ status: 'waiting' });
+      await tick(150);
+      const qr = () => container.querySelector('[data-pricing-qr-slot] svg');
+      expect(qr()).not.toBeNull();
+      const initialPath = qr()?.querySelector('path')?.getAttribute('d');
+      get.mockResolvedValueOnce({ status: 'paying' });
+      await tick(1500);
+      expect(qr()).toBeNull();
+      expect(container.textContent).toContain('pricing.payment.scanned');
+      expect(
+        container.querySelector('[role=tablist]')?.hasAttribute('inert')
+      ).toBe(true);
+      post.mockResolvedValueOnce({ code: 'new', expires_at });
+      await act(async () => button('pricing.payment.refresh')?.click());
+      expect(post).toHaveBeenLastCalledWith(
+        'payments/sessions/one/code',
+        undefined,
+        expect.anything()
+      );
+      expect(qr()).not.toBeNull();
+      expect(qr()?.querySelector('path')?.getAttribute('d')).not.toEqual(
+        initialPath
+      );
+      expect(
+        container.querySelector('[role=tablist]')?.hasAttribute('inert')
+      ).toBe(false);
+      get.mockResolvedValueOnce({
+        paid: true,
+        status: 'success',
+        order_id: 'older',
+      });
+      await tick(1500);
+      expect(container.textContent).toContain('pricing.success.title');
+      expect(container.querySelector('[role=tablist]')).toBeNull();
+      expect(invalidateNamespaceInfo).toHaveBeenCalledWith('namespace-a');
+      await act(async () => button('pricing.success.view')?.click());
+      expect(track).toHaveBeenCalledWith('pricing_success_close', {
+        namespace_id: 'namespace-a',
+        reason: 'usage',
+      });
+    } finally {
+      window.matchMedia = previous;
+      jest.useRealTimers();
+    }
+  });
+
   it('opens on the yearly premium plan with the live space balance', async () => {
     await renderDialog();
 
@@ -199,7 +312,7 @@ describe('PricingDialog', () => {
     );
     expect(yearly?.textContent).toContain('pricing.plans.yearly_price');
     expect(container.querySelector('[data-pricing-qr-slot]')).toBeTruthy();
-    expect(container.textContent).toContain('¥ 369');
+    expect(container.textContent).toContain('¥ 415.77');
   });
 
   it('clears the invalid promo message as soon as the code changes', async () => {
@@ -226,9 +339,29 @@ describe('PricingDialog', () => {
     expect(redeem).toBeTruthy();
     await act(async () => redeem?.click());
     expect(container.textContent).toContain('pricing.promo.invalid');
+    expect(container.textContent).toContain('¥ 415.77');
+    expect(http.post).toHaveBeenLastCalledWith(
+      'orders/preview',
+      {
+        namespaceId: 'namespace-a',
+        items: [{ priceId: 'year', priceType: 'standard', quantity: 1 }],
+        promotionCode: 'SAVE',
+      },
+      expect.anything()
+    );
     await enterCode('SAVE2');
     expect(container.textContent).not.toContain('pricing.promo.invalid');
     expect(container.textContent).toContain('pricing.promo.redeem');
+    jest.mocked(http.post).mockResolvedValueOnce({
+      currency: 'CNY',
+      final_amount: 31477,
+      items: [{ price_id: 'year', product_id: 'p', quantity: 1, total: 36900 }],
+    });
+    await act(async () => redeem?.click());
+    expect(container.textContent).toContain('¥ 314.77');
+    await enterCode('other');
+    expect(container.textContent).toContain('¥ 415.77');
+    expect(container.textContent).not.toContain('¥ 314.77');
   });
 
   it('shows the desktop renewal agreement only for continuous monthly billing', async () => {
@@ -246,6 +379,7 @@ describe('PricingDialog', () => {
 
     expect(agreement()).toBeNull();
     await act(async () => card('pricing.plans.auto_price')?.click());
+    expect(container.textContent).toContain('¥ 40');
     expect(container.textContent).toContain('pricing.payment.wechat_sign');
     expect(container.textContent).not.toContain('pricing.payment.alipay');
     expect(container.textContent).toContain('pricing.payment.amount_label');
@@ -310,8 +444,13 @@ describe('PricingDialog', () => {
     );
 
     expect(container.textContent).toContain('pricing.addon.summary_title');
-    expect(container.textContent).toContain('¥ 1');
-    expect(container.textContent).toContain('¥1');
+    expect(checkout?.disabled).toBe(true);
+    expect(checkout?.textContent).not.toContain('¥ 0');
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 200));
+    });
+    expect(container.textContent).toContain('¥ 1.5');
+    expect(container.textContent).toContain('¥1.5');
     expect(checkout?.disabled).toBe(false);
     expect(footer?.querySelector('a')).not.toBeNull();
 

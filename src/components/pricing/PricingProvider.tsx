@@ -2,20 +2,16 @@ import { type ReactNode, useCallback, useRef, useState } from 'react';
 
 import { track } from '@/lib/sendTrackEvent';
 
-import type {
-  PaymentPhase,
-  PricingRequest,
-  ShowPricingOptions,
-} from './catalog';
+import type { PricingRequest, ShowPricingOptions } from './catalog';
 import { PricingContext, type PricingDismissReason } from './pricingContext';
 import { PricingDialog } from './PricingDialog';
 import { PricingSuccessDialog } from './PricingSuccessDialog';
 
 export function PricingProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<PricingRequest | null>(null);
-  const [paymentPhase, setPhase] = useState<PaymentPhase>('idle');
-  const [paymentMessage, setPaymentMessage] = useState<string>();
-  const [successOpen, setSuccessOpen] = useState(false);
+  const [successNamespaceId, setSuccessNamespaceId] = useState<string | null>(
+    null
+  );
   const nextId = useRef(0);
   const requestRef = useRef<PricingRequest | null>(null);
   requestRef.current = request;
@@ -31,17 +27,13 @@ export function PricingProvider({ children }: { children: ReactNode }) {
         tab: current.tab,
       }).catch(() => undefined);
       setRequest(null);
-      setPhase('idle');
-      setPaymentMessage(undefined);
     },
     []
   );
 
   const showPricing = useCallback((options: ShowPricingOptions) => {
     nextId.current += 1;
-    setSuccessOpen(false);
-    setPhase('idle');
-    setPaymentMessage(undefined);
+    setSuccessNamespaceId(null);
     setRequest({
       id: nextId.current,
       namespaceId: options.namespaceId,
@@ -51,32 +43,16 @@ export function PricingProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setPaymentPhase = useCallback(
-    (phase: PaymentPhase, message?: string) => {
-      setPhase(phase);
-      setPaymentMessage(message);
-      if (phase === 'failed') {
-        void track('pricing_payment_failed_view', {
-          namespace_id: requestRef.current?.namespaceId,
-          reason: message,
-        }).catch(() => undefined);
-      }
-    },
-    []
-  );
-
   const showPricingSuccess = useCallback(() => {
     setRequest(null);
-    setPhase('idle');
-    setPaymentMessage(undefined);
-    setSuccessOpen(true);
+    setSuccessNamespaceId(requestRef.current?.namespaceId ?? null);
     void track('pricing_success_view', {
       namespace_id: requestRef.current?.namespaceId,
     }).catch(() => undefined);
   }, []);
 
   const hidePricingSuccess = useCallback(() => {
-    setSuccessOpen(false);
+    setSuccessNamespaceId(null);
   }, []);
 
   return (
@@ -85,10 +61,7 @@ export function PricingProvider({ children }: { children: ReactNode }) {
         request,
         showPricing,
         hidePricing,
-        paymentPhase,
-        paymentMessage,
-        setPaymentPhase,
-        successOpen,
+        successNamespaceId,
         showPricingSuccess,
         hidePricingSuccess,
       }}

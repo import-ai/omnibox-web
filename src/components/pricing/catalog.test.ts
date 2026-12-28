@@ -1,7 +1,6 @@
 import { NamespaceTier } from '@/interface';
 
 import {
-  addonAmount,
   clampAddonQuantity,
   exclusiveScrollArrow,
   pricingTargetForPaywall,
@@ -61,8 +60,7 @@ describe('pricing catalog', () => {
     ).toBe('left');
   });
 
-  it('prices selected add-on quantities and clamps manual input', () => {
-    expect(addonAmount({ credits: 2, storage: 1 })).toBe(3);
+  it('clamps manual add-on input', () => {
     expect(clampAddonQuantity(1.8)).toBe(1);
     expect(clampAddonQuantity(-4)).toBe(0);
     expect(clampAddonQuantity(Number.NaN)).toBe(0);

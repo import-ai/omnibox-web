@@ -22,13 +22,11 @@ import { cn } from '@/lib/utils';
 import { AddonCards, AddonDetails } from './AddonSection';
 import { BenefitTable } from './BenefitTable';
 import {
-  addonAmount,
   type AddonSku,
   clampAddonQuantity,
   formatYuan,
   type PricingRequest,
   remainingCreditsMicro,
-  UPGRADE_PLANS,
   type UpgradePlanId,
   upgradeTabKey,
 } from './catalog';
@@ -64,8 +62,7 @@ export function PricingDialogBody({
   const { t, i18n } = useTranslation();
   const { namespace } = useNamespaceInfo(request.namespaceId);
   const { data: usage, refresh } = useQuota(request.namespaceId);
-  const { paymentPhase, paymentMessage, setPaymentPhase, showPricingSuccess } =
-    usePricing();
+  const { showPricingSuccess } = usePricing();
   const [tab, setTab] = useState(request.tab);
   const tabEntrance = cn(
     'motion-safe:animate-in motion-safe:fade-in-50 motion-safe:duration-150 motion-safe:ease-out',
@@ -86,11 +83,8 @@ export function PricingDialogBody({
   const [sheetOpen, setSheetOpen] = useState(false);
   const dismissReason = useRef<PricingDismissReason>('outside');
 
-  const plan =
-    UPGRADE_PLANS.find(item => item.id === planId) ?? UPGRADE_PLANS[0];
-  const addonTotal = addonAmount(quantities);
-
-  const addonUnselected = tab === 'addon' && addonTotal === 0;
+  const addonUnselected =
+    tab === 'addon' && !quantities.credits && !quantities.storage;
   const autoRenewal = tab === 'upgrade' && planId === 'monthly_auto';
   const renewal =
     namespace?.tier === NamespaceTier.PREMIUM && !namespace.expired;
@@ -104,52 +98,45 @@ export function PricingDialogBody({
     },
     request.namespaceId
   );
-  const { quote, discount } = checkout;
+  const { quote, preview, promotionCode } = checkout;
   const { plan: planProduct, addon } = productsForSelection(
     checkout.products ?? [],
     renewal
   );
-  const unitPrices = {
-    credits:
-      ((addon && featurePrice(addon, 'credits')?.unit_price) || 100) / 100,
-    storage:
-      ((addon && featurePrice(addon, 'storage')?.unit_price) || 100) / 100,
+  const addonPrice = (sku: AddonSku) => addon && featurePrice(addon, sku);
+  const unitPrice = (sku: AddonSku) => {
+    const cents = addonPrice(sku)?.unit_price;
+    return cents ? cents / 100 : undefined;
   };
-  const ready = Boolean(
-    quote && namespace?.tier && origin?.startsWith('https://')
-  );
-  const [startedMode, setStartedMode] = useState<boolean>();
+  const subtotal = (sku: AddonSku) => {
+    const row = preview?.items.find(
+      item => item.price_id === addonPrice(sku)?.id
+    );
+    return row && row.total / 100;
+  };
+  const ready = !!(quote && preview && namespace?.tier && !checkout.pending);
+  const [wasDesktop, setWasDesktop] = useState(desktop);
   useEffect(() => {
-    if (desktop && ready) setStartedMode(autoRenewal);
-    else if (!ready || startedMode !== autoRenewal) setStartedMode(undefined);
-  }, [desktop, ready, autoRenewal, startedMode]);
+    if (desktop) setWasDesktop(true);
+  }, [desktop]);
   const session = usePaymentSession(
     request.namespaceId,
-    (desktop || startedMode === autoRenewal) && ready,
+    (desktop || wasDesktop) && !!origin?.startsWith('https://'),
     autoRenewal,
     () => {
       invalidateNamespaceInfo(request.namespaceId);
       app.fire('namespaces_refetch');
       void refresh({ force: true });
       showPricingSuccess();
-    },
-    JSON.stringify([
-      quote?.order.items,
-      discount?.code,
-      discount?.amount,
-      quote?.total,
-    ])
+    }
   );
-  const amount =
-    session.pap?.amount != null
-      ? session.pap.amount / 100
-      : quote
-        ? (discount?.amount ?? quote.total) / 100
-        : tab === 'upgrade'
-          ? plan.amount
-          : addonTotal;
+  const amount = addonUnselected
+    ? 0
+    : preview
+      ? preview.final_amount / 100
+      : undefined;
   const url =
-    ready && quote && origin && session.code && !checkout.pending
+    ready && quote && preview && origin && session.code
       ? buildCheckoutUrl(
           origin,
           i18n.language,
@@ -157,24 +144,31 @@ export function PricingDialogBody({
           request.entry,
           quote,
           session.code,
-          discount
+          preview,
+          promotionCode
         )
       : undefined;
+  const quoteFailed = !addonUnselected && (quote === null || preview === null);
   const issue =
-    quote === null
+    session.issue ??
+    (quoteFailed
       ? 'create'
       : !origin?.startsWith('https://')
         ? 'origin'
         : !namespace?.tier && checkout.products
           ? 'create'
-          : session.issue;
+          : undefined);
   const settlementIssue =
     issue === 'fulfillment_failed' || issue === 'checkout_settlement';
   const failed =
-    settlementIssue ||
-    issue === 'failed' ||
-    issue === 'checkout_failed' ||
-    issue === 'checkout_canceled';
+    settlementIssue || issue === 'failed' || issue === 'checkout_failed';
+  useEffect(() => {
+    if (failed)
+      void track('pricing_payment_failed_view', {
+        namespace_id: request.namespaceId,
+        reason: issue,
+      }).catch(() => undefined);
+  }, [failed, issue, request.namespaceId]);
   const locked = session.locked;
   const payLabelKey =
     tab === 'addon'
@@ -228,7 +222,6 @@ export function PricingDialogBody({
     if (locked) return;
     if (id !== planId) checkout.clear();
     setPlanId(id);
-    setPaymentPhase('idle');
     void track('pricing_plan_select', {
       namespace_id: request.namespaceId,
       plan: id,
@@ -236,10 +229,10 @@ export function PricingDialogBody({
   };
 
   const changeQuantity = (sku: AddonSku, quantity: number) => {
+    if (locked || quantities[sku] === quantity) return;
     const next = clampAddonQuantity(quantity);
     if (next !== quantities[sku]) checkout.clear();
     setQuantities(current => ({ ...current, [sku]: next }));
-    setPaymentPhase('idle');
     void track('pricing_addon_change', {
       namespace_id: request.namespaceId,
       sku,
@@ -354,6 +347,7 @@ export function PricingDialogBody({
             <TabButton
               selected={tab === 'upgrade'}
               onClick={() => {
+                if (locked) return;
                 if (tab !== 'upgrade') checkout.clear();
                 setTab('upgrade');
                 setSheetOpen(false);
@@ -364,6 +358,7 @@ export function PricingDialogBody({
             <TabButton
               selected={tab === 'addon'}
               onClick={() => {
+                if (locked) return;
                 if (tab !== 'addon') checkout.clear();
                 setTab('addon');
                 setSheetOpen(false);
@@ -382,7 +377,10 @@ export function PricingDialogBody({
               />
             ) : (
               <AddonCards
-                unitPrices={unitPrices}
+                unitPrices={{
+                  credits: unitPrice('credits'),
+                  storage: unitPrice('storage'),
+                }}
                 quantities={quantities}
                 onChange={changeQuantity}
               />
@@ -394,7 +392,13 @@ export function PricingDialogBody({
               {tab === 'upgrade' ? (
                 <BenefitTable />
               ) : (
-                <AddonDetails unitPrices={unitPrices} quantities={quantities} />
+                <AddonDetails
+                  subtotals={{
+                    credits: subtotal('credits'),
+                    storage: subtotal('storage'),
+                  }}
+                  quantities={quantities}
+                />
               )}
             </div>
             <div className="order-1 md:order-2 md:mt-[31px] md:space-y-[22px]">
@@ -413,23 +417,18 @@ export function PricingDialogBody({
                   issue={issue ? t('pricing.payment.qr_' + issue) : undefined}
                   agreement={quote?.agreement}
                   phase={
-                    failed
-                      ? 'failed'
-                      : locked && !issue
-                        ? 'paying'
-                        : paymentPhase
+                    failed ? 'failed' : locked && !issue ? 'paying' : 'idle'
                   }
                   retryDisabled={settlementIssue}
-                  retryBlocked={session.retryBlocked}
                   failureMessage={
-                    failed ? t('pricing.payment.qr_' + issue) : paymentMessage
+                    failed ? t('pricing.payment.qr_' + issue) : undefined
                   }
                   blocked={addonUnselected}
                   autoRenewal={autoRenewal}
+                  refreshing={session.refreshing}
                   onRefresh={session.canRefresh ? session.retry : undefined}
                   onRetry={() => {
-                    setPaymentPhase('idle');
-                    if (!ready) checkout.retry();
+                    if (!session.issue && !locked) checkout.retry();
                     else session.retry();
                   }}
                 />
@@ -441,7 +440,7 @@ export function PricingDialogBody({
         <footer className="min-h-[107px] bg-background px-4 pt-3 pb-4 md:hidden">
           <button
             type="button"
-            disabled={locked || addonUnselected || checkout.pending || !quote}
+            disabled={locked || addonUnselected || !ready}
             onClick={openSheet}
             className="flex h-[46px] w-full items-center justify-center rounded-full bg-foreground text-[15px] font-semibold text-neutral-50 disabled:bg-neutral-300 disabled:text-neutral-500"
           >
@@ -449,10 +448,19 @@ export function PricingDialogBody({
               ? t('pricing.payment.choose_addon')
               : t(payLabelKey, { amount: formatYuan(amount) })}
           </button>
+          {quoteFailed && (
+            <button
+              type="button"
+              className="w-full text-xs text-red-600"
+              onClick={checkout.retry}
+            >
+              {t('pricing.payment.retry_action')}
+            </button>
+          )}
           <Agreement className="mt-2.5 text-center text-[11px] leading-4" />
         </footer>
 
-        {sheetOpen && (
+        {sheetOpen && ready && amount !== undefined && !locked && (
           <div className="absolute inset-0 z-10 flex items-end bg-black/40 md:hidden">
             <button
               type="button"
@@ -503,7 +511,7 @@ export function PricingDialogBody({
                   const returnUrl = new URL(window.location.href);
                   returnUrl.searchParams.set('payment_method', 'alipay');
                   return startAlipayBrowserPayment({
-                    promotionCode: discount?.code,
+                    promotionCode,
                     locale: i18n.language,
                     namespaceId: request.namespaceId,
                     entry: request.entry,

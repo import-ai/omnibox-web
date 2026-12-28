@@ -54,6 +54,23 @@ const selection: CheckoutSelection = {
   quantities: { credits: 0, storage: 0 },
   renewal: false,
 };
+const preview = {
+  currency: 'CNY',
+  subtotal: 36900,
+  basic_space_diff: 4677,
+  order_total: 41577,
+  discount_amount: 11577,
+  final_amount: 30000,
+  items: [
+    {
+      product_id: 'pro',
+      price_id: 'year',
+      quantity: 1,
+      unit_price: 36900,
+      total: 36900,
+    },
+  ],
+};
 const origin = 'https://www.omnibox.pro';
 
 it('encodes one neutral checkout link with the validated quote in cents', () => {
@@ -66,7 +83,8 @@ it('encodes one neutral checkout link with the validated quote in cents', () => 
       'sidebar',
       quote,
       'opaque+code',
-      { code: 'X&Y', amount: 30000 }
+      preview,
+      'X&Y'
     )
   );
   expect(url.pathname).toBe('/zh-cn/checkout');
@@ -85,7 +103,15 @@ it('encodes one neutral checkout link with the validated quote in cents', () => 
     ]),
   });
   expect(() =>
-    buildCheckoutUrl('http://localhost', 'zh', 'space', undefined, quote, 'a')
+    buildCheckoutUrl(
+      'http://localhost',
+      'zh',
+      'space',
+      undefined,
+      quote,
+      'a',
+      preview
+    )
   ).toThrow();
 });
 it('encodes desktop signing only for continuous monthly plans', () => {
@@ -94,13 +120,17 @@ it('encodes desktop signing only for continuous monthly plans', () => {
     planId: 'monthly_auto',
   })!;
   const url = new URL(
-    buildCheckoutUrl(origin, 'en', 'ns', undefined, quote, 'a')
+    buildCheckoutUrl(origin, 'en', 'ns', undefined, quote, 'a', {
+      ...preview,
+      final_amount: 4000,
+      items: [{ ...preview.items[0], price_id: 'auto' }],
+    })
   );
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
     autoRenewal: '1',
     pcQr: '1',
     tier: 'premium',
-    quotedAmount: '3500',
+    quotedAmount: '4000',
   });
   expect(url.searchParams.has('method')).toBe(false);
 });
@@ -110,7 +140,7 @@ it('quotes all selected add-ons or none', () => {
     tab: 'addon',
     quantities: { credits: 2, storage: 3 },
   };
-  expect(checkoutQuote(products, addon)?.total).toBe(800);
+  expect(checkoutQuote(products, addon)).not.toHaveProperty('total');
   expect(checkoutQuote(products, addon)?.order.items).toHaveLength(2);
   expect(
     checkoutQuote(

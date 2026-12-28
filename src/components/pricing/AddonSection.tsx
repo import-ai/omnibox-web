@@ -24,7 +24,7 @@ const ADDON_COPY: Record<
 };
 
 interface AddonSectionProps {
-  unitPrices: Record<AddonSku, number>;
+  unitPrices: Record<AddonSku, number | undefined>;
   quantities: Record<AddonSku, number>;
   onChange: (sku: AddonSku, quantity: number) => void;
 }
@@ -55,7 +55,7 @@ function AddonCard({
   quantity,
   onChange,
 }: {
-  unitPrice: number;
+  unitPrice: number | undefined;
   sku: AddonSku;
   quantity: number;
   onChange: (quantity: number) => void;
@@ -94,7 +94,7 @@ function AddonCard({
         )}
       </div>
       <p className="mt-2 text-sm leading-5 font-semibold text-[#171717] md:text-base md:leading-[22px]">
-        {t(copy.price, { value: unitPrice })}
+        {t(copy.price, { value: unitPrice ?? '—' })}
       </p>
       <div
         className={cn(
@@ -171,9 +171,9 @@ function StepperButton({
 
 export function AddonDetails({
   quantities,
-  unitPrices,
+  subtotals,
 }: {
-  unitPrices: Record<AddonSku, number>;
+  subtotals: Record<AddonSku, number | undefined>;
   quantities: Record<AddonSku, number>;
 }) {
   const { t } = useTranslation();
@@ -209,7 +209,7 @@ export function AddonDetails({
                   {t(ADDON_COPY[sku].line)} × {quantities[sku]}
                 </span>
                 <span className="shrink-0 font-semibold text-foreground">
-                  {formatYuan(quantities[sku] * unitPrices[sku], true)}
+                  {formatYuan(subtotals[sku], true)}
                 </span>
               </div>
               <div className="hidden items-center text-sm leading-5 md:flex">
@@ -220,7 +220,7 @@ export function AddonDetails({
                   × {quantities[sku]}
                 </span>
                 <span className="ml-[35px] w-[59px] shrink-0 text-right font-semibold text-[#171717]">
-                  {formatYuan(quantities[sku] * unitPrices[sku])}
+                  {formatYuan(subtotals[sku])}
                 </span>
               </div>
             </div>

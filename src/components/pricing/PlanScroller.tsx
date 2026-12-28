@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import {
   exclusiveScrollArrow,
   type ScrollArrow,
-  UPGRADE_PLANS,
+  UPGRADE_PLAN_IDS,
   type UpgradePlanId,
 } from './catalog';
 
@@ -112,22 +112,21 @@ export function PlanScroller({
         onScroll={updateArrow}
         className="flex gap-2 overflow-x-auto scroll-smooth pt-6 pb-[22px] [scrollbar-width:none] md:gap-[22px] md:py-0 [&::-webkit-scrollbar]:hidden"
       >
-        {UPGRADE_PLANS.map(plan => {
-          const selected = plan.id === selectedId;
-          const copy = PLAN_COPY[plan.id];
-          const cents =
-            prices?.find(p => p.active && p.billing_period === plan.id)
-              ?.amount ?? plan.amount * 100;
-          const days =
-            plan.id === 'yearly' ? 372 : plan.id === 'quarterly' ? 93 : 31;
+        {UPGRADE_PLAN_IDS.map(id => {
+          const selected = id === selectedId;
+          const copy = PLAN_COPY[id];
+          const cents = prices?.find(
+            p => p.active && p.billing_period === id
+          )?.amount;
+          const days = id === 'yearly' ? 372 : id === 'quarterly' ? 93 : 31;
           return (
             <button
-              key={plan.id}
+              key={id}
               type="button"
               data-plan-card=""
               aria-pressed={selected}
               onClick={event => {
-                onSelect(plan.id);
+                onSelect(id);
                 revealCard(event.currentTarget);
               }}
               className={cn(
@@ -138,7 +137,7 @@ export function PlanScroller({
               )}
             >
               <span className="px-1 pt-5 text-xs leading-[21px] font-semibold text-foreground md:pt-7 md:text-base md:leading-6 md:font-medium">
-                {t(copy.price, { value: cents / 100 })}
+                {t(copy.price, { value: cents ? cents / 100 : '—' })}
               </span>
               <span className="px-1 text-[11px] leading-4 font-medium text-neutral-500 md:text-base md:leading-6">
                 {t(copy.detail)}
@@ -152,7 +151,9 @@ export function PlanScroller({
                 )}
               >
                 {t(copy.daily, {
-                  value: (Math.floor(cents / days) / 100).toFixed(2),
+                  value: cents
+                    ? (Math.floor(cents / days) / 100).toFixed(2)
+                    : '—',
                 })}
               </span>
             </button>

@@ -1,10 +1,6 @@
 import { createContext, useContext } from 'react';
 
-import type {
-  PaymentPhase,
-  PricingRequest,
-  ShowPricingOptions,
-} from './catalog';
+import type { PricingRequest, ShowPricingOptions } from './catalog';
 
 export type PricingDismissReason = 'close' | 'escape' | 'outside';
 export type PricingSuccessDismissReason = 'close' | 'outside' | 'usage';
@@ -13,10 +9,7 @@ export interface PricingContextValue {
   request: PricingRequest | null;
   showPricing: (options: ShowPricingOptions) => void;
   hidePricing: (reason?: PricingDismissReason) => void;
-  paymentPhase: PaymentPhase;
-  paymentMessage?: string;
-  setPaymentPhase: (phase: PaymentPhase, message?: string) => void;
-  successOpen: boolean;
+  successNamespaceId: string | null;
   showPricingSuccess: () => void;
   hidePricingSuccess: (reason?: PricingSuccessDismissReason) => void;
 }
