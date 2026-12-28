@@ -15,6 +15,8 @@ interface Attempt {
     channel: string;
     click_event_id?: string;
   };
+  /** The latest click that sent this turn; the events keep the first one. */
+  clickEventId?: string;
   userMessage?: string;
   assistantMessage?: string;
 }
@@ -53,10 +55,9 @@ export function beginChat(
   const attempts = pending();
   const existing = attempts[id];
   if (existing) {
-    if (conversation && existing.conversation !== conversation) {
-      existing.conversation = conversation;
-      store(attempts);
-    }
+    if (conversation) existing.conversation = conversation;
+    if (posthogEventId) existing.clickEventId = posthogEventId;
+    store(attempts);
     return;
   }
   const fields = {
@@ -81,7 +82,10 @@ export function pendingChat(conversation: string) {
   );
   if (matches.length !== 1) return undefined;
   const [requestId, attempt] = matches[0];
-  return { requestId, clickEventId: attempt.fields.click_event_id };
+  return {
+    requestId,
+    clickEventId: attempt.clickEventId ?? attempt.fields.click_event_id,
+  };
 }
 
 export function bindChatMessage(

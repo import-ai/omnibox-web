@@ -17,6 +17,7 @@ import {
   beginHomeChat,
   bindChatMessage,
   finishChat,
+  pendingChat,
   reconcileChatHistory,
 } from './chatBusinessEvents';
 import {
@@ -139,6 +140,11 @@ test('retries do not restart or reattribute a pending business event', () => {
   beginChat('turn', 'conv', 'conversation', 'send');
   beginChat('turn', 'conv', 'conversation', 'manual-retry');
   beginChat('turn', 'conv', 'conversation', undefined);
+  // Resuming the stream still follows the click that sent it again.
+  expect(pendingChat('conv')).toEqual({
+    requestId: 'turn',
+    clickEventId: 'manual-retry',
+  });
   finishChat('turn', 'success');
   expect(events()).toHaveLength(2);
   const [start, result] = events();
