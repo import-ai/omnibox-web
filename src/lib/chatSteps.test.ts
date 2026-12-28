@@ -291,3 +291,17 @@ it('ends a stopped turn as cancelled instead of interrupted', async () => {
   expect(names()).toEqual(['turn_ended']);
   expect(steps()[0].outcome).toBe('cancelled');
 });
+
+it('sending again belongs to the new click, even an unknown one', () => {
+  const step = { requestId: 'r1', trigger: 'retry' as const };
+  recordChatStep('loading', { ...step, clickEventId: 'c1' });
+  recordChatStep('loading', { ...step, clickEventId: 'c2' });
+  recordChatStep('request_sent', { requestId: 'r1' });
+  recordChatStep('loading', step);
+  observeChatStream({ requestId: 'r1', clickEventId: 'c3' }).requested();
+  expect(
+    capture.mock.calls
+      .slice(0, 5)
+      .map(([, , options]) => options?.parentEventId)
+  ).toEqual(['c1', 'c2', 'c2', null, 'c3']);
+});

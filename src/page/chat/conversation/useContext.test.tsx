@@ -602,7 +602,9 @@ describe('useContext conversation cache failures', () => {
       setCachedConversation(cacheScope, loaded);
       mockGet.mockResolvedValue(loaded);
       mockPost
-        .mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(
+          Object.assign(new Error('offline'), { code: 'ERR_NETWORK' })
+        )
         .mockResolvedValueOnce({
           disposition: 'queued',
           client_request_id: 'receipt',
@@ -637,6 +639,11 @@ describe('useContext conversation cache failures', () => {
         ['send', false],
         ['retry', kind === 'automatic'],
       ]);
+      expect(
+        record.mock.calls
+          .filter(([step]) => step === 'turn_ended')
+          .map(([, , properties]) => properties)
+      ).toEqual([{ outcome: 'failed', error_code: 'ERR_NETWORK' }]);
       record.mockRestore();
       expect(mockPost.mock.calls[0][2]?.headers['x-omnibox-action-id']).toBe(
         'action-1'

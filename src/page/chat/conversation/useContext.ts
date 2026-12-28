@@ -1034,12 +1034,11 @@ export default function useContext() {
       submissionRetry.current = null;
       submissions.remember({ ...saved, query: params.query });
     } catch (error) {
-      if (!isTransientChatError(error)) {
-        const outcome = isChatCancellation(error) ? 'cancelled' : 'failed';
-        const { code } = chatErrorDetails(error);
-        finishChat(retry.id, outcome, code);
-        recordChatStep('turn_ended', step, { outcome, error_code: code });
-      }
+      const outcome = isChatCancellation(error) ? 'cancelled' : 'failed';
+      const { code } = chatErrorDetails(error);
+      if (!isTransientChatError(error)) finishChat(retry.id, outcome, code);
+      // This attempt is over even when the message can be sent again.
+      recordChatStep('turn_ended', step, { outcome, error_code: code });
       throw error;
     }
   };

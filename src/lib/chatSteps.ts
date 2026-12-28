@@ -73,6 +73,15 @@ export function rememberChatRequest(context: ChatTurnContext) {
 }
 
 /**
+ * Sending again keeps the request ID, but belongs to the action that started
+ * it. An unknown action must not fall back to the previous one.
+ */
+function startAttempt({ requestId, clickEventId }: ChatTurnContext) {
+  const known = requestId && requests.get(requestId);
+  if (known) remember(requests, requestId, { ...known, clickEventId });
+}
+
+/**
  * Links the server's user message to the request being answered. Regenerating
  * answers the same message again, so the newest request takes it over.
  */
@@ -111,6 +120,7 @@ export function recordChatStep(
   properties?: StepProperties
 ) {
   rememberChatRequest(context);
+  if (step === 'loading') startAttempt(context);
   if (step === 'request_accepted' && context.requestId) {
     // The stream repeats the accepted message later.
     const id = `${step}:${context.requestId}`;
@@ -292,6 +302,7 @@ export function observeChatStream(initial: ChatTurnContext) {
     },
     /** The request goes out and its stream starts to connect. */
     requested: (approval = false) => {
+      startAttempt(initial);
       if (approval) emit('approval_submitted');
       emit('loading');
       emit('request_sent');
