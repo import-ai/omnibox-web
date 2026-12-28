@@ -1,13 +1,17 @@
 import { moveResource, updateManualSort } from '@/service/resource';
 
-import { refreshSortedChildren } from '../refreshSortedChildren';
+import {
+  pendingChildRead,
+  refreshSortedChildren,
+} from '../refreshSortedChildren';
 import type {
   PendingManualDrop,
+  SidebarActions,
   SidebarGet,
   SidebarSet,
   TreeNode,
 } from '../types';
-import { collapseEmptyNode, traverseDescendants } from '../utils';
+import { collapseEmptyNode, isDescendant, traverseDescendants } from '../utils';
 
 function getRootId(node: TreeNode, rootIds: ReturnType<SidebarGet>['rootIds']) {
   return rootIds[node.spaceType];
@@ -26,6 +30,27 @@ export function buildManualOrder(
   return ordered;
 }
 
+// A manual drop writes both complete sibling lists. Compute the next order
+// only after the previous drop commits, even if it was waiting for a folder.
+function serializeDrops(
+  get: SidebarGet,
+  apply: SidebarActions['applyManualDrop']
+): SidebarActions['applyManualDrop'] {
+  const pending = new Map<string, Promise<void>>();
+  return (...args) => {
+    const { namespaceId } = get();
+    const run = async () => {
+      if (get().namespaceId === namespaceId) await apply(...args);
+    };
+    const previous = pending.get(namespaceId);
+    const task = previous ? previous.then(run, run) : run();
+    pending.set(namespaceId, task);
+    return task.finally(() => {
+      if (pending.get(namespaceId) === task) pending.delete(namespaceId);
+    });
+  };
+}
+
 export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
   return {
     setPendingManualDrop: (drop: PendingManualDrop | null) => {
@@ -34,31 +59,26 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
       });
     },
 
-    applyManualDrop: async (
-      drop: PendingManualDrop,
-      onSortSyncFailure?: () => void
-    ) => {
+    applyManualDrop: serializeDrops(get, async (drop, onSortSyncFailure) => {
       if (drop.dragId === drop.targetId) {
         return;
       }
 
       let state = get();
-      const dragNode = state.nodes[drop.dragId];
-      const targetNode = state.nodes[drop.targetId];
-      if (!dragNode || !targetNode || !dragNode.parentId) return;
-
-      if (drop.position === 'inside' && !state.ui[targetNode.id]?.loaded) {
-        const children = await refreshSortedChildren(get, targetNode.id, {
-          sort: { sort_by: 'manual', sort_order: 'asc' },
-          mute: false,
-        });
-        const current = get();
-        if (
-          current.namespaceId !== state.namespaceId ||
-          (!children && !current.ui[targetNode.id]?.loaded)
-        )
-          return;
-        state = current;
+      const { namespaceId } = state;
+      // A newer read may supersede a snapshot, never the user's drop. Wait
+      // for its result without expanding the folder or changing selection.
+      while (drop.position === 'inside' && !state.ui[drop.targetId]?.loaded) {
+        const target = state.nodes[drop.targetId];
+        if (!target || !state.nodes[drop.dragId]?.parentId) return;
+        const children = await (pendingChildRead(target.children) ??
+          refreshSortedChildren(get, target.id, {
+            sort: { sort_by: 'manual', sort_order: 'asc' },
+            mute: false,
+          }));
+        state = get();
+        if (state.namespaceId !== namespaceId) return;
+        if (children) break;
       }
 
       const currentDragNode = state.nodes[drop.dragId];
@@ -66,6 +86,7 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
       if (!currentDragNode || !currentTargetNode || !currentDragNode.parentId) {
         return;
       }
+      if (isDescendant(state.nodes, drop.dragId, drop.targetId)) return;
 
       const sourceParent = state.nodes[currentDragNode.parentId];
       const targetParentId =
@@ -191,6 +212,6 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
           onSortSyncFailure?.();
         }
       }
-    },
+    }),
   };
 }

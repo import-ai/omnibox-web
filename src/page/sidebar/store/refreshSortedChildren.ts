@@ -11,10 +11,15 @@ import { getNodeChildrenParams, getNodeResourceSort } from './utils';
 
 // Reads compete for the same immutable list. A local move or reorder replaces
 // that list even when it doesn't start another request.
-const latestRead = new WeakMap<string[], symbol>();
+type ChildRead = { result?: Promise<Resource[] | undefined> };
+const latestRead = new WeakMap<string[], ChildRead>();
 
 export function isReadingChildren(children: string[]) {
   return latestRead.has(children);
+}
+
+export function pendingChildRead(children: string[]) {
+  return latestRead.get(children)?.result;
 }
 
 type ReadOptions = {
@@ -24,10 +29,21 @@ type ReadOptions = {
   sort?: ResourceSortOptions;
 };
 
-export async function refreshSortedChildren(
+export function refreshSortedChildren(
   get: SidebarGet,
   parentId: string,
   options: ReadOptions = {}
+): Promise<Resource[] | undefined> {
+  const request: ChildRead = {};
+  request.result = readChildren(get, parentId, options, request);
+  return request.result;
+}
+
+async function readChildren(
+  get: SidebarGet,
+  parentId: string,
+  options: ReadOptions,
+  request: ChildRead
 ): Promise<Resource[] | undefined> {
   const { updatedId, mute = true, signal, sort } = options;
   const state = get();
@@ -36,7 +52,6 @@ export async function refreshSortedChildren(
   if (signal?.aborted) return;
   const snapshot = parent?.children;
   const order = getNodeResourceSort(state, parentId);
-  const request = Symbol();
   if (snapshot) latestRead.set(snapshot, request);
 
   const stillLatest = () => {

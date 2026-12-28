@@ -282,6 +282,68 @@ describe('sidebar navigation actions', () => {
     expect(mockFetchChildren).not.toHaveBeenCalled();
   });
 
+  it.each(['expand', 'drop'])(
+    'keeps a manual drop when another %s starts before the folder loads',
+    async action => {
+      const folder = { ...folderNode(), resourceType: 'folder' as const };
+      const doc = {
+        ...folder,
+        id: 'doc',
+        resourceType: 'doc' as const,
+        hasChildren: false,
+        parentId: 'a',
+      };
+      useSidebarStore.setState({
+        nodes: {
+          a: { ...folder, id: 'a', children: ['doc', 'other'] },
+          b: { ...folder, id: 'b' },
+          doc,
+          other: { ...doc, id: 'other' },
+        },
+        rootIds: { private: 'root', teamspace: '' },
+        ui: { b: { expanded: false, loaded: false, loading: false } },
+        activeId: 'doc',
+      });
+      const store = useSidebarStore.getState();
+      store.setResourceSort('private', {
+        sort_by: 'manual',
+        sort_order: 'asc',
+      });
+      const existing = { id: 'existing', parent_id: 'b', resource_type: 'doc' };
+      const writes = jest
+        .mocked(updateManualSort)
+        .mockClear()
+        .mockResolvedValue(undefined);
+      mockFetchChildren
+        .mockResolvedValueOnce(action === 'expand' ? [] : [existing])
+        .mockImplementationOnce(async () => {
+          // Let the superseded read finish before the expansion publishes its list.
+          await Promise.resolve();
+          return [existing];
+        });
+      const drop = (dragId: string) =>
+        store.applyManualDrop({ dragId, targetId: 'b', position: 'inside' });
+      await Promise.all([
+        drop('doc'),
+        action === 'expand' ? store.expand('b') : drop('other'),
+      ]);
+
+      const moved = action === 'expand' ? ['doc'] : ['doc', 'other'];
+      expect(writes.mock.calls.map(([, body]) => body.resource_id)).toEqual(
+        moved
+      );
+      const { nodes, activeId } = useSidebarStore.getState();
+      expect(nodes.a.children).toEqual(action === 'expand' ? ['other'] : []);
+      expect(nodes.b.children).toEqual(['existing', ...moved]);
+      expect(nodes.doc.parentId).toBe('b');
+      expect(activeId).toBe('doc');
+      expect(writes.mock.calls.at(-1)?.[1].orders).toContainEqual({
+        parent_id: 'b',
+        resource_ids: ['existing', ...moved],
+      });
+    }
+  );
+
   it.each(['move', 'reorder'])(
     'ignores a late expand after a committed %s',
     async action => {
