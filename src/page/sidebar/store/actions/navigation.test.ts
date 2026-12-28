@@ -1,3 +1,5 @@
+/** @jest-environment jsdom */
+
 import type { Resource } from '@/interface';
 import {
   batchMoveResources,
@@ -5,6 +7,7 @@ import {
   fetchResource,
   fetchResourcesByIds,
   fetchSmartFolderChildren,
+  updateManualSort,
 } from '@/service/resource';
 
 import { useSidebarStore } from '..';
@@ -16,6 +19,7 @@ jest.mock('@/service/resource', () => ({
   fetchResource: jest.fn(),
   fetchResourcesByIds: jest.fn(),
   fetchSmartFolderChildren: jest.fn(),
+  updateManualSort: jest.fn(),
 }));
 
 const mockFetchChildren = fetchChildren as jest.Mock;
@@ -267,6 +271,7 @@ describe('sidebar navigation actions', () => {
     await useSidebarStore.getState().expand(FOLDER_ID);
     await useSidebarStore.getState().expand('parent');
     useSidebarStore.getState().collapse('parent');
+    mockFetchChildren.mockClear();
 
     await useSidebarStore.getState().expandPathTo(FOLDER_ID, {
       expandTarget: true,
@@ -274,6 +279,114 @@ describe('sidebar navigation actions', () => {
 
     expect(useSidebarStore.getState().ui.parent.expanded).toBe(true);
     expect(useSidebarStore.getState().ui[FOLDER_ID].expanded).toBe(true);
+    expect(mockFetchChildren).not.toHaveBeenCalled();
+  });
+
+  it.each(['move', 'reorder'])(
+    'ignores a late expand after a committed %s',
+    async action => {
+      const parent = { ...folderNode(), resourceType: 'folder' as const };
+      const doc = {
+        ...parent,
+        id: 'doc',
+        resourceType: 'doc' as const,
+        hasChildren: false,
+        parentId: 'b',
+      };
+      useSidebarStore.setState({
+        nodes: {
+          a: { ...parent, id: 'a' },
+          b: { ...parent, id: 'b', children: ['other', 'doc'] },
+          doc,
+          other: { ...doc, id: 'other' },
+        },
+        rootIds: { private: 'root', teamspace: '' },
+        ui: {
+          a: { expanded: true, loaded: true, loading: false },
+          b: { expanded: false, loaded: true, loading: false },
+        },
+        activeId: 'doc',
+      });
+      let finish!: (items: Resource[]) => void;
+      mockFetchChildren.mockReturnValueOnce(
+        new Promise<Resource[]>(resolve => {
+          finish = resolve;
+        })
+      );
+      const pending = useSidebarStore.getState().expand('b');
+      const back = action === 'move';
+      jest.mocked(updateManualSort).mockResolvedValueOnce(undefined);
+      await useSidebarStore.getState().applyManualDrop({
+        dragId: 'doc',
+        targetId: back ? 'a' : 'other',
+        position: back ? 'inside' : 'before',
+      });
+      expect(useSidebarStore.getState().nodes.b.children).toEqual(
+        back ? ['other'] : ['doc', 'other']
+      );
+      finish(
+        ['other', 'doc'].map(id => ({ id, resource_type: 'doc' }) as Resource)
+      );
+      await pending;
+      const { nodes, ui, activeId } = useSidebarStore.getState();
+      expect(nodes.b.children).toEqual(back ? ['other'] : ['doc', 'other']);
+      expect(nodes.a.children).toEqual(back ? ['doc'] : []);
+      expect(nodes.doc.parentId).toBe(back ? 'a' : 'b');
+      expect(activeId).toBe('doc');
+      expect(ui.b.loading).toBe(false);
+    }
+  );
+
+  it('loads the current sort when revealing a previously folded folder', async () => {
+    const child = { id: 'doc', parent_id: FOLDER_ID, resource_type: 'doc' };
+    const other = { ...child, id: 'other' };
+    useSidebarStore.setState({
+      nodes: { [FOLDER_ID]: { ...folderNode(), resourceType: 'folder' } },
+    });
+    const store = useSidebarStore.getState();
+    mockFetchChildren
+      .mockResolvedValueOnce([other, child])
+      .mockResolvedValueOnce([child, other]);
+    await store.expand(FOLDER_ID);
+    store.collapse(FOLDER_ID);
+    const sort = { sort_by: 'title', sort_order: 'asc' } as const;
+    store.setResourceSort('private', sort);
+    await store.expandPathTo('doc');
+    expect(mockFetchChildren).toHaveBeenCalledTimes(2);
+    expect(mockFetchChildren.mock.calls[1][2]).toEqual(sort);
+    expect(useSidebarStore.getState().nodes[FOLDER_ID].children).toEqual([
+      'doc',
+      'other',
+    ]);
+  });
+
+  it('keeps a newer parent when an older path lookup resolves', async () => {
+    const old = { ...folderNode(), resourceType: 'folder' as const };
+    const next = { ...old, id: 'new' };
+    const child = {
+      id: 'doc',
+      parent_id: FOLDER_ID,
+      resource_type: 'doc',
+      space_type: 'private',
+      path: [{ id: FOLDER_ID }],
+    } as Resource;
+    const loaded = { expanded: true, loaded: true, loading: false };
+    useSidebarStore.setState({
+      nodes: { [FOLDER_ID]: old, new: next },
+      ui: { [FOLDER_ID]: loaded, new: { ...loaded } },
+    });
+    jest.mocked(fetchResource).mockResolvedValueOnce(child);
+    jest.mocked(fetchResourcesByIds).mockImplementationOnce(async () => {
+      useSidebarStore
+        .getState()
+        .refreshChildren('new', [{ ...child, parent_id: 'new' }]);
+      return [child];
+    });
+    await useSidebarStore.getState().expandPathTo('doc');
+    const { nodes } = useSidebarStore.getState();
+    expect(nodes.doc.parentId).toBe('new');
+    expect(nodes.new.children).toEqual(['doc']);
+    expect(nodes[FOLDER_ID].children).toEqual([]);
   });
 
   it('keeps the saved link name while the destination is still loading', async () => {

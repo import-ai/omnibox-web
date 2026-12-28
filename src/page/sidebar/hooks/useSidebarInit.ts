@@ -32,6 +32,8 @@ export function useSidebarInit(props: IProps) {
   // An rss item is an ordinary resource now, so no rss-item route is special
   // cased here any more.
   const currentResourceId = previewResourceId || resourceId;
+  const routeKey: unknown = location.state?.sidebarActiveKey;
+  const sidebarActiveKey = typeof routeKey === 'string' ? routeKey : undefined;
   // Search can reopen the same URL. Ignore history replacements that clear sidebar state.
   const searchEntryKey = location.state?.fromSearch ? location.key : undefined;
 
@@ -133,19 +135,14 @@ export function useSidebarInit(props: IProps) {
     const controller = new AbortController();
     const { signal } = controller;
     const store = useSidebarStore.getState();
-    const persistedActiveKey = location.state?.sidebarActiveKey;
-    const smartFolderParentId =
-      typeof persistedActiveKey === 'string'
-        ? getSmartFolderParentIdFromChildKey(
-            persistedActiveKey,
-            currentResourceId
-          )
-        : null;
-    const expandId = smartFolderParentId ?? currentResourceId;
-    const scrollTargetId =
-      typeof persistedActiveKey === 'string'
-        ? persistedActiveKey
-        : currentResourceId;
+    const expandId =
+      (sidebarActiveKey &&
+        getSmartFolderParentIdFromChildKey(
+          sidebarActiveKey,
+          currentResourceId
+        )) ||
+      currentResourceId;
+    const scrollTargetId = sidebarActiveKey || currentResourceId;
 
     store.expandPathTo(expandId, { expandTarget: true, signal }).then(() => {
       const shouldApply = () =>
@@ -205,18 +202,15 @@ export function useSidebarInit(props: IProps) {
       }
       return;
     }
-    const sidebarActiveKey =
-      typeof location.state?.sidebarActiveKey === 'string'
-        ? location.state.sidebarActiveKey
-        : resourceId;
+    const selectedId = sidebarActiveKey || resourceId;
     if (reservedWorkspacePage) {
       if (store.activeId) {
         store.activate(null);
       }
       return;
     }
-    if (sidebarActiveKey && store.activeId !== sidebarActiveKey) {
-      store.activate(sidebarActiveKey);
+    if (selectedId && store.activeId !== selectedId) {
+      store.activate(selectedId);
     }
     // Avoid depending on activeId so internal tree navigation cannot race here.
   }, [
@@ -228,5 +222,5 @@ export function useSidebarInit(props: IProps) {
     navigate,
   ]);
 
-  return { namespaceId, resourceId: currentResourceId };
+  return { namespaceId, resourceId: currentResourceId, sidebarActiveKey };
 }

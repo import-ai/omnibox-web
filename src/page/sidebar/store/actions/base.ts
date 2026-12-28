@@ -50,6 +50,17 @@ export function buildBaseActions(set: SidebarSet) {
       resourceSort: ResourceSortOptions
     ) => {
       set(s => {
+        // The sort handler reloads visible lists. Hidden lists still have the
+        // old order and must be loaded before the next reveal.
+        for (const [id, ui] of Object.entries(s.ui)) {
+          if (
+            !ui.expanded &&
+            s.nodes[id]?.spaceType === spaceType &&
+            !isManagedChildrenNode(s.nodes[id])
+          ) {
+            ui.loaded = false;
+          }
+        }
         s.resourceSorts[spaceType] = resourceSort;
         if (s.namespaceId) {
           localStorage.setItem(
@@ -187,7 +198,10 @@ export function buildBaseActions(set: SidebarSet) {
         if (!parent) return;
         const newIds = new Set(resources.map(r => (r as { id: string }).id));
         const deletedIds = new Set<string>();
-        const preserveMissing = s.ui[parentId]?.loading === true;
+        // A smart folder is an exact query result, never a partial path.
+        const preserveMissing =
+          parent.resourceType !== 'smart_folder' &&
+          s.ui[parentId]?.loading === true;
 
         for (const cid of parent.children) {
           if (!newIds.has(cid) && s.nodes[cid]?.parentId === parentId) {

@@ -10,14 +10,13 @@ import {
   navigateToResource,
 } from '@/page/resource/resourceNavigation';
 import { invalidateRssFolderLinkNames } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
-import { withSmartFolderChildSidebarAttrs } from '@/page/sidebar/components/smart-folder';
 import { useSidebarStore } from '@/page/sidebar/store';
 import { refreshSortedChildren } from '@/page/sidebar/store/refreshSortedChildren';
 import {
   clearSidebarActiveKeyFromState,
   locateSidebarResource,
 } from '@/page/sidebar/utils';
-import { fetchResource, fetchSmartFolderChildren } from '@/service/resource';
+import { fetchResource } from '@/service/resource';
 
 function extractResourceId(
   pathname: string,
@@ -54,27 +53,15 @@ async function refreshSmartFolderChildren(
   app: ReturnType<typeof useApp>
 ) {
   const store = useSidebarStore.getState();
-  const parent = store.nodes[id];
-  if (!parent || parent.resourceType !== 'smart_folder') {
+  if (
+    store.namespaceId !== namespaceId ||
+    store.nodes[id]?.resourceType !== 'smart_folder'
+  )
     return;
-  }
-
-  try {
-    const children = await fetchSmartFolderChildren(namespaceId, id);
-    app.fire('smart_folder_children_updated', id, children);
-    store.refreshChildren(
-      id,
-      children.map(child => withSmartFolderChildSidebarAttrs(child, id))
-    );
-  } catch (err) {
-    if ((err as { response?: { status?: number } }).response?.status === 404) {
-      store.refreshChildren(id, []);
-      store.collapse(id);
-      app.fire('smart_folder_children_updated', id, []);
-      return;
-    }
-    throw err;
-  }
+  const children = await refreshSortedChildren(useSidebarStore.getState, id, {
+    mute: false,
+  });
+  if (children) app.fire('smart_folder_children_updated', id, children);
 }
 
 function getLoadedSmartFolderIds() {

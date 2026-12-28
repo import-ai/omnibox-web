@@ -1,8 +1,4 @@
-import {
-  fetchChildren,
-  moveResource,
-  updateManualSort,
-} from '@/service/resource';
+import { moveResource, updateManualSort } from '@/service/resource';
 
 import { refreshSortedChildren } from '../refreshSortedChildren';
 import type {
@@ -11,11 +7,7 @@ import type {
   SidebarSet,
   TreeNode,
 } from '../types';
-import {
-  collapseEmptyNode,
-  getNodeChildrenParams,
-  traverseDescendants,
-} from '../utils';
+import { collapseEmptyNode, traverseDescendants } from '../utils';
 
 function getRootId(node: TreeNode, rootIds: ReturnType<SidebarGet>['rootIds']) {
   return rootIds[node.spaceType];
@@ -56,14 +48,17 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
       if (!dragNode || !targetNode || !dragNode.parentId) return;
 
       if (drop.position === 'inside' && !state.ui[targetNode.id]?.loaded) {
-        const children = await fetchChildren(
-          state.namespaceId,
-          targetNode.id,
-          { sort_by: 'manual', sort_order: 'asc' },
-          { params: getNodeChildrenParams(state, targetNode.id) }
-        );
-        get().refreshChildren(targetNode.id, children);
-        state = get();
+        const children = await refreshSortedChildren(get, targetNode.id, {
+          sort: { sort_by: 'manual', sort_order: 'asc' },
+          mute: false,
+        });
+        const current = get();
+        if (
+          current.namespaceId !== state.namespaceId ||
+          (!children && !current.ui[targetNode.id]?.loaded)
+        )
+          return;
+        state = current;
       }
 
       const currentDragNode = state.nodes[drop.dragId];

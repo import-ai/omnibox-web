@@ -49,6 +49,14 @@ export function getPreviousParentIds(
   return parentIds;
 }
 
+export function isActiveResource(activeId: string | null, resourceId: string) {
+  return (
+    !!activeId &&
+    (activeId === resourceId ||
+      !!getSmartFolderParentIdFromChildKey(activeId, resourceId))
+  );
+}
+
 export function syncMoveResult(options: {
   app: AppEventBus;
   currentResourceId?: string;
@@ -117,10 +125,11 @@ export function syncMoveResult(options: {
     movedIds.includes(currentResourceId) &&
     previousParentIds[currentResourceId] !== targetId &&
     currentNode.parentId === targetId &&
-    activeId &&
-    (activeId === currentResourceId ||
-      getSmartFolderParentIdFromChildKey(activeId, currentResourceId))
+    isActiveResource(activeId, currentResourceId)
   ) {
+    // A smart-folder refresh can remove the old virtual row while the
+    // source path is opening. Follow the source from the start of the move.
+    if (activeId !== currentResourceId) store.activate(currentResourceId);
     app.fire('scroll_to_resource', currentResourceId);
   }
 }

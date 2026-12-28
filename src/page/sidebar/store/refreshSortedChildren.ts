@@ -1,41 +1,97 @@
-import { fetchChildren } from '@/service/resource';
+import type { Resource } from '@/interface';
+import { withSmartFolderChildSidebarAttrs } from '@/page/sidebar/components/smart-folder';
+import {
+  fetchChildren,
+  fetchSmartFolderChildren,
+  type ResourceSortOptions,
+} from '@/service/resource';
 
 import type { SidebarGet } from './types';
 import { getNodeChildrenParams, getNodeResourceSort } from './utils';
 
-// A reorder changes the immutable child list even when it starts no new request.
-const latestRefresh = new WeakMap<string[], symbol>();
+// Reads compete for the same immutable list. A local move or reorder replaces
+// that list even when it doesn't start another request.
+const latestRead = new WeakMap<string[], symbol>();
+
+export function isReadingChildren(children: string[]) {
+  return latestRead.has(children);
+}
+
+type ReadOptions = {
+  updatedId?: string;
+  mute?: boolean;
+  signal?: AbortSignal;
+  sort?: ResourceSortOptions;
+};
 
 export async function refreshSortedChildren(
   get: SidebarGet,
   parentId: string,
-  { updatedId, mute = true }: { updatedId?: string; mute?: boolean } = {}
-): Promise<void> {
+  options: ReadOptions = {}
+): Promise<Resource[] | undefined> {
+  const { updatedId, mute = true, signal, sort } = options;
   const state = get();
   const previousParentId = updatedId && state.nodes[updatedId]?.parentId;
-  const previousChildren = state.nodes[parentId]?.children;
+  const parent = state.nodes[parentId];
+  if (signal?.aborted) return;
+  const snapshot = parent?.children;
+  const order = getNodeResourceSort(state, parentId);
   const request = Symbol();
-  if (previousChildren) latestRefresh.set(previousChildren, request);
+  if (snapshot) latestRead.set(snapshot, request);
 
-  try {
-    const children = await fetchChildren(
-      state.namespaceId,
-      parentId,
-      getNodeResourceSort(state, parentId),
-      { mute, params: getNodeChildrenParams(state, parentId) }
+  const stillLatest = () => {
+    const now = get();
+    return (
+      !signal?.aborted &&
+      now.namespaceId === state.namespaceId &&
+      (!snapshot || latestRead.get(snapshot) === request) &&
+      (!updatedId || now.nodes[updatedId]?.parentId === previousParentId)
     );
-    const current = get();
+  };
+
+  const smart = parent?.resourceType === 'smart_folder';
+  let children: Resource[];
+  try {
+    children = smart
+      ? await fetchSmartFolderChildren(state.namespaceId, parentId)
+      : await fetchChildren(state.namespaceId, parentId, sort ?? order, {
+          mute: mute || undefined,
+          signal,
+          params: getNodeChildrenParams(state, parentId),
+        });
+    if (!stillLatest()) return;
+  } catch (error) {
+    if (!stillLatest() || get().nodes[parentId]?.children !== snapshot) return;
     if (
-      current.namespaceId !== state.namespaceId ||
-      current.nodes[parentId]?.children !== previousChildren ||
-      (previousChildren && latestRefresh.get(previousChildren) !== request) ||
-      (updatedId && current.nodes[updatedId]?.parentId !== previousParentId)
+      smart &&
+      (error as { response?: { status?: number } }).response?.status === 404
     ) {
+      get().collapse(parentId);
+      children = [];
+    } else {
+      if (!mute) throw error;
       return;
     }
-    current.refreshChildren(parentId, children);
-  } catch (error) {
-    if (!mute) throw error;
-    // Keep the successful optimistic update when the follow-up refresh fails.
+  } finally {
+    if (snapshot && latestRead.get(snapshot) === request)
+      latestRead.delete(snapshot);
   }
+  const now = get();
+  const list = now.nodes[parentId]?.children;
+  if (list !== snapshot || getNodeResourceSort(now, parentId) !== order) {
+    // Never replay an old order. An unfinished initial load still needs the
+    // other siblings, unless another read already owns the new list.
+    const ui = now.ui[parentId];
+    if (list && ui?.expanded && !ui.loaded && !latestRead.has(list)) {
+      return refreshSortedChildren(get, parentId, options);
+    }
+    return;
+  }
+  now.refreshChildren(
+    parentId,
+    smart
+      ? children.map(child => withSmartFolderChildSidebarAttrs(child, parentId))
+      : children
+  );
+  return children;
 }

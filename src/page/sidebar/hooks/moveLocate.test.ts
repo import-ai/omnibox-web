@@ -1,7 +1,6 @@
 import { useCopilotStore } from '@/page/copilot/copilotStore';
 
 import { getSmartFolderChildSidebarKey } from '../components/smart-folder';
-import { locateSidebarResource } from '../utils';
 import {
   getMoveResourceId,
   syncMoveResult,
@@ -19,6 +18,9 @@ jest.mock('../store', () => ({
     getState: () => ({
       namespaceId: 'ns',
       activeId: mockActiveId,
+      activate: (id: string) => {
+        mockActiveId = id;
+      },
       nodes: {
         doc: { id: 'doc', parentId: mockParentId },
         folder: { id: 'folder', parentId: null },
@@ -28,7 +30,6 @@ jest.mock('../store', () => ({
     }),
   },
 }));
-jest.mock('../utils', () => ({ locateSidebarResource: jest.fn() }));
 
 const move = {
   app,
@@ -97,50 +98,58 @@ it('ignores an active resource missing from the successful batch', () => {
   expect(app.fire).not.toHaveBeenCalledWith('scroll_to_resource', 'doc');
 });
 
-it('follows a manual drop across folders, ignoring sibling reorders', async () => {
-  mockParentId = 'old';
-  mockApplyDrop.mockImplementationOnce(() => {
-    mockParentId = 'folder';
-  });
-  await applyManualDropAndLocate(drop, app);
-  expect(locateSidebarResource).toHaveBeenCalledWith('doc');
-  await applyManualDropAndLocate(
-    {
-      ...drop,
-      position: 'after',
-      targetId: 'sibling',
-    },
-    app
-  );
-  expect(locateSidebarResource).toHaveBeenCalledTimes(1);
-  const updates = app.fire.mock.calls.filter(
-    ([name]) => name === 'update_resource'
-  );
-  expect(updates).toEqual([
-    [
-      'update_resource',
-      expect.objectContaining({
-        id: 'doc',
-        parent_id: 'folder',
-        path: [
-          expect.objectContaining({ id: 'folder' }),
-          expect.objectContaining({ id: 'doc' }),
-        ],
-      }),
-      { sidebarSynced: true },
-    ],
-  ]);
-  // The detail menu uses the last parent received by update_resource.
-  mockParentId = 'old';
-  syncSingleMoveResult({
-    ...move,
-    previousParentId: updates[0][1].parent_id,
-    targetId: 'old',
-  });
-  expect(
-    app.fire.mock.calls.filter(([name]) => name === 'scroll_to_resource')
-  ).toEqual([['scroll_to_resource', 'doc']]);
-});
+it.each(['doc', getSmartFolderChildSidebarKey('smart', 'doc')])(
+  'follows a manual drop of %s across folders, ignoring sibling reorders',
+  async activeId => {
+    mockActiveId = activeId;
+    mockParentId = 'old';
+    mockApplyDrop.mockImplementationOnce(() => {
+      mockParentId = 'folder';
+    });
+    await applyManualDropAndLocate(drop, app);
+    expect(app.fire).toHaveBeenCalledWith('scroll_to_resource', 'doc');
+    expect(mockActiveId).toBe('doc');
+    await applyManualDropAndLocate(
+      {
+        ...drop,
+        position: 'after',
+        targetId: 'sibling',
+      },
+      app
+    );
+    expect(
+      app.fire.mock.calls.filter(([event]) => event === 'scroll_to_resource')
+    ).toEqual([['scroll_to_resource', 'doc']]);
+    const updates = app.fire.mock.calls.filter(
+      ([name]) => name === 'update_resource'
+    );
+    expect(updates).toEqual([
+      [
+        'update_resource',
+        expect.objectContaining({
+          id: 'doc',
+          parent_id: 'folder',
+          path: [
+            expect.objectContaining({ id: 'folder' }),
+            expect.objectContaining({ id: 'doc' }),
+          ],
+        }),
+        { sidebarSynced: true },
+      ],
+    ]);
+    // The detail menu uses the last parent received by update_resource.
+    app.fire.mockClear();
+    mockParentId = 'old';
+    syncSingleMoveResult({
+      ...move,
+      previousParentId: updates[0][1].parent_id,
+      targetId: 'old',
+    });
+    expect(
+      app.fire.mock.calls.filter(([name]) => name === 'scroll_to_resource')
+    ).toEqual([['scroll_to_resource', 'doc']]);
+  }
+);
 
 it('does not jump after a failed drop or a selection change', async () => {
   mockParentId = 'old';
@@ -151,6 +160,5 @@ it('does not jump after a failed drop or a selection change', async () => {
     mockActiveId = 'other';
   });
   await applyManualDropAndLocate(drop, app);
-  expect(locateSidebarResource).not.toHaveBeenCalled();
   expect(app.fire).not.toHaveBeenCalled();
 });
