@@ -51,18 +51,101 @@ describe('CreatorSignupItem', () => {
   const render = () => act(async () => root.render(<CreatorSignupItem />));
   const advance = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
 
-  it('opens the unchanged public form in a separate tab without a referrer', async () => {
+  function mockTab() {
+    const link = document.createElement('a');
+    const navigate = jest.spyOn(link, 'click').mockImplementation(() => {});
+    const tab = {
+      opener: window,
+      document: { createElement: () => link },
+      close: jest.fn(),
+    };
+    const open = jest
+      .spyOn(window, 'open')
+      .mockReturnValue(tab as unknown as Window);
+    return { tab, link, navigate, open };
+  }
+
+  const click = () =>
+    act(async () => {
+      container.querySelector('button')?.click();
+    });
+
+  it('opens only the rechecked URL in an isolated tab without a referrer', async () => {
+    const { tab, link, navigate, open } = mockTab();
     await render();
-    expect(mockGet).toHaveBeenCalledWith(
+    expect(container.querySelector('a')).toBeNull();
+    const button = container.querySelector('button');
+    expect(button?.textContent).toBe('sidebar.creator_signup');
+    expect(button?.querySelector('svg.lucide-radar')).not.toBeNull();
+    const url = active.url + 'Updated';
+    mockGet.mockResolvedValueOnce({ ...active, url });
+    await click();
+    expect(mockGet).toHaveBeenLastCalledWith(
       '/config/creator-signup',
-      expect.objectContaining({ mute: true })
+      expect.objectContaining({ mute: true, skipAuthRedirect: true })
     );
-    const link = container.querySelector('a');
-    expect(link?.href).toBe(active.url);
-    expect(link?.target).toBe('_blank');
-    expect(link?.rel).toBe('noopener noreferrer');
-    expect(link?.textContent).toBe('sidebar.creator_signup');
-    expect(link?.querySelector('svg.lucide-radar')).not.toBeNull();
+    expect(open).toHaveBeenCalledWith('about:blank', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(link.href).toBe(url);
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+
+  it.each(['closed', 'offline', 'invalid'])(
+    'never falls back to the old URL when %s',
+    async reason => {
+      const { tab, navigate } = mockTab();
+      await render();
+      if (reason === 'offline')
+        mockGet.mockRejectedValueOnce(new Error('offline'));
+      else
+        mockGet.mockResolvedValueOnce(
+          reason === 'closed'
+            ? { enabled: false }
+            : { ...active, url: 'invalid' }
+        );
+      await click();
+      expect(tab.close).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(container.firstChild).toBeNull();
+    }
+  );
+
+  it('ignores duplicate clicks and focus changes while the tab is waiting', async () => {
+    const { open, navigate } = mockTab();
+    await render();
+    let resolve!: (value: typeof active) => void;
+    mockGet.mockReturnValueOnce(
+      new Promise(r => {
+        resolve = r;
+      })
+    );
+    await click();
+    await click();
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(navigate).not.toHaveBeenCalled();
+    await act(async () => resolve(active));
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the reserved tab if the previous deadline passes during a click', async () => {
+    const { tab, navigate } = mockTab();
+    await render();
+    let resolve!: (value: typeof active) => void;
+    mockGet.mockReturnValueOnce(
+      new Promise(r => {
+        resolve = r;
+      })
+    );
+    await click();
+    await advance(120_000);
+    await act(async () => resolve(active));
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -100,10 +183,10 @@ describe('CreatorSignupItem', () => {
       });
     await render();
     await advance(59_999);
-    expect(container.querySelector('a')).not.toBeNull();
+    expect(container.querySelector('button')).not.toBeNull();
     expect(mockGet).toHaveBeenCalledTimes(1);
     await advance(1);
-    expect(container.querySelector('a')).not.toBeNull();
+    expect(container.querySelector('button')).not.toBeNull();
     await advance(1_000);
     expect(container.firstChild).toBeNull();
   });
@@ -118,7 +201,7 @@ describe('CreatorSignupItem', () => {
     await advance(999);
     expect(container.firstChild).toBeNull();
     await advance(1);
-    expect(container.querySelector('a')).not.toBeNull();
+    expect(container.querySelector('button')).not.toBeNull();
     mockGet.mockResolvedValue({ enabled: false });
     await advance(60_000);
     expect(container.firstChild).toBeNull();
@@ -144,7 +227,7 @@ describe('CreatorSignupItem', () => {
       await advance(59_999);
       expect(mockGet).toHaveBeenCalledTimes(2);
       await advance(1);
-      expect(container.querySelector('a')?.href).toBe(active.url);
+      expect(container.querySelector('button')).not.toBeNull();
       mockGet.mockResolvedValue({ enabled: false });
       await advance(60_000);
       expect(mockGet).toHaveBeenCalledTimes(4);
@@ -199,7 +282,7 @@ describe('CreatorSignupItem', () => {
     await render();
     mockGet.mockReturnValueOnce(new Promise(() => {}));
     await advance(119_999);
-    expect(container.querySelector('a')).not.toBeNull();
+    expect(container.querySelector('button')).not.toBeNull();
     await advance(1);
     expect(container.firstChild).toBeNull();
     expect(mockGet.mock.calls[1][1].signal.aborted).toBe(true);
@@ -208,11 +291,9 @@ describe('CreatorSignupItem', () => {
   it('prevents late navigation before the timer gets a chance to run', async () => {
     await render();
     jest.spyOn(performance, 'now').mockReturnValue(120_000);
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-    act(() => {
-      container.querySelector('a')?.dispatchEvent(click);
-    });
-    expect(click.defaultPrevented).toBe(true);
+    const { open } = mockTab();
+    await click();
+    expect(open).not.toHaveBeenCalled();
     expect(container.firstChild).toBeNull();
   });
 
@@ -233,7 +314,7 @@ describe('CreatorSignupItem', () => {
     await act(async () =>
       document.dispatchEvent(new Event('visibilitychange'))
     );
-    expect(container.querySelector('a')).not.toBeNull();
+    expect(container.querySelector('button')).not.toBeNull();
     mockGet.mockRejectedValueOnce(new Error('Unavailable'));
     await act(async () => window.dispatchEvent(new Event('focus')));
     await act(async () => resolve(active));

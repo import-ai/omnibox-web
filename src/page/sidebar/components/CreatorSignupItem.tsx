@@ -30,17 +30,22 @@ const signupConfig = z.discriminatedUnion('enabled', [
 
 export function CreatorSignupItem() {
   const { t } = useTranslation();
-  const [entry, setEntry] = useState<{ url: string; deadline: number } | null>(
-    null
-  );
+  const [openForm, setOpenForm] = useState<(() => void) | null>(null);
 
   useEffect(() => {
     let controller: AbortController | undefined;
     let nextCheck: number | undefined;
     let expiry: number | undefined;
     let canRetry = true;
+    let pendingTab: Window | null = null;
+
+    function closePendingTab() {
+      pendingTab?.close();
+      pendingTab = null;
+    }
 
     function cancel() {
+      closePendingTab();
       controller?.abort();
       window.clearTimeout(nextCheck);
       window.clearTimeout(expiry);
@@ -49,19 +54,35 @@ export function CreatorSignupItem() {
     function hide() {
       cancel();
       canRetry = true;
-      setEntry(null);
+      setOpenForm(null);
     }
 
     function retryOnce() {
-      setEntry(null);
+      closePendingTab();
+      setOpenForm(null);
       if (!canRetry || document.visibilityState !== 'visible') return;
       canRetry = false;
       // Leave the expiry timer armed so the retry cannot outlive the campaign.
       nextCheck = window.setTimeout(refresh, refreshMs);
     }
 
+    function open(deadline: number) {
+      if (pendingTab) return;
+      if (performance.now() >= deadline) return hide();
+      // Reserve a tab during the user gesture, but never expose a stale form URL.
+      pendingTab = window.open('about:blank', '_blank');
+      if (!pendingTab) return;
+      pendingTab.opener = null;
+      void refresh();
+    }
+
+    function onVisibilityChange() {
+      // The reserved tab may take focus before the check finishes.
+      if (!pendingTab) void refresh();
+    }
+
     async function refresh() {
-      if (document.visibilityState !== 'visible') return hide();
+      if (!pendingTab && document.visibilityState !== 'visible') return hide();
 
       // Keep the previous deadline in force while rechecking the server.
       window.clearTimeout(nextCheck);
@@ -101,7 +122,14 @@ export function CreatorSignupItem() {
         const remaining = deadline - performance.now();
         if (!Number.isFinite(remaining) || remaining <= 0) return hide();
 
-        setEntry({ url: config.url, deadline });
+        if (pendingTab && !pendingTab.closed) {
+          const link = pendingTab.document.createElement('a');
+          link.href = config.url;
+          link.rel = 'noopener noreferrer';
+          link.click();
+        }
+        pendingTab = null;
+        setOpenForm(() => () => open(deadline));
         window.clearTimeout(expiry);
         if (remaining <= maxTimeoutMs) {
           expiry = window.setTimeout(hide, remaining);
@@ -115,38 +143,31 @@ export function CreatorSignupItem() {
     }
 
     void refresh();
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onVisibilityChange);
     return () => {
       cancel();
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onVisibilityChange);
     };
   }, []);
 
-  if (!entry) return null;
-
-  const checkDeadline = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (performance.now() >= entry.deadline) {
-      event.preventDefault();
-      setEntry(null);
-    }
-  };
+  if (!openForm) return null;
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild className="h-(--sidebar-row-height) px-3">
-        <a
-          href={entry.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 text-sidebar-foreground! hover:text-sidebar-accent-foreground!"
-          onClick={checkDeadline}
-          onAuxClick={checkDeadline}
+        <button
+          type="button"
+          className="flex cursor-pointer items-center gap-2 text-sidebar-foreground! hover:text-sidebar-accent-foreground!"
+          onClick={openForm}
+          onAuxClick={event => {
+            if (event.button === 1) openForm();
+          }}
         >
           <Radar className="size-4 text-muted-foreground" />
           <span className="font-normal">{t('sidebar.creator_signup')}</span>
-        </a>
+        </button>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
