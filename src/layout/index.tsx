@@ -55,6 +55,8 @@ import {
 } from './authStorage';
 import { LAST_NAMESPACE_ID_KEY, resolveRootDestination } from './rootRedirect';
 
+const registrationRetryDelaysMs = [5000, 20000, 60000, 180000, 480000];
+
 function clearUserWorkspaceState() {
   clearConversationCache();
   useResourceStore.getState().resetFeaturePreviews();
@@ -332,12 +334,34 @@ export default function Layout() {
       userId: uid,
     });
     let active = true;
-    void retryPendingInviteRegistration(uid).then(result => {
-      if (!active || !result || isMiniProgramAuthPath(location.pathname))
-        return;
-      markInviteReferralLanding(result.requires_phone_binding);
-      if (!isOAuthAuthorization) location.href = '/';
-    });
+    let timer: number | undefined;
+    let attempt = 0;
+    let inFlight = false;
+    const retryRegistration = async (background = false) => {
+      if (inFlight || !active || localStorage.getItem('uid') !== uid) return;
+      window.clearTimeout(timer);
+      inFlight = true;
+      try {
+        const result = await retryPendingInviteRegistration(uid);
+        if (!active || !result || isMiniProgramAuthPath(location.pathname))
+          return;
+        if (result === 'retry') {
+          const delay = registrationRetryDelaysMs[attempt++];
+          if (delay !== undefined)
+            timer = window.setTimeout(() => retryRegistration(true), delay);
+          return;
+        }
+        // A delayed success must not interrupt the user's current page.
+        if (background) return;
+        markInviteReferralLanding(result.requires_phone_binding);
+        if (!isOAuthAuthorization) location.href = '/';
+      } finally {
+        inFlight = false;
+      }
+    };
+    const retryNow = () => void retryRegistration(true);
+    void retryRegistration();
+    window.addEventListener('online', retryNow);
 
     // Handle extension login - signal extension to close the tab
     const loginFromExtension = localStorage.getItem('extension_login');
@@ -347,6 +371,8 @@ export default function Layout() {
     }
     return () => {
       active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retryNow);
     };
   }, [uid, isOAuthAuthorization, isMiniProgramAuth, isWechatOaComplete]);
 
@@ -381,6 +407,8 @@ export default function Layout() {
     };
 
     if (requireLogin()) {
+      // Logout can update browser history before the router leaves the old namespace.
+      if (window.location.pathname === '/user/login') return;
       navigate(`/user/login?redirect=${encodeURIComponent(location.href)}`, {
         replace: true,
       });

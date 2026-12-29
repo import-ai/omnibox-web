@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { http } from '@/lib/request';
 import {
+  activateNewcomerGift,
   fetchInviteOverview,
   type InviteTask,
   registerInviteReferral,
@@ -37,7 +38,7 @@ test('registration and overview both declare v2, preserving cancellation', async
   expect(http.post).toHaveBeenCalledWith(
     '/invite-referral/register',
     { invite_code: '123456', source: 'manual' },
-    { mute: true, headers }
+    expect.objectContaining({ mute: true, headers, skipAuthRedirect: true })
   );
   expect(get).toHaveBeenCalledWith('/invite-referral/overview', {
     headers,
@@ -112,4 +113,23 @@ test('failed refresh does not block retries; cleanup detaches listener', async (
   stop();
   checkInviteTasks('a');
   expect(get).toHaveBeenCalledTimes(2);
+});
+
+test('gift activation is commercial only and bound to the signup account', async () => {
+  localStorage.setItem('uid', 'user');
+  get
+    .mockResolvedValueOnce({ commercial: false })
+    .mockResolvedValueOnce({ commercial: true });
+  await activateNewcomerGift('user');
+  expect(http.post).not.toHaveBeenCalled();
+  await activateNewcomerGift('user');
+  expect(http.post).toHaveBeenCalledWith(
+    '/invite-referral/activate',
+    { user_id: 'user' },
+    expect.objectContaining({
+      headers: { 'X-Invite-Tasks-Version': '2' },
+      mute: true,
+      skipAuthRedirect: true,
+    })
+  );
 });

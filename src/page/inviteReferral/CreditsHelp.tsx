@@ -23,6 +23,7 @@ export function CreditsHelp({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   if (
+    credits == null &&
     ![
       'phone_bound',
       'file_uploaded',
