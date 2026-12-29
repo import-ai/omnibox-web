@@ -5,6 +5,7 @@ import {
   linkChatRun,
   linkChatTurn,
   loadedChatRun,
+  type LoadedTurn,
   observeChatStream,
   recordChatBlocked,
   recordChatStep,
@@ -987,4 +988,103 @@ it('a stream joined at a tool opening keeps the sender the history told', () => 
       .filter(item => item.step === 'tool_started')
       .map(item => [item.request_id, item.turn_id])
   ).toEqual([['r1', 'u1']]);
+});
+
+describe('a stream that stops', () => {
+  const attrs = { turn_id: 'u1' };
+  const bos = (id: string, role: string, parentId: string) => ({
+    response_type: 'bos',
+    role,
+    id,
+    parentId,
+    attrs,
+  });
+  const send = (n: number, turnId: string, trigger = 'send') => {
+    recordChatStep('loading', {
+      requestId: `r${n}`,
+      clickEventId: `c${n}`,
+      trigger: trigger as 'send',
+    });
+    linkChatTurn(turnId, `r${n}`);
+  };
+  const stop = async (
+    requestId: string | undefined,
+    id: string,
+    role: string,
+    run: LoadedTurn[],
+    repeated: unknown[]
+  ) => {
+    linkChatRun(run);
+    const stream = observeChatStream(requestId ? { requestId } : {});
+    stream.loaded({
+      id,
+      role,
+      run,
+      turnId: run[run.length - 1].turnId,
+      hasToolCalls: false,
+      hasText: false,
+    });
+    frames(stream, repeated);
+    await stream.cancel(async () => {});
+    return steps()
+      .filter(item => item.step === 'turn_ended')
+      .map(item => [item.request_id, item.turn_id, item.message_id]);
+  };
+
+  it('names the reply that came after the loaded message', async () => {
+    send(1, 'u1');
+    const run = [
+      { turnId: 'u1', messages: ['p1'], tools: ['t1'], complete: true },
+    ];
+    expect(
+      await stop('r1', 't1', 'tool', run, [bos('a1', 'assistant', 't1')])
+    ).toEqual([['r1', 'u1', 'a1']]);
+  });
+
+  it('knows the request of a loaded message without a reply', async () => {
+    send(1, 'u1');
+    const run = [{ turnId: 'u1', messages: [], complete: true }];
+    expect(await stop(undefined, 'u1', 'user', run, [])).toEqual([
+      ['r1', 'u1', 'u1'],
+    ]);
+  });
+
+  it('learns from the repeated part whose answer comes before the added message', async () => {
+    send(1, 'u1');
+    linkChatRun([{ turnId: 'u1', messages: ['a1'], complete: true }]);
+    settleChatTurn(
+      { requestId: 'r1' },
+      { turnId: 'u1', messageId: 'a1', outcome: 'success', hasAnswer: true }
+    );
+    capture.mockClear();
+    send(2, 'u1', 'regenerate');
+    send(3, 'u3');
+    const run = [
+      { turnId: 'u1', messages: ['p2'], complete: true },
+      { turnId: 'u3', messages: [], complete: true },
+    ];
+    expect(
+      await stop('r3', 'u3', 'user', run, [bos('p2', 'assistant', 'u1')])
+    ).toEqual([
+      ['r2', 'u1', 'p2'],
+      ['r3', 'u3', 'u3'],
+    ]);
+  });
+
+  it('keeps its request after repeating an answer made elsewhere', async () => {
+    send(1, 'u1');
+    frames(observeChatStream({ requestId: 'r1' }), [
+      bos('a1', 'assistant', 'u1'),
+      { response_type: 'done' },
+    ]);
+    capture.mockClear();
+    send(2, 'u2');
+    const run = [
+      { turnId: 'u1', messages: ['x1'], complete: true },
+      { turnId: 'u2', messages: ['p2'], complete: true },
+    ];
+    expect(
+      await stop('r2', 'p2', 'assistant', run, [bos('x1', 'assistant', 'u1')])
+    ).toEqual([['r2', 'u2', 'p2']]);
+  });
 });

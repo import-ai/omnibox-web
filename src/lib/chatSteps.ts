@@ -543,6 +543,10 @@ export function observeChatStream(initial: ChatTurnContext) {
   let ended = false;
   let stopping = false;
   let isOther = false;
+  // Where the history was, until a stream that repeats its messages is there.
+  let ahead:
+    | { id: string; turnId?: string; requestId?: string; run: LoadedTurn[] }
+    | undefined;
 
   const emit = (step: ChatStep, properties: StepProperties = {}) =>
     send(
@@ -569,11 +573,23 @@ export function observeChatStream(initial: ChatTurnContext) {
     if (ended) return;
     ended = true;
     const result = { outcome, error_code: errorCode };
+    if (ahead) {
+      // What was repeated so far can tell whose the loaded messages are.
+      linkChatRun(ahead.run);
+      messageId = ahead.id;
+      ({ turnId, requestId } = ahead);
+      isOther = others.has(messageId);
+    }
     messageId ??= (requestId && lastMessages.get(requestId)) || undefined;
     turnId ??= messageId && messages.get(messageId)?.turnId;
     // A stream that only repeats the end of a loaded answer.
     const settled = turnId && turnRequests.get(turnId);
-    if (!requestId && messageId && claimed.has(messageId) && settled)
+    if (
+      !requestId &&
+      messageId &&
+      settled &&
+      (claimed.has(messageId) || messageId === turnId)
+    )
       requestId = settled;
     endRun(turnId, result);
     // The history may have ended it, or this stream repeats an ended one.
@@ -585,6 +601,16 @@ export function observeChatStream(initial: ChatTurnContext) {
     if (response.response_type === 'bos') {
       messageId = response.id;
       isOther = false;
+      if (
+        response.id === ahead?.id ||
+        !ahead?.run.some(
+          turn =>
+            turn.turnId === response.id ||
+            turn.messages.includes(response.id) ||
+            turn.tools?.includes(response.id)
+        )
+      )
+        ahead = undefined;
       if (response.role === 'user') {
         requestId =
           turnRequests.get(response.id) ??
@@ -751,6 +777,8 @@ export function observeChatStream(initial: ChatTurnContext) {
     loaded: (message: {
       id: string;
       role?: string;
+      /** The branch the message was loaded with. */
+      run?: LoadedTurn[];
       turnId?: string;
       phase?: MessageState['phase'];
       hasToolCalls: boolean;
@@ -759,8 +787,9 @@ export function observeChatStream(initial: ChatTurnContext) {
       const { id, hasText } = message;
       messageId = id;
       turnId = messages.get(id)?.turnId ?? message.turnId;
+      if (followed) follow(turnId);
+      ahead = { id, turnId, requestId, run: message.run ?? [] };
       if (!followed) return;
-      follow(turnId);
       if (message.role && message.role !== 'assistant') return;
       if (requestId) remember(lastMessages, requestId, id);
       const state: MessageState = {

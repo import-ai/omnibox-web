@@ -637,6 +637,7 @@ export function resumeStream(
     observer.loaded({
       id: leaf.id,
       role: leaf.message.role,
+      run,
       turnId: turn?.turnId,
       phase: leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase,
       hasToolCalls: Boolean(leaf.message.tool_calls?.length),
