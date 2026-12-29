@@ -669,17 +669,22 @@ describe('useContext conversation cache failures', () => {
       const loaded = cachedConversation();
       loaded.mapping['message-a'].message.role = 'assistant' as never;
       setCachedConversation(cacheScope, loaded);
-      const receipt = (disposition: string) => ({
+      const receipt = (disposition: string, id: string) => ({
         disposition,
-        client_request_id: 'receipt',
+        client_request_id: id,
         id: 'message-b',
         error,
       });
-      mockGet.mockImplementation(async (url: string) =>
-        url.includes('/wizard/') ? receipt('failed') : loaded
+      mockGet.mockImplementation(
+        async (_url: string, config?: { params?: { id?: string } }) =>
+          config?.params?.id ? receipt('failed', config.params.id) : loaded
       );
-      mockPost.mockResolvedValueOnce(
-        receipt(when === 'at once' ? 'failed' : 'queued')
+      mockPost.mockImplementationOnce(
+        async (_url: string, body: { client_request_id: string }) =>
+          receipt(
+            when === 'at once' ? 'failed' : 'queued',
+            body.client_request_id
+          )
       );
       const context = await renderContext();
       await act(async () => {
@@ -688,12 +693,13 @@ describe('useContext conversation cache failures', () => {
       await act(async () => {
         await new Promise(resolve => setTimeout(resolve, 400));
       });
-      expect(finish.mock.calls.map(([, result]) => result)).toEqual([outcome]);
+      const { client_request_id: requestId } = mockPost.mock.calls[0][1];
+      expect(finish.mock.calls).toEqual([[requestId, outcome]]);
       expect(
         record.mock.calls
           .filter(([step]) => step === 'turn_ended')
-          .map(([, , properties]) => properties)
-      ).toEqual([{ outcome }]);
+          .map(([, step, properties]) => [step.requestId, properties])
+      ).toEqual([[requestId, { outcome }]]);
       finish.mockRestore();
       record.mockRestore();
     }

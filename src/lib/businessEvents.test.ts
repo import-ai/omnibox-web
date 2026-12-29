@@ -21,7 +21,7 @@ import {
   pendingChat,
   reconcileChatHistory,
 } from './chatBusinessEvents';
-import { observeChatStream, resetChatSteps } from './chatSteps';
+import { linkChatTurn, observeChatStream, resetChatSteps } from './chatSteps';
 import {
   discardResourceDraft,
   resourceWrite,
@@ -246,6 +246,83 @@ test('a history refresh after a normal end closes the turn without ending it twi
     'turn_ended',
   ]);
 });
+test('text before a tool call does not finish the turn', () => {
+  beginChat('turn', 'conv', 'conversation', 'send');
+  bindChatMessage('turn', 'question', 'user');
+  const page = (id: string, attrs: object, message: object) =>
+    ({
+      current_node: id,
+      mapping: {
+        question: { id: 'question', message: { role: 'user' } },
+        [id]: {
+          id,
+          parent_id: 'question',
+          status: 'success',
+          attrs,
+          message: { role: 'assistant', content: 'Hi', ...message },
+        },
+      },
+    }) as unknown as ConversationDetail;
+  reconcileChatHistory('conv', page('a', { answer_phase: 'process' }, {}));
+  reconcileChatHistory('conv', page('a', {}, { tool_calls: [{ id: 't' }] }));
+  expect(steps()).toEqual([]);
+  expect(events()).toHaveLength(1);
+  reconcileChatHistory('conv', page('b', { answer_phase: 'answer' }, {}));
+  expect(steps().map(item => [item.step, item.message_id])).toEqual([
+    ['final_started', 'b'],
+    ['final_ended', 'b'],
+    ['turn_ended', 'b'],
+  ]);
+  expect(events()).toHaveLength(2);
+});
+test.each(['streamed', 'unseen'])(
+  'the history finishes an answered approval without a business result (%s)',
+  shown => {
+    const stream = observeChatStream({
+      requestId: 'retry',
+      chatId: 'conv',
+      trigger: 'retry',
+      clickEventId: 'click',
+    });
+    linkChatTurn('decision', 'retry');
+    stream.requested(true);
+    const page = (id: string, status: string) =>
+      ({
+        current_node: id,
+        mapping: {
+          decision: { id: 'decision', message: { role: 'user' } },
+          [id]: {
+            id,
+            parent_id: 'decision',
+            status,
+            message: { role: 'assistant', content: 'Hi' },
+          },
+        },
+      }) as unknown as ConversationDetail;
+    // The failed reply this retry replaces says nothing about it.
+    reconcileChatHistory('conv', page('old', 'failed'));
+    expect(steps().at(-1)?.step).toBe('stream_connecting');
+    if (shown === 'streamed')
+      stream.frame({
+        response_type: 'bos',
+        role: 'assistant',
+        id: 'answer',
+        attrs: { turn_id: 'decision' },
+      } as ChatResponse);
+    reconcileChatHistory('conv', page('answer', 'success'));
+    reconcileChatHistory('conv', page('answer', 'success'));
+    const ends = steps().filter(item => item.step === 'turn_ended');
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toMatchObject({
+      request_id: 'retry',
+      trigger: 'retry',
+      outcome: 'success',
+      message_id: 'answer',
+    });
+    expect(steps().filter(item => item.step === 'final_ended')).toHaveLength(1);
+    expect(events()).toEqual([]);
+  }
+);
 test('distinguishes an unshown paywall from a real presentation and dismissal', () => {
   const req: PaywallRequest = {
     id: 1,

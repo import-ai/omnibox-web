@@ -14,8 +14,15 @@ jest.mock('@/lib/request', () => ({
 
 import { webcrypto } from 'node:crypto';
 
+import posthog from 'posthog-js';
+
 import * as atomicEvents from '@/lib/atomicEvents';
-import { linkChatTurn, resetChatSteps } from '@/lib/chatSteps';
+import { beginChat } from '@/lib/chatBusinessEvents';
+import {
+  linkChatTurn,
+  observeChatStream,
+  resetChatSteps,
+} from '@/lib/chatSteps';
 import { createStreamTransport } from '@/lib/streamTransport';
 import {
   AgentRequestChannel,
@@ -25,6 +32,7 @@ import {
 } from '@/page/chat/chat-input/types';
 import type { MessageOperator } from '@/page/chat/core/messageOperator';
 import { OpenAIMessageRole } from '@/page/chat/core/types/chatResponse';
+import type { MessageDetail } from '@/page/chat/core/types/conversation';
 import { getCachedMessageDisplayParts } from '@/page/chat/messages/messageDisplayPartsCache';
 
 import { ask, prepareBody, resumeStream } from './utils';
@@ -810,4 +818,87 @@ test('forwards the recovery onOpen callback after telemetry context', () => {
   );
   (createStreamTransport as jest.Mock).mock.calls.at(-1)?.[4]();
   expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+it('resumes with the click of the turn on screen among several unfinished ones', () => {
+  resetChatSteps();
+  const capture = jest.spyOn(posthog, 'capture').mockReturnValue(undefined);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: sessionStorageMock,
+  });
+  posthog.__loaded = true;
+  const message = (id: string, role: string, attrs = {}) =>
+    ({ id, message: { role }, attrs }) as unknown as MessageDetail;
+  const clickOf = (context: Parameters<typeof resumeStream>[4]) => {
+    resumeStream('several', {} as MessageOperator, '/resume', '1', context);
+    return (createStreamTransport as jest.Mock).mock.calls.at(-1)?.[5];
+  };
+  beginChat('r1', 'several', 'conversation', 'c1');
+  beginChat('r2', 'several', 'conversation', 'c2');
+  expect(clickOf({ requestId: 'r2' })).toBe('c2');
+  expect(
+    clickOf({ leaf: message('u1', 'user', { client_request_id: 'r1' }) })
+  ).toBe('c1');
+  linkChatTurn('u2', 'r2');
+  expect(clickOf({ leaf: message('a2', 'assistant', { turn_id: 'u2' }) })).toBe(
+    'c2'
+  );
+  expect(clickOf({})).toBeUndefined();
+
+  // An answered approval has a click, but no conversation turn of its own.
+  linkChatTurn('decision', 'approval');
+  const approval = { requestId: 'approval', clickEventId: 'c3' };
+  observeChatStream(approval).requested(true);
+  expect(clickOf({ leaf: message('decision', 'user') })).toBe('c3');
+  posthog.__loaded = false;
+  Reflect.deleteProperty(globalThis, 'localStorage');
+  sessionStorage.clear();
+  capture.mockRestore();
+});
+
+it('leaves a message added to the run with its own request', async () => {
+  resetChatSteps();
+  const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+  (createStreamTransport as jest.Mock).mockReset();
+  (createStreamTransport as jest.Mock).mockReturnValue({ start: jest.fn() });
+  const run = ask(
+    'c1',
+    'First',
+    [],
+    [],
+    AgentRequestChannel.WEB,
+    undefined,
+    {
+      update: jest.fn(),
+      add: jest.fn(),
+      done: jest.fn(),
+    } as unknown as MessageOperator,
+    '/ask',
+    '简体中文',
+    'n1',
+    undefined,
+    undefined
+  );
+  const onData = (createStreamTransport as jest.Mock).mock.calls[0][2];
+  linkChatTurn('u2', 'added');
+  await run.start();
+  const bos = (id: string, role: string, attrs: object) =>
+    onData(JSON.stringify({ response_type: 'bos', id, role, attrs }));
+  await bos('u1', 'user', { client_request_id: run.outcome.requestId });
+  await bos('u2', 'user', { client_request_id: 'added', turn_id: 'u1' });
+  await bos('a2', 'assistant', { turn_id: 'u1' });
+  await onData(
+    JSON.stringify({
+      response_type: 'delta',
+      id: 'a2',
+      message: { content: 'Hi' },
+      attrs: { answer_phase: 'answer' },
+    })
+  );
+  const final = capture.mock.calls
+    .map(([, props]) => props as Record<string, unknown>)
+    .find(item => item.step === 'final_started');
+  expect(final).toMatchObject({ request_id: 'added', turn_id: 'u2' });
+  capture.mockRestore();
 });

@@ -444,3 +444,121 @@ it('ends a rejected tool that never started, once', () => {
     tool_call_id: 'call',
   });
 });
+
+describe('a message added while the run is answering', () => {
+  const added = {
+    response_type: 'bos',
+    role: 'user',
+    id: 'u2',
+    attrs: { client_request_id: 'r2', turn_id: 'u1' },
+  };
+  const first = [user, start('a1'), text('a1', 'One'), end('a1')];
+  const second = [
+    added,
+    start('a2'),
+    text('a2', 'Two', { answer_phase: 'answer' }),
+    end('a2'),
+  ];
+  const owners = (step: string) =>
+    capture.mock.calls
+      .filter(([, props]) => (props as { step?: string }).step === step)
+      .map(([, props, options]) => {
+        const item = props as Record<string, unknown>;
+        return [
+          item.request_id,
+          item.turn_id,
+          item.message_id,
+          options?.parentEventId,
+        ];
+      });
+  beforeEach(() => {
+    recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+    recordChatStep('loading', { requestId: 'r2', clickEventId: 'c2' });
+  });
+
+  it('owns the answer that follows, and both end with the run', () => {
+    frames(observeChatStream({ requestId: 'r1' }), [
+      ...first,
+      ...second,
+      { response_type: 'done' },
+    ]);
+    const both = [
+      ['r1', 'u1', 'a1', 'c1'],
+      ['r2', 'u2', 'a2', 'c2'],
+    ];
+    expect(owners('final_started')).toEqual(both);
+    expect(owners('final_ended')).toEqual(both);
+    expect(owners('turn_ended')).toEqual(both);
+  });
+
+  it('keeps its answer when the stream is replayed or finished by the history', () => {
+    frames(observeChatStream({ requestId: 'r1' }), [
+      ...first,
+      ...second.slice(0, 3),
+    ]);
+    frames(observeChatStream({ requestId: 'r1' }), [
+      ...first,
+      ...second.slice(0, 3),
+    ]);
+    settleChatTurn(
+      { requestId: 'r2' },
+      { turnId: 'u1', messageId: 'a2', outcome: 'success', hasAnswer: true }
+    );
+    expect(owners('final_started')).toHaveLength(2);
+    expect(owners('final_ended').at(-1)).toEqual(['r2', 'u2', 'a2', 'c2']);
+    expect(owners('turn_ended')).toEqual([
+      ['r1', 'u1', 'a1', 'c1'],
+      ['r2', 'u2', 'a2', 'c2'],
+    ]);
+  });
+
+  it('is not carried over when the first message is answered again', () => {
+    frames(observeChatStream({ requestId: 'r1' }), [
+      ...first,
+      ...second,
+      { response_type: 'done' },
+    ]);
+    linkChatTurn('u1', 'r3');
+    const again = observeChatStream({ requestId: 'r3', clickEventId: 'c3' });
+    again.requested();
+    frames(again, [
+      start('a3'),
+      text('a3', 'Three', { answer_phase: 'answer' }),
+      end('a3'),
+      { response_type: 'done' },
+    ]);
+    expect(owners('turn_ended').slice(2)).toEqual([['r3', 'u1', 'a3', 'c3']]);
+  });
+});
+
+it('names the answer when only its last frames arrive after a resume', () => {
+  const opening = [user, start('a1'), text('a1', 'Hi')];
+  for (const rest of [[end('a1')], []]) {
+    resetChatSteps();
+    capture.mockClear();
+    frames(observeChatStream({ requestId: 'r1' }), opening);
+    frames(observeChatStream({ requestId: 'r1' }), [
+      ...rest,
+      { response_type: 'done' },
+    ]);
+    expect(steps().at(-1)).toMatchObject({
+      step: 'turn_ended',
+      message_id: 'a1',
+      turn_id: 'u1',
+    });
+  }
+});
+
+it('ends an attempt once when its failure is told before the history', () => {
+  recordChatStep('loading', { requestId: 'r1' });
+  const failed = { outcome: 'failed', error_code: 'ERR_NETWORK' } as const;
+  recordChatStep('turn_ended', { requestId: 'r1' }, failed);
+  settleChatTurn(
+    { requestId: 'r1' },
+    { turnId: 'u1', messageId: 'a1', outcome: 'success', hasAnswer: true }
+  );
+  frames(observeChatStream({ requestId: 'r1' }), [{ response_type: 'done' }]);
+  const ends = steps().filter(item => item.step === 'turn_ended');
+  expect(ends).toHaveLength(1);
+  expect(ends[0]).toMatchObject(failed);
+});

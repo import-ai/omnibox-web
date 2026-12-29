@@ -16,6 +16,7 @@ import {
 import { reportChatError } from '@/lib/chatErrorTracking';
 import {
   type ChatTrigger,
+  chatTurnRequest,
   linkChatTurn,
   observeChatStream,
 } from '@/lib/chatSteps';
@@ -452,7 +453,9 @@ export function ask(
       }
       if (
         chatResponse.response_type === 'bos' &&
-        (chatResponse.role === 'user' || chatResponse.role === 'assistant')
+        // A user message added meanwhile belongs to its own request.
+        (chatResponse.role === 'assistant' ||
+          (chatResponse.role === 'user' && chatResponse.id === acceptedId))
       )
         bindChatMessage(analyticsId, chatResponse.id, chatResponse.role);
       if (chatResponse.response_type === 'stopped')
@@ -601,11 +604,24 @@ export function resumeStream(
     channel?: string;
     shareId?: string;
     requestId?: string;
+    /** The message on screen that the stream continues. */
+    leaf?: MessageDetail;
   } = {},
   onOpen?: () => void
 ) {
   const requestId = context.requestId || uuidv4();
-  const active = pendingChat(conversationId);
+  const { leaf } = context;
+  const active = pendingChat(
+    conversationId,
+    context.requestId ??
+      (leaf &&
+        chatTurnRequest({
+          id: leaf.id,
+          role: leaf.message.role,
+          turnId: leaf.attrs?.turn_id,
+          clientRequestId: leaf.attrs?.client_request_id,
+        }))
+  );
   const observer = observeChatStream({
     chatId: conversationId,
     ...active,

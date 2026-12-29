@@ -77,6 +77,7 @@ import {
   useCopilotStore,
 } from '@/page/copilot/copilotStore';
 
+import { activeLeaf } from './chatStreamRecovery';
 import {
   clearCachedConversation,
   type ConversationCacheScope,
@@ -310,7 +311,7 @@ export default function useContext() {
           : messageOperator,
         `/api/v1/namespaces/${namespaceId}/wizard/stream/resume`,
         lastEventId,
-        { channel: 'web' },
+        { channel: 'web', leaf: activeLeaf(conversationRef.current) },
         onOpen
       ),
   });
