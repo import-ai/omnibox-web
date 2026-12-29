@@ -33,6 +33,11 @@ function fetchProNamespaces(): Promise<Namespace[]> {
   return proNamespacesPending;
 }
 
+export function invalidateNamespaceInfo(namespaceId: string) {
+  cache.delete(namespaceId);
+  proNamespacesCache = undefined;
+}
+
 export function fetchNamespaceInfo(namespaceId: string): Promise<Namespace> {
   const cached = cache.get(namespaceId);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
@@ -52,7 +57,15 @@ export function fetchNamespaceInfo(namespaceId: string): Promise<Namespace> {
         () => [] as Namespace[]
       );
       const pro = proNamespaces.find(item => item.id === namespaceId);
-      return pro?.tier ? { ...record, tier: pro.tier } : record;
+      return pro?.tier
+        ? {
+            ...record,
+            tier: pro.tier,
+            expired: pro.expired ?? record.expired,
+            basic: pro.basic ?? record.basic,
+            premium: pro.premium ?? record.premium,
+          }
+        : record;
     })
     .then(data => {
       cache.set(namespaceId, { data, at: Date.now() });

@@ -5,6 +5,14 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import type { Resource, Task, TaskStatus, TaskType } from '@/interface';
 
+const mockShowPricing = jest.fn();
+jest.mock('@/components/pricing/pricingContext', () => ({
+  usePricing: () => ({ showPricing: mockShowPricing }),
+}));
+jest.mock('@/hooks/useNamespaceInfo', () => ({
+  useNamespaceInfo: () => ({ namespace: { tier: 'basic', is_owner: false } }),
+}));
+
 const fetchResourceTasks = jest.fn();
 const retryResourceTasks = jest.fn();
 const fetchResource = jest.fn();
@@ -130,6 +138,23 @@ describe('ResourceTasks', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+
+  it('routes a member credit shortage click through the pricing access check', async () => {
+    await render([
+      {
+        ...task('file_reader_text', 'insufficient_quota'),
+        failure_code: 'INSUFFICIENT_CREDITS',
+      },
+    ]);
+    const upgrade = Array.from(container.querySelectorAll('button')).find(
+      button => button.textContent === 'chat.agent_credits.upgrade_button'
+    );
+    expect(upgrade).toBeDefined();
+    await act(async () => upgrade!.click());
+    expect(mockShowPricing).toHaveBeenCalledWith(
+      expect.objectContaining({ namespaceId: 'namespace-1', tab: 'upgrade' })
+    );
   });
 
   it('renders the failed group and a retry button for a stale failure', async () => {

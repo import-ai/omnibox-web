@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import { resolveRootDestination } from '@/layout/rootRedirect';
+import { captureRegistration } from '@/lib/businessEvents';
 import { http } from '@/lib/request';
 
 import { completeAuthRedirect } from './completeAuth';
@@ -131,6 +132,23 @@ it.each([
   window.history.replaceState({}, '', target);
   await completeAuthRedirect(user, target);
   expect(destination()).toBe('/ns/chat');
+});
+
+it('skips a reported WeChat event but still retries a pending referral', async () => {
+  const response = {
+    ...user,
+    registration_reported: true,
+    invite: { code: '123456', source: 'link' as const },
+  };
+  await completeAuthRedirect(response, null, 'wechat');
+  expect(captureRegistration).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('reports a WeChat registration when the server did not handle it', async () => {
+  await completeAuthRedirect(h5, null, 'wechat');
+  expect(captureRegistration).toHaveBeenCalledWith(h5, 'wechat');
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('keeps a confirmed invite on the binding flow', async () => {

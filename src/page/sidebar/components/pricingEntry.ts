@@ -1,5 +1,13 @@
 import { type Namespace, NamespaceTier } from '@/interface';
 
+const SHOW_NAMESPACE_PURCHASE = false;
+
+export function canCreateNamespace(commercial?: boolean): boolean {
+  return (
+    commercial === false || (commercial === true && SHOW_NAMESPACE_PURCHASE)
+  );
+}
+
 export function getPricingEntryVariant(
   namespace?: Pick<Namespace, 'expired' | 'tier'>
 ): 'renew' | 'upgrade' | undefined {

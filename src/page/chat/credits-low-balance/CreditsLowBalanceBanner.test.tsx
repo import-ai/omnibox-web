@@ -4,7 +4,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { track } from '@/lib/sendTrackEvent';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 
 import { CreditsLowBalanceBanner } from './CreditsLowBalanceBanner';
 
@@ -19,8 +18,10 @@ jest.mock('@/lib/sendTrackEvent', () => ({
   track: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('@/lib/upgradeLink', () => ({
-  getUpgradeLink: jest.fn(() => '/zh-cn/pricing?entry=low-banner'),
+const mockShowPricing = jest.fn();
+
+jest.mock('@/components/pricing/pricingContext', () => ({
+  usePricing: () => ({ showPricing: mockShowPricing }),
 }));
 
 (
@@ -35,7 +36,7 @@ describe('CreditsLowBalanceBanner', () => {
   beforeEach(() => {
     container = document.createElement('div');
     root = createRoot(container);
-    jest.spyOn(window, 'open').mockImplementation(() => null);
+    mockShowPricing.mockClear();
   });
 
   afterEach(async () => {
@@ -81,16 +82,12 @@ describe('CreditsLowBalanceBanner', () => {
       expect.objectContaining({ action: 'pricing', surface: 'banner' })
     );
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(getUpgradeLink).toHaveBeenCalledWith(
-      expect.anything(),
-      'namespace-a',
-      'paywall_credits_low_banner'
-    );
-    expect(window.open).toHaveBeenCalledWith(
-      '/zh-cn/pricing?entry=low-banner',
-      '_blank',
-      'noopener,noreferrer'
-    );
+    expect(mockShowPricing).toHaveBeenCalledWith({
+      namespaceId: 'namespace-a',
+      tab: 'addon',
+      entry: 'paywall_credits_low_banner',
+      initialAddons: { credits: 1 },
+    });
   });
 
   it('tracks banner exposure once while the balance refreshes', async () => {
@@ -131,7 +128,7 @@ describe('CreditsLowBalanceBanner', () => {
       })
     );
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(window.open).not.toHaveBeenCalled();
+    expect(mockShowPricing).not.toHaveBeenCalled();
   });
 
   it('tracks explicit banner close clicks', async () => {

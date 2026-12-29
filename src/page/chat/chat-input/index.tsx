@@ -16,6 +16,7 @@ import { usePaywall } from '@/components/paywall/paywallContext';
 import { WorkspaceResourcePicker } from '@/components/resourcePicker';
 import type { ResourceMeta } from '@/interface';
 import { currentClickId, trackProductAction } from '@/lib/buttonInteraction';
+import { recordChatBlocked } from '@/lib/chatSteps';
 import { normalizeResourceMeta } from '@/lib/resourceMeta';
 import { cn } from '@/lib/utils';
 import DecisionInput from '@/page/chat/chat-input/DecisionInput';
@@ -288,15 +289,36 @@ export default function ChatArea(props: IProps) {
     },
     [connectResourceDrop]
   );
+  const reportBlockedSend = () =>
+    recordChatBlocked(
+      'send',
+      submittingRef.current || isSubmitting
+        ? 'submitting'
+        : !query.trim()
+          ? 'empty'
+          : hasUnsupportedImages
+            ? 'image_unsupported'
+            : streamState === 'offline'
+              ? 'offline'
+              : 'generating'
+    );
+  const reportBlockedSendRef = useRef(reportBlockedSend);
+  reportBlockedSendRef.current = reportBlockedSend;
   const handleSend = useCallback(async () => {
-    if (submittingRef.current || disabled) return;
+    if (submittingRef.current || disabled) {
+      reportBlockedSendRef.current();
+      return;
+    }
     const v = query.trim();
     if (v) {
       const finishPreparation = beginChatSubmissionPreparation(
         namespaceId,
         draftScope
       );
-      if (!finishPreparation) return;
+      if (!finishPreparation) {
+        recordChatBlocked('send', 'submitting');
+        return;
+      }
       trackProductAction('product:send', {
         has_value: Boolean(v),
         image_count: imagesRef.current.length,
@@ -594,6 +616,7 @@ export default function ChatArea(props: IProps) {
           <ChatAction
             surface={composerSurface}
             onSend={handleSend}
+            onBlockedSend={reportBlockedSend}
             onStop={onStop}
             disabled={disabled}
             disabledReason={
