@@ -39,3 +39,39 @@ export function imageSource(raw: string, base: URL): ImageSource | null {
     attachment_id: matched[5],
   };
 }
+
+export const draftMarker = '#ob-draft-image';
+
+export interface PreparedImage {
+  source_index: number;
+  target_attachment_id: string;
+  import_id: string;
+  expires_at?: string;
+}
+
+// Never resolve by array position or accept an incomplete mapping.
+export function imageTargets(items: PreparedImage[], count: number) {
+  if (!Array.isArray(items) || items.length !== count)
+    throw new Error('Missing image');
+  const targets = new Map<number, string>();
+  for (const item of items) {
+    const index = item?.source_index;
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= count ||
+      targets.has(index) ||
+      typeof item.import_id !== 'string' ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(item.import_id) ||
+      typeof item.target_attachment_id !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,128}(?:\.[a-zA-Z0-9]{1,10})?$/.test(
+        item.target_attachment_id
+      ) ||
+      (item.expires_at !== undefined &&
+        !(Date.parse(item.expires_at) > Date.now()))
+    )
+      throw new Error('Invalid image mapping');
+    targets.set(index, item.target_attachment_id);
+  }
+  return targets;
+}

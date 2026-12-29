@@ -1,12 +1,7 @@
 /** @jest-environment jsdom */
 import { Editor, type JSONContent, Node } from '@tiptap/core';
 
-import {
-  expiredImagePlan,
-  imagesForSave,
-  interceptImagePaste,
-  planImagePaste,
-} from './imagePaste';
+import { imagesForSave, interceptImagePaste, pastedImages } from './imagePaste';
 import { imageSource } from './imagePaths';
 import { copyImageSources } from './imageSources';
 
@@ -110,77 +105,124 @@ describe('copy image destinations', () => {
     expect(copyImageSources(relative, from)).toBe(relative);
   });
 });
-describe('paste and save', () => {
-  it('groups repeated pictures but keeps all live references, metadata, captions and external URLs', () => {
+describe('automatic paste and save', () => {
+  it('previews repeated pictures immediately and resolves only live sources in order', () => {
     const external = image('https://cdn.test/icon.png');
-    const plan = planImagePaste(
-      doc(
-        { ...image(url), content: [{ type: 'text', text: 'caption' }] },
-        image(url),
-        external
-      ),
+    const figure = {
+      ...image(url),
+      content: [{ type: 'text', text: 'caption' }],
+    };
+    const other = from + '/attachments/second.png';
+    const pasted = pastedImages(
+      doc(figure, image(other), image(url), external),
       dest
     )!;
+    expect(pasted.content?.[0]?.attrs?.src).toBe(url + '#ob-draft-image');
+    const plan = imagesForSave(pasted, dest);
     expect(plan.sources).toEqual([
       {
         source_namespace_id: 'personal',
         source_resource_id: 'source',
         attachment_id: picture,
       },
+      {
+        source_namespace_id: 'personal',
+        source_resource_id: 'source',
+        attachment_id: 'second.png',
+      },
     ]);
-    const pending = plan.resolve([receipt]);
-    expect(JSON.stringify(pending)).toContain('#ob-image-import=');
-    const saved = imagesForSave(pending);
-    expect(saved.ids).toEqual([receipt.import_id]);
+    const second = {
+      ...receipt,
+      source_index: 1,
+      import_id: '338d95ac-1fb5-4f67-b037-d47799a1e993',
+      target_attachment_id: 'second-copy.png',
+    };
+    const saved = plan.resolve([second, receipt]);
+    expect(new Set(saved.ids)).toEqual(
+      new Set([receipt.import_id, second.import_id])
+    );
     expect(saved.document).toEqual(
       doc(
-        {
-          ...image('attachments/new.png'),
-          content: [{ type: 'text', text: 'caption' }],
-        },
+        { ...figure, attrs: { src: 'attachments/new.png' } },
+        image('attachments/second-copy.png'),
         image('attachments/new.png'),
         external
       )
     );
-    expect(imagesForSave(doc(external)).ids).toEqual([]);
-    expect(plan.resolve(null)).toEqual(doc(external));
-    expect(() => plan.resolve([])).toThrow();
+    expect(() => plan.resolve([receipt])).toThrow();
+    expect(() => plan.resolve([receipt, receipt])).toThrow();
+    expect(() =>
+      plan.resolve([receipt, { ...second, target_attachment_id: '../x' }])
+    ).toThrow();
+    expect(() =>
+      plan.resolve([receipt, { ...second, import_id: 'invalid' }])
+    ).toThrow();
+    expect(() =>
+      plan.resolve([receipt, { ...second, expires_at: '2000-01-01' }])
+    ).toThrow();
+    expect(imagesForSave(doc(external), dest).hasImports).toBe(false);
+    expect(imagesForSave(doc(pasted.content![0]), dest).sources).toHaveLength(
+      1
+    );
+    expect(imagesForSave(doc(), dest).resolve().ids).toEqual([]);
   });
-  it('reuses known local images and prepares only other documents in a mixed paste', () => {
+
+  it('keeps known local images and prepares only foreign images in a mixed paste', () => {
     const local = dest + '/' + relative;
     const known = new Set([local, url]);
-    const own = planImagePaste(
-      doc(image(local), image(relative)),
-      dest,
-      known
-    )!;
-    expect(own.sources).toEqual([]);
-    const saved = imagesForSave(own.resolve([]), dest);
-    expect(saved.document).toEqual(doc(image(relative), image(relative)));
-    expect(saved.ids).toEqual([]);
-    const mixed = planImagePaste(doc(image(local), image(url)), dest, known)!;
-    expect(mixed.previews).toEqual([url]);
-    expect(imagesForSave(mixed.resolve(null), dest).document).toEqual(
-      doc(image(relative))
+    const own = pastedImages(doc(image(local), image(relative)), dest, known)!;
+    expect(imagesForSave(own, dest).resolve()).toEqual({
+      document: doc(image(relative), image(relative)),
+      ids: [],
+    });
+    const mixed = imagesForSave(
+      pastedImages(doc(image(local), image(url)), dest, known)!,
+      dest
     );
-    expect(imagesForSave(mixed.resolve([receipt]), dest).document).toEqual(
+    expect(mixed.sources).toHaveLength(1);
+    expect(mixed.resolve([receipt]).document).toEqual(
       doc(image(relative), image('attachments/new.png'))
     );
   });
-  it('checks legacy relative paths only against the destination; does not guess source by name', () => {
-    const plan = planImagePaste(doc(image(relative)), dest)!;
+
+  it('checks an unknown relative path only against the destination, not a guessed source', () => {
+    const preview = pastedImages(doc(image(relative)), dest)!;
+    const plan = imagesForSave(preview, dest);
     expect(plan.sources[0]).toEqual({
       source_namespace_id: 'team',
       source_resource_id: 'dest',
       attachment_id: picture,
     });
     expect(
-      imagesForSave(
-        plan.resolve([{ ...receipt, target_attachment_id: picture }])
-      ).ids
-    ).toEqual([]);
+      plan.resolve([{ ...receipt, target_attachment_id: picture }]).document
+    ).toEqual(doc(image(relative)));
   });
-  it('uses an actual ProseMirror selection and ignores delayed results after edits or teardown', () => {
+
+  it('refreshes an old cached receipt on Save without a second user action', () => {
+    const old = image(
+      url + '#ob-image-import=' + receipt.import_id + '/expired.png/1'
+    );
+    const plan = imagesForSave(doc(old), dest);
+    expect(plan.sources).toHaveLength(1);
+    expect(plan.resolve([receipt]).document).toEqual(
+      doc(image('attachments/new.png'))
+    );
+    expect(imagesForSave(doc(image(url)), dest).sources).toEqual([]);
+    expect(
+      imagesForSave(
+        doc(
+          image(
+            'https://other.test/ns/doc/attachments/a.png#ob-image-import=' +
+              receipt.import_id +
+              '/x.png'
+          )
+        ),
+        dest
+      ).hasImports
+    ).toBe(false);
+  });
+
+  it('leaves code, outside images and file pastes alone and inserts at the live selection', () => {
     const editor = new Editor({
       element: document.createElement('div'),
       extensions: [
@@ -202,60 +244,79 @@ describe('paste and save', () => {
         }),
       ],
     });
-    const capture = (html: string, files: unknown[] = []) => {
+    const capture = (
+      html: string,
+      files: unknown[] = [],
+      body = doc(image(url)),
+      plain = '![](' + url + ')'
+    ) => {
       const event = {
         clipboardData: {
-          getData: (key: string) =>
-            key === 'text/html' ? html : '![](' + url + ')',
+          getData: (key: string) => (key === 'text/html' ? html : plain),
           files,
         },
         preventDefault: jest.fn(),
         stopImmediatePropagation: jest.fn(),
       };
-      const plan = interceptImagePaste(
+      const inserted = interceptImagePaste(
         editor,
         event as unknown as ClipboardEvent,
         dest,
-        () => doc(image(url))
+        () => body
       );
-      if (plan) expect(event.preventDefault).toHaveBeenCalled();
-      else expect(event.preventDefault).not.toHaveBeenCalled();
-      return plan;
+      expect(event.preventDefault).toHaveBeenCalledTimes(inserted ? 1 : 0);
+      return inserted;
     };
     try {
-      expect(capture('', [{}])).toBeNull();
-      const old = capture('')!;
-      editor.commands.insertContent('change');
-      expect(old.insert([receipt])).toBe(false);
-      const html = capture('<img src="' + url + '">')!;
-      expect(html.insert([receipt])).toBe(true);
-      expect(imagesForSave(editor.getJSON()).ids).toEqual([receipt.import_id]);
-      const earlier = editor.getJSON();
-      const stale = JSON.parse(
-        JSON.stringify(earlier).replace('/new.png', '/new.png/1')
-      );
-      editor.commands.setContent(stale);
-      const renewal = expiredImagePlan(editor, dest)!;
-      expect(renewal.sources).toEqual(html.sources);
+      expect(capture('', [{}])).toBe(false);
       expect(
-        renewal.insert([
-          {
-            ...receipt,
-            target_attachment_id: 'renewed.png',
-            expires_at: new Date(Date.now() + 60000).toISOString(),
-          },
-        ])
+        capture(
+          '<img hidden src="' + url + '">',
+          [],
+          doc(image(url)),
+          'plain text'
+        )
+      ).toBe(false);
+      expect(
+        capture(
+          '',
+          [],
+          doc({ type: 'codeBlock', content: [{ type: 'text', text: url }] })
+        )
+      ).toBe(false);
+      expect(
+        capture(
+          '',
+          [],
+          doc(image('https://example.org/a/b/attachments/file.png'))
+        )
+      ).toBe(false);
+      expect(capture('')).toBe(true);
+      expect(
+        editor
+          .getJSON()
+          .content?.some(n => n.attrs?.src === url + '#ob-draft-image')
       ).toBe(true);
-      expect(expiredImagePlan(editor, dest)).toBeNull();
+      expect(capture('<img src="' + url + '">')).toBe(true);
+      const plan = imagesForSave(editor.getJSON(), dest);
+      expect(plan.sources).toHaveLength(1);
       expect(
-        JSON.stringify(imagesForSave(editor.getJSON()).document)
-      ).toContain('attachments/renewed.png');
-      expect(renewal.insert(null)).toBe(false);
-      const closed = capture('')!;
-      editor.destroy();
-      expect(closed.insert([receipt])).toBe(false);
+        plan
+          .resolve([receipt])
+          .document.content?.filter(n => n.type === 'image')
+      ).toHaveLength(2);
+      editor.commands.clearContent();
+      expect(imagesForSave(editor.getJSON(), dest).hasImports).toBe(false);
+      const local = dest + '/' + relative;
+      editor.commands.setContent(doc(image(local), { type: 'paragraph' }));
+      editor.commands.setTextSelection(2);
+      expect(capture('', [], doc(image(local)))).toBe(true);
+      expect(imagesForSave(editor.getJSON(), dest).hasImports).toBe(false);
+      expect(
+        editor.getJSON().content?.filter(n => n.type === 'image')
+      ).toHaveLength(2);
     } finally {
-      if (!editor.isDestroyed) editor.destroy();
+      editor.destroy();
     }
   });
 });

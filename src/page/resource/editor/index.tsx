@@ -54,7 +54,7 @@ import { useMentionUsers } from '@/page/resource/useMentionUsers';
 import type { ResourceCommentsController } from '../comments/useResourceComments';
 import { useResourceImagePreview } from '../useResourceImagePreview';
 import { useFocusNewFileTitle } from './focusNewFileTitle';
-import { useImagePaste } from './ImagePasteDialog';
+import { interceptImagePaste } from './imagePaste';
 import {
   type AutosizeTextAreaRef,
   normalizeTitleInput,
@@ -320,15 +320,37 @@ export default function Editor(props: IEditorProps) {
     }
   }, []);
 
-  const imagePaste = useImagePaste(
-    namespaceId,
-    resource.id,
-    title,
-    resource.attachment_imports_enabled === true
-  );
+  const pasteBody = (event: React.ClipboardEvent) => {
+    const editor = bodyEditorRef.current;
+    if (
+      !editor ||
+      editor.isDestroyed ||
+      !editor.view.dom.contains(event.target as Node)
+    )
+      return;
+    try {
+      interceptImagePaste(
+        editor,
+        event.nativeEvent,
+        window.location.origin + linkBase,
+        text => contentToTiptapJson(text)
+      );
+    } catch {
+      event.preventDefault();
+      event.stopPropagation();
+      toast.error(t('actions.paste_images_invalid'));
+    }
+  };
   useResourceEditorSave({
-    pastePending: imagePaste.active,
-    refreshImages: imagePaste.refresh,
+    importsEnabled: resource.attachment_imports_enabled === true,
+    onImageError: reason =>
+      toast.error(
+        t(
+          reason === 'unsupported'
+            ? 'actions.paste_images_unsupported'
+            : 'actions.paste_images_error'
+        )
+      ),
     onImageConflict: () => toast.error(t('actions.paste_images_conflict')),
     app,
     baselineRef,
@@ -369,11 +391,10 @@ export default function Editor(props: IEditorProps) {
           aria-label={t('resource.title')}
         />
       </div>
-      {imagePaste.dialog}
       <div
         className="resource-editable-editor"
         ref={editorSurfaceRef}
-        onPasteCapture={event => imagePaste.paste(bodyEditorRef.current, event)}
+        onPasteCapture={pasteBody}
       >
         {editorContent !== null ? (
           <ResourceOmniboxEditor

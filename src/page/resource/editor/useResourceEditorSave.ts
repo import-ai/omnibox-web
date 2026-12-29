@@ -3,6 +3,7 @@ import {
   tiptapJsonToMarkdown,
 } from '@import-ai/omnibox-editor';
 import { useCallback, useEffect, useRef } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 
 import type App from '@/hooks/app.class';
 import type { Resource } from '@/interface';
@@ -16,13 +17,14 @@ import { isDocumentChanged } from './contentComparison';
 import { updateResourceEditorDraft } from './draftCache';
 import type { EditBaseline } from './editBaseline';
 import { imagesForSave } from './imagePaste';
+import type { PreparedImage } from './imagePaths';
 
 type BodyEditor = OmniboxEditorCommentSelection['editor'];
 
 interface UseResourceEditorSaveInput {
   app: App;
-  pastePending?: { current: unknown };
-  refreshImages?: (editor: BodyEditor) => boolean;
+  importsEnabled?: boolean;
+  onImageError?: (reason: 'unsupported' | 'failed') => void;
   onImageConflict?: () => void;
   baselineRef: { current: EditBaseline | null };
   bodyEditorRef: { current: BodyEditor | null };
@@ -43,8 +45,8 @@ function serializedEditorContent(editor: BodyEditor) {
 
 export function useResourceEditorSave({
   app,
-  pastePending,
-  refreshImages,
+  importsEnabled = false,
+  onImageError,
   onImageConflict,
   baselineRef,
   bodyEditorRef,
@@ -58,9 +60,16 @@ export function useResourceEditorSave({
   resourceId,
   title,
 }: UseResourceEditorSaveInput) {
-  const savingRef = useRef(false);
+  const savingRef = useRef<AbortController | null>(null);
   const currentTitle = useRef(title);
   currentTitle.current = title;
+  useEffect(
+    () => () => {
+      savingRef.current?.abort();
+      savingRef.current = null;
+    },
+    [namespaceId, resourceId]
+  );
 
   const finishEditing = useCallback(
     (onSuccess?: () => void) => {
@@ -84,88 +93,99 @@ export function useResourceEditorSave({
     (onSuccess?: () => void) => {
       const baseline = baselineRef.current;
       const editor = bodyEditorRef.current;
-      if (
-        pastePending?.current ||
-        savingRef.current ||
-        !baseline ||
-        !editor ||
-        editor.isDestroyed
-      ) {
+      if (savingRef.current || !baseline || !editor || editor.isDestroyed)
         return;
-      }
 
-      if (refreshImages?.(editor)) return;
-      const currentDocument = editor.getJSON();
-      const prepared = imagesForSave(
-        currentDocument,
-        window.location.origin + '/' + namespaceId + '/' + resourceId
-      );
-      const hash = prepared.ids.length
-        ? baseline.originalContentHash
-        : contentHash;
-      const decision = buildResourceUpdate({
-        baselineName: baseline.originalName,
-        baselineDocument: baseline.comparableDocument,
-        currentName: title,
-        currentDocument,
-        getCurrentContent: () => tiptapJsonToMarkdown(prepared.document),
-        contentHash: hash,
-        anchorSync: hash ? getAnchorSync() : null,
-      });
-      if (!decision.changed) {
-        discardResourceDraft(resourceId, 'edit');
-        finishEditing(onSuccess);
-        return;
-      }
-
-      if (decision.bodyChanged && prepared.ids.length) {
-        decision.payload.attachment_import_ids = prepared.ids;
-      }
-      savingRef.current = true;
+      const controller = new AbortController();
+      savingRef.current = controller;
       const path = '/namespaces/' + namespaceId + '/resources/' + resourceId;
+      const linkBase =
+        window.location.origin + '/' + namespaceId + '/' + resourceId;
+      const snapshot = editor.state?.doc;
+      const currentDocument = editor.getJSON();
+      const alive = () =>
+        !controller.signal.aborted &&
+        baselineRef.current === baseline &&
+        bodyEditorRef.current === editor &&
+        !editor.isDestroyed;
+      const unchanged = () => {
+        if (!alive()) return false;
+        if (editor.state?.doc === snapshot && currentTitle.current === title)
+          return true;
+        onImageConflict?.();
+        return false;
+      };
       const persist = async () => {
         try {
-          // A newly created resource can be displayed from a list entry
-          // before its detail (including content_hash) is hydrated.
-          if (decision.payload.attachment_import_ids && !hash) {
-            const doc = editor.state?.doc;
-            const current: Resource = await http.get(path);
+          const plan = imagesForSave(currentDocument, linkBase);
+          if (plan.hasImports && !importsEnabled) {
+            onImageError?.('unsupported');
+            return;
+          }
+          let hash = plan.hasImports
+            ? baseline.originalContentHash
+            : contentHash;
+          // Newly created files can be opened from a list before the detail
+          // response containing the version is available.
+          if (plan.hasImports && !hash) {
+            const current = await http.get<Resource>(path).catch(() => null);
+            if (!current) return;
+            if (!unchanged()) return;
             if (
-              baselineRef.current !== baseline ||
-              bodyEditorRef.current !== editor ||
-              editor.isDestroyed
-            )
-              return;
-            if (
-              pastePending?.current ||
-              editor.state?.doc !== doc ||
-              currentTitle.current !== title ||
               !current.content_hash ||
               (current.content ?? '') !== baseline.originalContent ||
-              (decision.nameChanged && current.name !== baseline.originalName)
+              (title.trim() !== baseline.originalName &&
+                current.name !== baseline.originalName)
             ) {
               onImageConflict?.();
               return;
             }
-            decision.payload.expected_content_hash = current.content_hash;
-            Object.assign(decision.payload, getAnchorSync());
+            hash = current.content_hash;
           }
-          const delta: Resource = decision.payload.attachment_import_ids
-            ? await http.patch(path, decision.payload, { timeout: 60000 })
-            : await http.patch(path, decision.payload);
-          app.fire('update_resource', delta);
-          if (
-            baselineRef.current !== baseline ||
-            bodyEditorRef.current !== editor ||
-            editor.isDestroyed
-          )
+          let items: PreparedImage[] = [];
+          if (plan.sources.length) {
+            const response = await http.post<{ items: PreparedImage[] }>(
+              path + '/attachment-imports/prepare',
+              { operation_id: uuidv4(), sources: plan.sources },
+              { signal: controller.signal, timeout: 60000, mute: true }
+            );
+            if (!unchanged()) return;
+            items = response.items;
+          }
+          const prepared = plan.resolve(items);
+          const decision = buildResourceUpdate({
+            baselineName: baseline.originalName,
+            baselineDocument: baseline.comparableDocument,
+            currentName: title,
+            currentDocument,
+            getCurrentContent: () => tiptapJsonToMarkdown(prepared.document),
+            contentHash: hash,
+            anchorSync: hash ? getAnchorSync() : null,
+          });
+          if (!decision.changed) {
+            discardResourceDraft(resourceId, 'edit');
+            finishEditing(onSuccess);
             return;
+          }
+
+          if (decision.bodyChanged && prepared.ids.length)
+            decision.payload.attachment_import_ids = prepared.ids;
+
+          // GET/PATCH failures already surface through the request client.
+          const delta: Resource = await (
+            decision.payload.attachment_import_ids
+              ? http.patch(path, decision.payload, { timeout: 60000 })
+              : http.patch(path, decision.payload)
+          ).catch(() => null);
+          if (!delta) return;
+          app.fire('update_resource', delta);
+          if (!alive()) return;
           onResource(delta);
           finishEditing(onSuccess);
         } catch {
-          // The request client owns the error toast. Preserve the draft for retry.
+          if (alive()) onImageError?.('failed');
         } finally {
-          savingRef.current = false;
+          if (savingRef.current === controller) savingRef.current = null;
         }
       };
       void persist();
@@ -177,11 +197,11 @@ export function useResourceEditorSave({
       contentHash,
       finishEditing,
       getAnchorSync,
+      importsEnabled,
       namespaceId,
-      onResource,
       onImageConflict,
-      pastePending,
-      refreshImages,
+      onImageError,
+      onResource,
       resourceId,
       title,
     ]

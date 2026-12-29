@@ -1,184 +1,47 @@
 import type { Editor, JSONContent } from '@tiptap/core';
-import { DOMParser as SchemaParser } from '@tiptap/pm/model';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 
-import { attachmentUrl, type ImageSource, imageSource } from './imagePaths';
+import {
+  attachmentUrl,
+  draftMarker,
+  type ImageSource,
+  imageSource,
+  imageTargets,
+  type PreparedImage,
+} from './imagePaths';
 
-export interface PreparedImage {
-  source_index: number;
-  target_attachment_id: string;
-  import_id: string;
-  expires_at?: string;
-}
-export interface ImagePaste {
-  sources: ImageSource[];
-  previews: string[];
-  insert: (items: PreparedImage[] | null) => boolean;
-}
-
-function mapImages(
-  node: JSONContent,
-  map: (src: string) => string | null
-): JSONContent | null {
-  if (node.type === 'image' && typeof node.attrs?.src === 'string') {
-    const src = map(node.attrs.src);
-    return src === null ? null : { ...node, attrs: { ...node.attrs, src } };
-  }
-  if (!node.content) return node;
-  return {
-    ...node,
-    content: node.content
-      .map(n => mapImages(n, map))
-      .filter((n): n is JSONContent => n !== null),
-  };
-}
-
-const marker = '#ob-image-import=';
-const ticket =
-  /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/([a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9]{1,10})?)(?:\/(\d{1,15}))?$/i;
-
-function imageTicket(src: string, base?: URL) {
-  const index = src.indexOf(marker);
-  if (index < 0 || (base && !imageSource(src, base))) return null;
-  return ticket.exec(src.slice(index + marker.length));
-}
-
-// Fragments stay local to the editor and its undo/draft history. Only live
-// image nodes contribute import IDs. Never send the source URL in the body.
-export function imagesForSave(doc: JSONContent, linkBase?: string) {
-  const base = linkBase ? new URL(linkBase) : undefined;
-  const ids = new Set<string>();
-  const document = mapImages(doc, src => {
-    const match = imageTicket(src, base);
-    if (!match) {
-      // A verified, already local image needs no import receipt. Do not
-      // persist its editor-only absolute preview URL.
-      if (base && src.startsWith(base.href + '/attachments/')) {
-        const own = imageSource(src, base);
-        if (own && src === attachmentUrl(own, base.origin))
-          return 'attachments/' + own.attachment_id;
-      }
-      return src;
-    }
-    ids.add(match[1]);
-    return 'attachments/' + match[2];
-  })!;
-  return { document, ids: [...ids] };
-}
-
-export function planImagePaste(
+// Only an image node in a paste can introduce a pending attachment. The
+// fragment stays in the editor (including undo) and is not part of the GET.
+export function pastedImages(
   doc: JSONContent,
   linkBase: string,
   local: ReadonlySet<string> = new Set()
 ) {
   const base = new URL(linkBase);
-  const sources: ImageSource[] = [];
-  const previews: string[] = [];
-  const indexes = new Map<string, number>();
-  let hasLocal = false;
-  const nodes = mapImages(doc, src => {
-    const source = imageSource(src, base);
-    if (!source) return src;
-    const url = attachmentUrl(source, base.origin);
-    if (local.has(url) && url.startsWith(base.href + '/attachments/')) {
-      hasLocal = true;
-      return url;
+  let found = false;
+  const visit = (node: JSONContent): JSONContent => {
+    const src = node.attrs?.src;
+    if (node.type === 'image' && typeof src === 'string') {
+      if (base.pathname === '/' && /^(?:\.\/)?attachments\//.test(src))
+        throw new Error('Missing source document');
+      const source = imageSource(src, base);
+      if (!source) return node;
+      found = true;
+      const url = attachmentUrl(source, base.origin);
+      const own = local.has(url) && url.startsWith(base.href + '/attachments/');
+      return {
+        ...node,
+        attrs: { ...node.attrs, src: own ? url : url + draftMarker },
+      };
     }
-    if (!indexes.has(url)) {
-      indexes.set(url, sources.length);
-      sources.push(source);
-      previews.push(url);
-    }
-    return url;
-  })!;
-  if (!sources.length && !hasLocal) return null;
-  return {
-    sources,
-    previews,
-    resolve(items: PreparedImage[] | null) {
-      const results = new Map(items?.map(item => [item.source_index, item]));
-      return mapImages(nodes, src => {
-        const index = indexes.get(src);
-        if (index === undefined) return src;
-        if (items === null) return null;
-        const item = results.get(index);
-        if (
-          !item ||
-          !ticket.test(item.import_id + '/' + item.target_attachment_id)
-        )
-          throw new Error('Invalid image response');
-        if (src === base.href + '/attachments/' + item.target_attachment_id)
-          return src;
-        const expiry = item.expires_at && Date.parse(item.expires_at);
-        if (item.expires_at && (!expiry || expiry <= Date.now()))
-          throw new Error('Expired image response');
-        return (
-          src +
-          marker +
-          item.import_id +
-          '/' +
-          item.target_attachment_id +
-          (expiry ? '/' + expiry : '')
-        );
-      })!;
-    },
+    return node.content ? { ...node, content: node.content.map(visit) } : node;
   };
+  const next = visit(doc);
+  return found ? next : null;
 }
 
-// Never renew on load or while autosaving. On explicit save, re-confirm just
-// the expired nodes; update their attrs in place so selections and marks survive.
-export function expiredImagePlan(
-  editor: Editor,
-  linkBase: string
-): ImagePaste | null {
-  const base = new URL(linkBase);
-  const initial = editor.state.doc;
-  const nodes: { pos: number; size: number; attrs: Record<string, unknown> }[] =
-    [];
-  initial.descendants((node, pos) => {
-    if (node.type.name !== 'image' || typeof node.attrs.src !== 'string')
-      return;
-    const match = imageTicket(node.attrs.src, base);
-    if (match?.[3] && Number(match[3]) <= Date.now() + 30000)
-      nodes.push({ pos, size: node.nodeSize, attrs: node.attrs });
-  });
-  if (!nodes.length) return null;
-  const plan = planImagePaste(
-    {
-      type: 'doc',
-      content: nodes.map(({ attrs }) => ({ type: 'image', attrs })),
-    },
-    linkBase
-  );
-  if (!plan) return null;
-  return {
-    sources: plan.sources,
-    previews: plan.previews,
-    insert(items) {
-      if (
-        editor.isDestroyed ||
-        !editor.isEditable ||
-        !editor.state.doc.eq(initial)
-      )
-        return false;
-      const resolved = plan.resolve(items).content;
-      const tr = editor.state.tr;
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const { pos, size, attrs } = nodes[i];
-        if (items === null) tr.delete(pos, pos + size);
-        else
-          tr.setNodeMarkup(pos, undefined, {
-            ...attrs,
-            src: resolved?.[i].attrs?.src,
-          });
-      }
-      editor.view.dispatch(tr);
-      return true;
-    },
-  };
-}
-
-// Intercept only parsed image-bearing pastes. File uploads, code blocks and
-// ordinary Markdown continue to use the editor's original paste handlers.
+// Pasting is synchronous. Network I/O starts only on the normal Save action,
+// so typing, undo and an immediate save cannot race a late clipboard callback.
 export function interceptImagePaste(
   editor: Editor,
   event: ClipboardEvent,
@@ -188,64 +51,129 @@ export function interceptImagePaste(
   const clipboard = event.clipboardData;
   if (
     !clipboard ||
+    editor.isDestroyed ||
     !editor.isEditable ||
     editor.isActive('codeBlock') ||
     clipboard.files?.length
   )
-    return null;
+    return false;
   const text = clipboard.getData('text/plain');
-  const html = clipboard.getData('text/html');
-  if (!text.includes('attachments/') && !html.includes('attachments/'))
-    return null;
-  let doc: JSONContent;
-  if (html.includes('attachments/') && /<img\b/i.test(html)) {
-    const template = editor.view.dom.ownerDocument.createElement('template');
-    template.innerHTML = html;
-    doc = SchemaParser.fromSchema(editor.schema)
-      .parse(template.content)
-      .toJSON();
-  } else {
-    doc = parse(text);
-  }
-  // A raw clipboard path alone does not prove that this document owns
-  // the image. Only fast-path images already present in this document.
-  const base = new URL(linkBase);
+  // Copy Body writes Markdown. Leave rich HTML and file pastes to the
+  // editor, and never promote HTML-only images to document attachments.
+  if (!text.includes('attachments/')) return false;
+  const doc = parse(text);
   const local = new Set<string>();
+  const base = new URL(linkBase);
   editor.state.doc.descendants(node => {
     const src = node.attrs.src;
     if (
       node.type.name !== 'image' ||
       typeof src !== 'string' ||
-      src.includes(marker)
+      src.includes(draftMarker)
     )
       return;
     const known = imageSource(src, base);
     if (known) local.add(attachmentUrl(known, base.origin));
   });
-  const plan = planImagePaste(doc, linkBase, local);
-  if (!plan) return null;
+  const preview = pastedImages(doc, linkBase, local);
+  if (!preview?.content?.length) return false;
   event.preventDefault();
   event.stopImmediatePropagation();
-  const { doc: original, selection } = editor.state;
+  const { from, to } = editor.state.selection;
+  if (
+    !editor
+      .chain()
+      .insertContentAt({ from, to }, preview.content, {
+        errorOnInvalidContent: true,
+      })
+      .command(({ tr }) => {
+        // With no following text block, ProseMirror selects the image it
+        // just inserted. A second paste would replace the first one.
+        const { selection } = tr;
+        const paragraph = tr.doc.type.schema.nodes.paragraph;
+        if (
+          selection instanceof NodeSelection &&
+          selection.node.type.name === 'image' &&
+          selection.to === tr.doc.content.size &&
+          paragraph &&
+          tr.doc.canReplaceWith(tr.doc.childCount, tr.doc.childCount, paragraph)
+        ) {
+          const end = selection.to;
+          tr.insert(end, paragraph.create());
+          tr.setSelection(TextSelection.create(tr.doc, end + 1));
+        }
+        return true;
+      })
+      .focus()
+      .run()
+  )
+    throw new Error('Paste rejected');
+  return true;
+}
+
+// Prepare the current snapshot, not the original clipboard. Only pending
+// images are imported; a paste undone before Save cannot create attachments.
+export function imagesForSave(doc: JSONContent, linkBase: string) {
+  const base = new URL(linkBase);
+  const sources: ImageSource[] = [];
+  const indexes = new Map<string, number>();
+  const ids = new Set<string>();
+  const map = (
+    node: JSONContent,
+    targets?: Map<number, string>
+  ): JSONContent => {
+    const src = node.attrs?.src;
+    if (node.type !== 'image' || typeof src !== 'string') {
+      return node.content
+        ? { ...node, content: node.content.map(child => map(child, targets)) }
+        : node;
+    }
+    const source = imageSource(src, base);
+    const pending = src.endsWith(draftMarker);
+    if (!source) {
+      if (pending) throw new Error('Missing image source');
+      return node;
+    }
+    const url = attachmentUrl(source, base.origin);
+    const replace = (id: string) => ({
+      ...node,
+      attrs: { ...node.attrs, src: 'attachments/' + id },
+    });
+    // Drafts cached by earlier builds can have a still-valid receipt.
+    const old =
+      /#ob-image-import=([0-9a-f-]{36})\/([a-z0-9_-]+(?:\.[a-z0-9]{1,10})?)(?:\/(\d{1,15}))?$/i.exec(
+        src
+      );
+    if (old && (!old[3] || Number(old[3]) > Date.now() + 30000)) {
+      ids.add(old[1]);
+      return replace(old[2]);
+    }
+    if (!pending && !old) {
+      return src === url && url.startsWith(linkBase + '/attachments/')
+        ? replace(source.attachment_id)
+        : node;
+    }
+    if (!indexes.has(url)) {
+      indexes.set(url, sources.length);
+      sources.push(source);
+    }
+    if (!targets) return node;
+    const id = targets.get(indexes.get(url)!);
+    if (!id) throw new Error('Missing image mapping');
+    return replace(id);
+  };
+  const document = map(doc);
+  if (sources.length > 64) throw new Error('Too many pasted images');
   return {
-    sources: plan.sources,
-    previews: plan.previews,
-    insert(items: PreparedImage[] | null) {
-      if (
-        editor.isDestroyed ||
-        !editor.isEditable ||
-        !editor.state.doc.eq(original)
-      )
-        return false;
-      const content = plan.resolve(items).content;
-      if (!content?.length) return true;
-      return editor
-        .chain()
-        .insertContentAt({ from: selection.from, to: selection.to }, content, {
-          errorOnInvalidContent: true,
-        })
-        .focus()
-        .run();
+    sources,
+    hasImports: sources.length > 0 || ids.size > 0,
+    resolve(items: PreparedImage[] = []) {
+      const targets = imageTargets(items, sources.length);
+      const saved = targets.size ? map(document, targets) : document;
+      return {
+        document: saved,
+        ids: [...new Set([...ids, ...items.map(item => item.import_id)])],
+      };
     },
-  } satisfies ImagePaste;
+  };
 }
