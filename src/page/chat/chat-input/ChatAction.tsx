@@ -27,6 +27,7 @@ interface IActionProps {
   disabled: boolean;
   disabledReason?: string;
   onSend: () => void;
+  onBlockedSend?: () => void;
   onStop?: () => void;
   loading: boolean;
   waitingForAssistantDelta: boolean;
@@ -43,6 +44,7 @@ export default function ChatAction(props: IActionProps) {
     surface,
     disabledReason,
     onSend,
+    onBlockedSend,
     onStop,
     loading,
     waitingForAssistantDelta,
@@ -164,7 +166,7 @@ export default function ChatAction(props: IActionProps) {
         <TooltipProvider>
           <Tooltip delayDuration={0}>
             <TooltipTrigger asChild>
-              <span className="cursor-not-allowed">
+              <span className="cursor-not-allowed" onClick={onBlockedSend}>
                 <Button
                   size="icon"
                   variant="default"

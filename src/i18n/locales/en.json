@@ -404,7 +404,9 @@
     "forbidden": "Forbidden",
     "not_found": "Not Found",
     "internal_server_error": "Internal server error",
-    "unknown_error": "Not Acceptable",
+    "network_error": "Connection interrupted. Check your network and try again.",
+    "timeout": "The request timed out. Please try again later.",
+    "unknown_error": "Request Failed, Please Try Again Later",
     "failed": "Request Failed, Please Try Again Later"
   },
   "actions": {
