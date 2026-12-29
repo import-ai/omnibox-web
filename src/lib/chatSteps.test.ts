@@ -396,3 +396,51 @@ describe('a turn settled from the history', () => {
     expect(names().filter(step => step === 'turn_ended')).toHaveLength(2);
   });
 });
+
+it('ends a turn once when its whole stream is replayed', () => {
+  const answer = [
+    user,
+    start('a1'),
+    text('a1', 'Hi', { answer_phase: 'answer' }),
+    end('a1'),
+    { response_type: 'done' },
+  ];
+  for (let replay = 0; replay < 2; replay++)
+    frames(observeChatStream({ requestId: 'r1' }), answer);
+  const once = [
+    'request_accepted',
+    'final_started',
+    'final_ended',
+    'turn_ended',
+  ];
+  expect(names()).toEqual(once);
+
+  const again = observeChatStream({ requestId: 'r1' });
+  again.requested();
+  frames(again, answer);
+  expect(names().filter(name => name === 'turn_ended')).toHaveLength(2);
+});
+
+it('ends a rejected tool that never started, once', () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  const tool = (id: string, tool_call: object) => ({
+    response_type: 'delta',
+    id,
+    message: { tool_call_id: 'call' },
+    attrs: { tool_call },
+  });
+  frames(stream, [
+    user,
+    start('waiting', 'tool'),
+    tool('waiting', { interrupts: [{ name: 'x', args: {} }] }),
+    start('result', 'tool'),
+    tool('result', { status: 'rejected' }),
+    tool('result', { status: 'rejected' }),
+  ]);
+  expect(names()).toEqual(['request_accepted', 'approval_shown', 'tool_ended']);
+  expect(steps().at(-1)).toMatchObject({
+    outcome: 'cancelled',
+    message_id: 'result',
+    tool_call_id: 'call',
+  });
+});

@@ -575,6 +575,47 @@ describe('ask preflight refusals for a direct decision send', () => {
     }
   );
 
+  it.each([
+    ['retry', 'retry', false],
+    [undefined, 'approval', undefined],
+  ] as const)(
+    'tells a decision sent again (%s) from the first one',
+    async (trigger, expected, isAuto) => {
+      resetChatSteps();
+      const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+      // The first attempt already ended under the same decision message.
+      const first = start({});
+      await first.run.start();
+      await first.onData(JSON.stringify({ response_type: 'done' }));
+      capture.mockClear();
+
+      const { run, onData } = start({ trigger });
+      await run.start();
+      await onData(
+        JSON.stringify({
+          response_type: 'bos',
+          role: OpenAIMessageRole.ASSISTANT,
+          id: `answer-${expected}`,
+          attrs: { turn_id: 'decision-d' },
+        })
+      );
+      await onData(JSON.stringify({ response_type: 'done' }));
+      const steps = capture.mock.calls.map(
+        ([, props]) => props as Record<string, unknown>
+      );
+      expect(steps[0].step).toBe('approval_submitted');
+      expect(steps.at(-1)).toMatchObject({
+        step: 'turn_ended',
+        outcome: 'success',
+      });
+      for (const step of steps) {
+        expect(step.trigger).toBe(expected);
+        expect(step.is_auto).toBe(isAuto);
+      }
+      capture.mockRestore();
+    }
+  );
+
   it('reports an interrupt decided elsewhere despite the seeded parent', async () => {
     const { run, onData, messageOperator } = start({
       reportAlreadyDecided: true,

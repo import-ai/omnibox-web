@@ -72,7 +72,7 @@ jest.mock('@/lib/request', () => ({
   http: {
     post: (...args: unknown[]) => mockPost(...args),
     get: (url: string, ...args: unknown[]) =>
-      url.endsWith('/submissions')
+      url.endsWith('/submissions') && !(args[0] as { params?: object })?.params
         ? Promise.resolve([])
         : mockGet(url, ...args),
   },
@@ -653,6 +653,49 @@ describe('useContext conversation cache failures', () => {
         'traceparent'
       );
       expect(actionStarts).toBe(1);
+    }
+  );
+
+  it.each([
+    ['at once', 'Message was stopped', 'cancelled'],
+    ['at once', 'Out of credits', 'failed'],
+    ['later', 'Message was stopped', 'cancelled'],
+    ['later', 'Out of credits', 'failed'],
+  ] as const)(
+    'ends a refused submission by its reason (%s, %s)',
+    async (when, error, outcome) => {
+      const finish = jest.spyOn(chatEvents, 'finishChat');
+      const record = jest.spyOn(chatSteps, 'recordChatStep');
+      const loaded = cachedConversation();
+      loaded.mapping['message-a'].message.role = 'assistant' as never;
+      setCachedConversation(cacheScope, loaded);
+      const receipt = (disposition: string) => ({
+        disposition,
+        client_request_id: 'receipt',
+        id: 'message-b',
+        error,
+      });
+      mockGet.mockImplementation(async (url: string) =>
+        url.includes('/wizard/') ? receipt('failed') : loaded
+      );
+      mockPost.mockResolvedValueOnce(
+        receipt(when === 'at once' ? 'failed' : 'queued')
+      );
+      const context = await renderContext();
+      await act(async () => {
+        await context().sendMessage({ ...typed, mode: ChatMode.ASK });
+      });
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 400));
+      });
+      expect(finish.mock.calls.map(([, result]) => result)).toEqual([outcome]);
+      expect(
+        record.mock.calls
+          .filter(([step]) => step === 'turn_ended')
+          .map(([, , properties]) => properties)
+      ).toEqual([{ outcome }]);
+      finish.mockRestore();
+      record.mockRestore();
     }
   );
 
@@ -2063,6 +2106,7 @@ describe('useContext conversation cache failures', () => {
       expect.objectContaining({
         reportAlreadyDecided: true,
         posthogEventId: 'decision-retry',
+        trigger: 'retry',
       })
     );
     expect(beginPendingQuery).not.toHaveBeenCalled();

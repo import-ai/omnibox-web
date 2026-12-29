@@ -209,8 +209,12 @@ export function observeChatStream(initial: ChatTurnContext) {
   ) => {
     if (ended) return;
     ended = true;
-    // The history already told how this turn ended.
-    if (recorded.has(`settled:${requestId}`)) return;
+    // The history, or a stream now being replayed, already told how it ended.
+    if (
+      recorded.has(`settled:${requestId}`) ||
+      recorded.has(`ended:${requestId}`)
+    )
+      return;
     if (requestId) remember(recorded, `ended:${requestId}`, true);
     emit('turn_ended', {
       message_id: messageId,
@@ -281,7 +285,12 @@ export function observeChatStream(initial: ChatTurnContext) {
         else if (attrs?.tool_call?.status === 'running')
           once('tool_started', id, tool);
         const outcome = TOOL_OUTCOMES[attrs?.tool_call?.status ?? ''];
-        if (outcome && recorded.has(`tool_started:${id}`))
+        // A rejected tool never runs, and its result is a message of its own.
+        if (
+          outcome &&
+          (attrs?.tool_call?.status === 'rejected' ||
+            recorded.has(`tool_started:${id}`))
+        )
           once('tool_ended', id, { ...tool, outcome });
       }
       return;

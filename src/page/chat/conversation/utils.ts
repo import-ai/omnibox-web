@@ -366,9 +366,10 @@ export function ask(
     chatId: conversationId,
     requestId: stepRequestId,
     clickEventId: options.posthogEventId,
-    trigger: tool_call?.decisions?.length
-      ? 'approval'
-      : (options.trigger ?? 'send'),
+    trigger:
+      tool_call?.decisions?.length && options.trigger !== 'retry'
+        ? 'approval'
+        : (options.trigger ?? 'send'),
     // Only the user can resend through here.
     isAuto: false,
     edition,

@@ -90,7 +90,9 @@ import useConversationHistory, {
   type LatestMessage,
   latestMessageOf,
 } from './useConversationHistory';
-import useConversationSubmissions from './useConversationSubmissions';
+import useConversationSubmissions, {
+  failedReceiptOutcome,
+} from './useConversationSubmissions';
 import useScopedConversationState from './useScopedConversationState';
 
 // A message the server never accepted keeps its client request ID as its ID.
@@ -440,7 +442,11 @@ export default function useContext() {
         undefined,
         target.attrs?.edition,
         target.attrs?.level,
-        { reportAlreadyDecided: true, posthogEventId }
+        {
+          reportAlreadyDecided: true,
+          posthogEventId,
+          ...(kind === 'retry' && { trigger: kind }),
+        }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -1026,8 +1032,9 @@ export default function useContext() {
       recordChatStep('request_accepted', step, { message_id: saved.id });
       bindChatMessage(retry.id, saved.id, 'user');
       if (saved.disposition === 'failed') {
-        finishChat(retry.id, 'failed');
-        recordChatStep('turn_ended', step, { outcome: 'failed' });
+        const outcome = failedReceiptOutcome(saved);
+        finishChat(retry.id, outcome);
+        recordChatStep('turn_ended', step, { outcome });
       }
       const parts = withUploadedImageParts(params.displayParts, retry.images);
       if (parts) cacheMessageDisplayParts(saved.id ?? retry.id, parts);

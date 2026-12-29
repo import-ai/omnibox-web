@@ -12,6 +12,10 @@ interface Receipt {
   error?: string;
 }
 
+/** A message the user stopped also comes back as failed, told by its error. */
+export const failedReceiptOutcome = ({ error }: Pick<Receipt, 'error'>) =>
+  error === 'Message was stopped' ? 'cancelled' : 'failed';
+
 export default function useConversationSubmissions(
   url: string,
   scope: string,
@@ -85,11 +89,12 @@ export default function useConversationSubmissions(
           if (result.disposition === 'queued') continue;
           bindChatMessage(result.client_request_id, result.id, 'user');
           if (result.disposition === 'failed') {
-            finishChat(result.client_request_id, 'failed');
+            const outcome = failedReceiptOutcome(result);
+            finishChat(result.client_request_id, outcome);
             recordChatStep(
               'turn_ended',
               { requestId: result.client_request_id },
-              { outcome: 'failed' }
+              { outcome }
             );
             remember(result);
             continue;
