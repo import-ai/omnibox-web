@@ -194,6 +194,7 @@ export interface Resource extends IBase {
   name?: string;
   content?: string;
   content_hash?: string;
+  attachment_imports_enabled?: boolean;
   mention_display_names?: Record<string, string>;
   comment_threads?: ResourceCommentThread[];
 

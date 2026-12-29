@@ -6,6 +6,7 @@ import {
 } from './contentComparison';
 
 export interface ResourceUpdatePayload {
+  attachment_import_ids?: string[];
   name?: string;
   content?: string;
   expected_content_hash?: string;

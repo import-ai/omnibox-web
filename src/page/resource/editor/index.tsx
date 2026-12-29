@@ -54,6 +54,7 @@ import { useMentionUsers } from '@/page/resource/useMentionUsers';
 import type { ResourceCommentsController } from '../comments/useResourceComments';
 import { useResourceImagePreview } from '../useResourceImagePreview';
 import { useFocusNewFileTitle } from './focusNewFileTitle';
+import { interceptImagePaste } from './imagePaste';
 import {
   type AutosizeTextAreaRef,
   normalizeTitleInput,
@@ -224,6 +225,7 @@ export default function Editor(props: IEditorProps) {
         document: cache?.content === undefined ? editor.getJSON() : undefined,
         schema: editor.schema,
       });
+      baseline.originalContentHash = resource.content_hash;
       baselineRef.current = baseline;
 
       const currentDocument = editor.getJSON();
@@ -249,6 +251,7 @@ export default function Editor(props: IEditorProps) {
       registerEditor,
       registerImagePreview,
       resource.content,
+      resource.content_hash,
       resource.id,
       resource.name,
     ]
@@ -317,7 +320,38 @@ export default function Editor(props: IEditorProps) {
     }
   }, []);
 
+  const pasteBody = (event: React.ClipboardEvent) => {
+    const editor = bodyEditorRef.current;
+    if (
+      !editor ||
+      editor.isDestroyed ||
+      !editor.view.dom.contains(event.target as Node)
+    )
+      return;
+    try {
+      interceptImagePaste(
+        editor,
+        event.nativeEvent,
+        window.location.origin + linkBase,
+        text => contentToTiptapJson(text)
+      );
+    } catch {
+      event.preventDefault();
+      event.stopPropagation();
+      toast.error(t('actions.paste_images_invalid'));
+    }
+  };
   useResourceEditorSave({
+    importsEnabled: resource.attachment_imports_enabled === true,
+    onImageError: reason =>
+      toast.error(
+        t(
+          reason === 'unsupported'
+            ? 'actions.paste_images_unsupported'
+            : 'actions.paste_images_error'
+        )
+      ),
+    onImageConflict: () => toast.error(t('actions.paste_images_conflict')),
     app,
     baselineRef,
     bodyEditorRef,
@@ -357,7 +391,11 @@ export default function Editor(props: IEditorProps) {
           aria-label={t('resource.title')}
         />
       </div>
-      <div className="resource-editable-editor" ref={editorSurfaceRef}>
+      <div
+        className="resource-editable-editor"
+        ref={editorSurfaceRef}
+        onPasteCapture={pasteBody}
+      >
         {editorContent !== null ? (
           <ResourceOmniboxEditor
             {...miniProgramEditorProps(resource, t)}

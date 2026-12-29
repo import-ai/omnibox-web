@@ -93,6 +93,24 @@ describe('copyContentToClipboard', () => {
     expect(writeText).toHaveBeenCalledWith('**微信 AI 对话助手**');
   });
 
+  it('does not put unusable internal images on the clipboard when imports are unavailable', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const linkBase = 'https://local.test/team/doc';
+    await copyContentToClipboard('![](attachments/x.png)', t, linkBase, false);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(mockedCopy).not.toHaveBeenCalled();
+    expect(mockedToast.error).toHaveBeenCalledWith(
+      'actions.paste_images_unsupported',
+      expect.anything()
+    );
+    const plain = '[link](attachments/x.png) ![](https://external.test/x.png)';
+    await copyContentToClipboard(plain, t, linkBase, false);
+    expect(writeText).toHaveBeenCalledWith(plain);
+  });
   it('uses the same clean body in the fallback and its plain-text payload', async () => {
     const writeText = jest.fn().mockRejectedValue(new Error('denied'));
     const setData = jest.fn();
