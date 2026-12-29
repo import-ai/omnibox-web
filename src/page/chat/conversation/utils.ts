@@ -379,6 +379,7 @@ export function ask(
         : (options.trigger ?? 'send'),
     // Only the user can resend through here.
     isAuto: false,
+    isServerNamed: !pendingId,
     edition,
     level,
   });
@@ -631,7 +632,10 @@ export function resumeStream(
   });
   const turn = run?.[run.length - 1];
   const known = resumedChatRequest(run, context.requestId);
-  const active = pendingChat(conversationId, known, turn);
+  const pending = pendingChat(conversationId, known, turn);
+  // The click of another request must not go with this one.
+  const active =
+    context.requestId && pending?.requestId !== known ? undefined : pending;
   const observer = observeChatStream({
     chatId: conversationId,
     ...active,

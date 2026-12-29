@@ -19,6 +19,8 @@ export interface ChatTurnContext {
   trigger?: ChatTrigger;
   /** Whether a retry started without the user asking for it. */
   isAuto?: boolean;
+  /** Sent without its request ID, so the server names the run it starts. */
+  isServerNamed?: boolean;
   edition?: string;
   level?: string;
 }
@@ -152,11 +154,11 @@ const answeredTurn = (runId?: string) =>
 
 const hasEnded = (requestId: string) => recorded.has(`ended:${requestId}`);
 
-/** A run is named after the request that sent its message, not one that answers it again. */
+/** A run is named after the request that started it, if the server was told its ID. */
 const isOtherRun = (requestId: string, startedBy?: string) =>
   Boolean(startedBy) &&
   startedBy !== requestId &&
-  requests.get(requestId)?.trigger !== 'regenerate';
+  !requests.get(requestId)?.isServerNamed;
 
 /**
  * The request a message in a live stream belongs to, if that is certain: its
@@ -310,7 +312,7 @@ export function chatTurnRequest(turn: LoadedTurn) {
     (turn.turnId && turnRequests.get(turn.turnId)) || turn.clientRequestId;
   if (!requestId || hasEnded(requestId)) return undefined;
   // The reply may be the one being replaced, or have been made elsewhere.
-  if (requests.get(requestId)?.trigger === 'regenerate') return undefined;
+  if (requests.get(requestId)?.isServerNamed) return undefined;
   if (isOtherRun(requestId, startedBy)) return undefined;
   return turn.messages.length && lastMessages.has(requestId)
     ? undefined
@@ -378,16 +380,15 @@ export function settledChatRequest(
   knownRequestId?: string
 ) {
   const turn = run[run.length - 1];
-  const requestId = chatTurnRequest(turn);
-  if (requestId) {
-    const isKnown = knownRequest(turn) && !isRetriedReply(turn, requestId);
-    return answered || knownRequestId || isKnown ? requestId : undefined;
-  }
   const isLinked =
     turn.clientRequestId || (turn.turnId && turnRequests.has(turn.turnId));
-  return isLinked || run.some(item => chatTurnRequest(item) === knownRequestId)
-    ? undefined
-    : knownRequestId;
+  const isElsewhere =
+    isLinked || run.some(item => chatTurnRequest(item) === knownRequestId);
+  const requestId =
+    chatTurnRequest(turn) ?? (isElsewhere ? undefined : knownRequestId);
+  if (!requestId || answered) return requestId;
+  if (isRetriedReply(turn, requestId)) return undefined;
+  return knownRequestId || knownRequest(turn) ? requestId : undefined;
 }
 
 /** The request a resumed stream answers, which may be a later one of its run. */

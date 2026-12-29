@@ -494,7 +494,11 @@ test.each([true, false])(
   opened => {
     const send = (requestId: string, user: string, trigger?: 'regenerate') => {
       beginChat(requestId, 'conv', 'conversation', requestId);
-      recordChatStep('loading', { requestId, trigger });
+      recordChatStep('loading', {
+        requestId,
+        trigger,
+        isServerNamed: Boolean(trigger),
+      });
       if (trigger) linkChatTurn(user, requestId);
       else bindChatMessage(requestId, user, 'user');
     };
@@ -598,6 +602,7 @@ test('the history ends a turn answered again whose replies only a resumed stream
     recordChatStep('loading', {
       requestId: request,
       trigger: user === 'u1' ? 'regenerate' : 'send',
+      isServerNamed: user === 'u1',
     });
     linkChatTurn(user, request);
   };
@@ -808,4 +813,22 @@ test('the answer of another run does not end the request that sent the message',
     )
   );
   expect(captured()).toEqual([]);
+});
+test('a record that cannot be updated does not bring back an earlier click', () => {
+  beginChat('r1', 'conv', 'conversation', 'p1');
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const write = jest
+    .spyOn(Storage.prototype, 'setItem')
+    .mockImplementation(() => {
+      throw new Error('full');
+    });
+  beginChat('r1', 'conv', 'conversation', 'p2');
+  recordChatStep('loading', {
+    requestId: 'r1',
+    clickEventId: 'p2',
+    trigger: 'retry',
+  });
+  expect(pendingChat('conv', 'r1')?.clickEventId).toBe('p2');
+  write.mockRestore();
+  log.mockRestore();
 });

@@ -168,6 +168,7 @@ it('keeps a regenerated answer apart from the first one', () => {
     requestId: 'r2',
     clickEventId: 'c2',
     trigger: 'regenerate',
+    isServerNamed: true,
   });
   frames(again, answer('a2'));
   again.closed(false);
@@ -1227,20 +1228,35 @@ it('the run ID does not keep a request from its own later answers', () => {
     { response_type: 'done' },
   ]);
   expect(steps().at(-1)!.request_id).toBe('r2');
-  // Answering again starts a run that is not named after its request.
-  recordChatStep('loading', { requestId: 'r3', trigger: 'regenerate' });
-  linkChatTurn('u1', 'r3');
-  const again = { turn_id: 'u1', turn_run_id: 'other' };
-  frames(observeChatStream({ requestId: 'r3' }), [
-    {
-      response_type: 'bos',
-      role: 'assistant',
-      id: 'a3',
-      parentId: 'u1',
-      attrs: again,
-    },
-    { response_type: 'done' },
-  ]);
-  expect(steps().at(-1)!.message_id).toBe('a3');
-  expect(steps().at(-1)!.request_id).toBe('r3');
+  // Its run is not named after a request that was sent without its ID.
+  for (const [requestId, trigger] of [
+    ['r3', 'regenerate'],
+    ['r4', 'retry'],
+  ] as const) {
+    recordChatStep('loading', { requestId, trigger, isServerNamed: true });
+    linkChatTurn('u1', requestId);
+    const again = { turn_id: 'u1', turn_run_id: 'other' };
+    frames(observeChatStream({ requestId }), [
+      {
+        response_type: 'bos',
+        role: 'assistant',
+        id: `a-${requestId}`,
+        parentId: 'u1',
+        attrs: again,
+      },
+      { response_type: 'done' },
+    ]);
+    expect(steps().at(-1)!.message_id).toBe(`a-${requestId}`);
+    expect(steps().at(-1)!.request_id).toBe(requestId);
+  }
+});
+
+it('a loaded reply can be the one that is being replaced', () => {
+  const old = [{ turnId: 'u1', complete: true, messages: ['old'] }];
+  recordChatStep('loading', { requestId: 'r1', trigger: 'retry' });
+  linkChatTurn('u1', 'r1');
+  expect(settledChatRequest(old, false, 'r1')).toBeUndefined();
+  recordChatStep('loading', { requestId: 'r2', isServerNamed: true });
+  linkChatTurn('u1', 'r2');
+  expect(settledChatRequest(old, true)).toBeUndefined();
 });

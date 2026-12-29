@@ -566,7 +566,8 @@ describe('ask preflight refusals for a direct decision send', () => {
             response_type: 'bos',
             role: OpenAIMessageRole.ASSISTANT,
             id: 'answer-2',
-            attrs: { turn_id: 'decision-d' },
+            // Sent without a request ID, so the server names the run.
+            attrs: { turn_id: 'decision-d', turn_run_id: 'server-run' },
           })
         );
         throw Object.assign(new Error('Refused'), failure);
@@ -882,6 +883,66 @@ it('resumes with the click of the turn on screen among several unfinished ones',
   posthog.__loaded = false;
   Reflect.deleteProperty(globalThis, 'localStorage');
   sessionStorage.clear();
+  capture.mockRestore();
+});
+
+it('a resumed message added elsewhere does not take the click of the turn before it', async () => {
+  resetChatSteps();
+  const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+  const sent = jest.spyOn(posthog, 'capture').mockReturnValue(undefined);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: sessionStorageMock,
+  });
+  posthog.__loaded = true;
+  beginChat('r1', 'c1', 'conversation', 'p1');
+  linkChatTurn('u1', 'r1');
+  const attrs = { turn_id: 'u1' };
+  const u2 = {
+    id: 'u2',
+    parent_id: 'u1',
+    message: { role: 'user' },
+    attrs: { ...attrs, client_request_id: 'r2' },
+  } as unknown as MessageDetail;
+  const u1 = { id: 'u1', message: { role: 'user' } } as MessageDetail;
+  const operator = {
+    add: jest.fn(),
+    update: jest.fn(),
+    done: jest.fn(),
+  } as unknown as MessageOperator;
+  (createStreamTransport as jest.Mock).mockClear();
+  capture.mockClear();
+  resumeStream('c1', operator, '/resume', '1', {
+    requestId: 'r1',
+    leaf: u2,
+    mapping: { u1, u2 },
+  });
+  const [, , onData, , , click] = (createStreamTransport as jest.Mock).mock
+    .calls[0];
+  expect(click).toBeUndefined();
+  for (const frame of [
+    {
+      response_type: 'bos',
+      role: 'assistant',
+      id: 'a2',
+      parentId: 'u2',
+      attrs,
+    },
+    { response_type: 'delta', id: 'a2', message: { content: 'Hi' } },
+    { response_type: 'eos', id: 'a2' },
+    { response_type: 'done' },
+  ])
+    await onData(JSON.stringify(frame));
+  expect(
+    capture.mock.calls.map(([, props, options]) => [
+      (props as { request_id?: string }).request_id,
+      options?.parentEventId,
+    ])
+  ).toEqual(Array(3).fill(['r2', null]));
+  posthog.__loaded = false;
+  Reflect.deleteProperty(globalThis, 'localStorage');
+  sessionStorage.clear();
+  sent.mockRestore();
   capture.mockRestore();
 });
 

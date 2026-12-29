@@ -47,9 +47,11 @@ function pending(): Record<string, Attempt> {
 }
 function store(attempts: Record<string, Attempt>) {
   guarded(() => {
+    const key = storageKey();
+    // When it cannot be written, no record is better than an outdated one.
+    sessionStorage.removeItem(key);
     if (Object.keys(attempts).length)
-      sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
-    else sessionStorage.removeItem(storageKey());
+      sessionStorage.setItem(key, JSON.stringify(attempts));
   });
 }
 const latestClick = ({ clickEventId, fields }: Attempt) =>
