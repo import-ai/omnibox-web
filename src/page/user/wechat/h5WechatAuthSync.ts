@@ -2,6 +2,7 @@ import posthog from 'posthog-js';
 import { useEffect, useRef } from 'react';
 
 import { BIND_CHECK_INTERVAL } from '@/const';
+import { currentCapturedProductPage } from '@/lib/pageViews';
 import type { AuthTraceHeaders } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
@@ -9,7 +10,9 @@ import { getStoredInviteRegistration } from '@/page/inviteReferral/registration'
 
 import { isExternalMobileBrowser } from './launchMiniProgram';
 
-const H5_WECHAT_OAUTH_POLL_KEY = 'h5_wechat_oauth_poll';
+const LEGACY_POLL_KEY = 'h5_wechat_oauth_poll';
+// Older tabs cannot consume polls with server-side registration reporting.
+const DELEGATED_POLL_KEY = 'h5_wechat_oauth_poll_v2';
 const H5_WECHAT_POLL_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface H5WechatOAuthPollSession {
@@ -44,71 +47,55 @@ function generateDeviceToken(): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function persistH5WechatOAuthPoll(
-  state: string,
-  deviceToken: string,
-  redirect?: string | null
-): void {
-  const session: H5WechatOAuthPollSession = {
-    state,
-    deviceToken,
-    redirect: redirect ?? null,
-    startedAt: Date.now(),
-  };
-  localStorage.setItem(H5_WECHAT_OAUTH_POLL_KEY, JSON.stringify(session));
+interface StoredPoll {
+  storage: Storage;
+  key: string;
+  session: H5WechatOAuthPollSession;
 }
 
-export function clearH5WechatOAuthPoll(): void {
-  localStorage.removeItem(H5_WECHAT_OAUTH_POLL_KEY);
-  sessionStorage.removeItem(H5_WECHAT_OAUTH_POLL_KEY);
-}
-
-async function pollH5WechatOAuthOnce(
-  session: H5WechatOAuthPollSession
-): Promise<boolean> {
-  if (Date.now() - session.startedAt > H5_WECHAT_POLL_TIMEOUT_MS) {
-    clearH5WechatOAuthPoll();
-    return true;
+function getPersistedH5WechatOAuthPoll(): StoredPoll | undefined {
+  for (const [storage, key] of [
+    [localStorage, DELEGATED_POLL_KEY],
+    [localStorage, LEGACY_POLL_KEY],
+    [sessionStorage, LEGACY_POLL_KEY],
+  ] as const) {
+    const raw = storage.getItem(key);
+    if (!raw) continue;
+    try {
+      const session = JSON.parse(raw) as H5WechatOAuthPollSession;
+      if (
+        session.state &&
+        session.deviceToken &&
+        Date.now() - session.startedAt <= H5_WECHAT_POLL_TIMEOUT_MS
+      ) {
+        return { storage, key, session };
+      }
+    } catch {
+      // Drop only this invalid entry and try the next storage location.
+    }
+    storage.removeItem(key);
   }
+}
 
+async function pollH5WechatOAuthOnce({ storage, key, session }: StoredPoll) {
   const response = (await http.get('/wechat/check', {
     params: { state: session.state, device_token: session.deviceToken },
     mute: true,
   })) as WechatCheckResponse;
 
-  if (response.status === 'expired') {
-    clearH5WechatOAuthPoll();
-    return true;
-  }
+  if (response.status !== 'success' || !response.user) return response.status;
 
-  if (response.status === 'success' && response.user) {
-    clearH5WechatOAuthPoll();
-    await completeAuthRedirect(response.user, session.redirect, 'wechat');
-    return true;
-  }
+  // A different tab or a new login may have replaced the poll while awaiting.
+  const current = getPersistedH5WechatOAuthPoll();
+  if (
+    current?.storage !== storage ||
+    current.key !== key ||
+    current.session.state !== session.state
+  )
+    return;
 
-  return false;
-}
-
-function getPersistedH5WechatOAuthPoll(): H5WechatOAuthPollSession | null {
-  const raw =
-    localStorage.getItem(H5_WECHAT_OAUTH_POLL_KEY) ||
-    sessionStorage.getItem(H5_WECHAT_OAUTH_POLL_KEY);
-  if (!raw) {
-    return null;
-  }
-
-  try {
-    const session = JSON.parse(raw) as H5WechatOAuthPollSession;
-    if (!session.state || !session.deviceToken) {
-      clearH5WechatOAuthPoll();
-      return null;
-    }
-    return session;
-  } catch {
-    clearH5WechatOAuthPoll();
-    return null;
-  }
+  storage.removeItem(key);
+  await completeAuthRedirect(response.user, session.redirect, 'wechat');
 }
 
 export function useH5WechatAuthPoll(): void {
@@ -119,19 +106,24 @@ export function useH5WechatAuthPoll(): void {
       return;
     }
 
+    let expiredState: string | undefined;
     const poll = async () => {
       if (pollingRef.current) {
         return;
       }
 
-      const session = getPersistedH5WechatOAuthPoll();
-      if (!session) {
+      const stored = getPersistedH5WechatOAuthPoll();
+      if (!stored || stored.session.state === expiredState) {
         return;
       }
 
       pollingRef.current = true;
       try {
-        await pollH5WechatOAuthOnce(session);
+        // A successful check consumes the state. Another tab may see expiry
+        // before that success arrives, so stop here and let the shared key age out.
+        if ((await pollH5WechatOAuthOnce(stored)) === 'expired') {
+          expiredState = stored.session.state;
+        }
       } finally {
         pollingRef.current = false;
       }
@@ -171,13 +163,16 @@ export async function prepareH5WechatOAuthState(
 ): Promise<H5WechatOAuthPollSession> {
   const deviceToken = generateDeviceToken();
   const { code, source } = getStoredInviteRegistration();
+  const delegate = posthog.__loaded && !posthog.has_opted_out_capturing();
+  const page = delegate && currentCapturedProductPage();
   const authUrl = (await http.get('/wechat/auth-url', {
     headers,
     params: {
       source: 'h5',
-      ...(posthog.__loaded && !posthog.has_opted_out_capturing()
-        ? { report_registration: 'server' }
-        : {}),
+      ...(delegate && { report_registration: 'server' }),
+      ...((page === 'login_page' || page === 'register_page') && {
+        page_id: page,
+      }),
       invite_code: code,
       invite_source: source,
       device_token: deviceToken,
@@ -190,11 +185,18 @@ export async function prepareH5WechatOAuthState(
     throw new Error('Invalid WeChat auth URL');
   }
 
-  persistH5WechatOAuthPoll(state, deviceToken, redirect);
-  return {
+  const session = {
     state,
     deviceToken,
     redirect: redirect ?? null,
     startedAt: Date.now(),
   };
+  localStorage.setItem(
+    delegate ? DELEGATED_POLL_KEY : LEGACY_POLL_KEY,
+    JSON.stringify(session)
+  );
+  // A fresh authorization supersedes the previous login in either format.
+  localStorage.removeItem(delegate ? LEGACY_POLL_KEY : DELEGATED_POLL_KEY);
+  sessionStorage.removeItem(LEGACY_POLL_KEY);
+  return session;
 }
