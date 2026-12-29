@@ -62,7 +62,7 @@ export function resourcePageType(resource: PageResource) {
   return type;
 }
 
-let lastView: { page: PageId; pathname: string } | undefined;
+let lastView: { page: PageId; pathname: string; captured: boolean } | undefined;
 
 let activePage:
   | { page: PageId; pathname: string; params: Record<string, string> }
@@ -93,13 +93,25 @@ export function currentProductPage() {
     : undefined;
 }
 
+export function currentCapturedProductPage() {
+  if (
+    lastView?.captured &&
+    lastView.pathname === window.location.pathname &&
+    lastView.page === currentProductPage()
+  )
+    return lastView.page;
+}
+
 export function capturePageView(
   page: PageId,
   params: Record<string, string>,
   pathname: string
 ) {
   const changed = activePage?.page !== page || activePage.pathname !== pathname;
-  if (changed) window.dispatchEvent(new Event('product-view-leaving'));
+  if (changed) {
+    window.dispatchEvent(new Event('product-view-leaving'));
+    lastView = undefined;
+  }
   activePage = { page, pathname, params };
   if (changed) window.dispatchEvent(new Event('product-page-ready'));
   if (
@@ -108,12 +120,12 @@ export function capturePageView(
   )
     return;
   try {
-    posthog.capture('$pageview', {
+    const result = posthog.capture('$pageview', {
       page_id: page,
       page_name: pageNames[page],
       ...params,
     });
-    lastView = { page, pathname };
+    lastView = { page, pathname, captured: !!result };
     window.dispatchEvent(
       new CustomEvent('product-view-captured', { detail: { page, params } })
     );

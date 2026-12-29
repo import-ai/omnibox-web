@@ -15,13 +15,18 @@ export async function completeAuthRedirect(
     id: string;
     access_token: string;
     is_new_user?: boolean;
+    registration_reported?: boolean;
     invite?: InviteRegistrationContext;
   },
   redirect?: string | null,
   signupMethod?: string
 ) {
   setGlobalCredential(response.id, response.access_token);
-  if (signupMethod) captureRegistration(response, signupMethod);
+  if (
+    signupMethod &&
+    !(signupMethod === 'wechat' && response.registration_reported === true)
+  )
+    captureRegistration(response, signupMethod);
   const invite = await registerInviteAfterLogin(
     response.is_new_user === true,
     response.id,
