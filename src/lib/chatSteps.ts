@@ -30,8 +30,6 @@ interface MessageState {
   phase?: 'process' | 'answer';
   hasToolCalls?: boolean;
   textAt?: string;
-  /** Answers again a message whose own request had ended here. */
-  isOther?: boolean;
 }
 
 const LIMIT = 500;
@@ -47,6 +45,8 @@ const open = new Map<string, true>();
 // Messages added while a run was answering, by the message that began the run.
 const added = new Map<string, string[]>();
 const lastMessages = new Map<string, string>();
+// Messages that answer again, from elsewhere, one whose request had ended here.
+const others = new Map<string, true>();
 
 function remember<V>(map: Map<string, V>, key: string, value: V) {
   map.set(key, value);
@@ -74,6 +74,7 @@ export function resetChatSteps() {
     open,
     added,
     lastMessages,
+    others,
   ])
     map.clear();
 }
@@ -160,6 +161,7 @@ export interface LoadedTurn {
   /** Whether the branch was followed up to the user message. */
   complete?: boolean;
   messages: string[];
+  tools?: string[];
 }
 
 /**
@@ -176,6 +178,7 @@ export function loadedChatRun(
   const turns: LoadedTurn[] = [];
   const seen = new Set<string>();
   let messages: string[] = [];
+  let tools: string[] = [];
   let id: string | undefined = leaf.id;
   while (id && !seen.has(id)) {
     seen.add(id);
@@ -194,12 +197,14 @@ export function loadedChatRun(
         startedBy: id === runId ? startedBy : undefined,
         complete: true,
         messages,
+        tools,
       });
       messages = [];
+      tools = [];
       if (!runId || id === runId) break;
     } else if (!loaded || loaded.message.role === 'assistant') {
       messages.push(id);
-    }
+    } else tools.push(id);
     id = loaded?.parent_id;
   }
   if (turns.length && (!runId || turns[0].turnId === runId)) return turns;
@@ -256,6 +261,13 @@ export function linkChatRun(run: LoadedTurn[]) {
         lastMessages.delete(state.requestId);
       remember(messages, id, { ...state, turnId: turn.turnId, requestId });
     }
+  }
+  for (const turn of run) {
+    const requestId = turn.turnId && turnRequests.get(turn.turnId);
+    if (!requestId || open.has(requestId) || chatTurnRequest(turn)) continue;
+    // The stream goes on below these without repeating them.
+    for (const id of [...turn.messages, ...(turn.tools ?? [])])
+      remember(others, id, true);
   }
   const [first, ...later] = run;
   // An earlier run of a message says nothing about the one answering it now.
@@ -513,16 +525,20 @@ export function observeChatStream(initial: ChatTurnContext) {
         // Another page can answer the same message again after this one ended.
         const last = requestId && lastMessages.get(requestId);
         isOther =
-          messages.get(response.id)?.isOther ??
-          Boolean(
-            messages.get(response.parentId ?? '')?.isOther ||
-            (requestId &&
-              last &&
-              last !== response.id &&
-              !open.has(requestId) &&
-              response.parentId === turnId)
-          );
-        if (isOther) requestId = undefined;
+          others.has(response.id) ||
+          (!messages.has(response.id) &&
+            (others.has(response.parentId ?? '') ||
+              Boolean(
+                requestId &&
+                last &&
+                last !== response.id &&
+                !open.has(requestId) &&
+                response.parentId === turnId
+              )));
+        if (isOther) {
+          remember(others, response.id, true);
+          requestId = undefined;
+        }
         if (response.role === 'assistant' && requestId)
           remember(lastMessages, requestId, response.id);
       }
@@ -530,7 +546,6 @@ export function observeChatStream(initial: ChatTurnContext) {
         role: response.role,
         requestId,
         turnId,
-        isOther,
         phase:
           response.attrs?.answer_phase ?? response.attrs?.context?.answer_phase,
       });
@@ -544,7 +559,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       const state = id ? messages.get(id) : undefined;
       if (!id || !state) return;
       follow(state.turnId);
-      isOther = Boolean(state.isOther);
+      isOther = others.has(id);
       if (isOther) requestId = undefined;
       const { message, attrs } = response;
       state.phase =
@@ -594,7 +609,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       const state = id ? messages.get(id) : undefined;
       if (!id || !state) return;
       follow(state.turnId);
-      isOther = Boolean(state.isOther);
+      isOther = others.has(id);
       if (isOther) requestId = undefined;
       if (
         state.role === 'assistant' &&

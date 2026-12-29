@@ -972,3 +972,65 @@ it.each(['kept', 'reloaded'])(
     }
   }
 );
+
+it('keeps an answer started elsewhere apart when joining at its tool', async () => {
+  resetChatSteps();
+  const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  linkChatTurn('u1', 'r1');
+  const frame = (item: object) => item as Parameters<typeof first.frame>[0];
+  const first = observeChatStream({ requestId: 'r1' });
+  first.frame(
+    frame({ response_type: 'bos', id: 'a1', role: 'assistant', parentId: 'u1' })
+  );
+  first.frame(frame({ response_type: 'done' }));
+  capture.mockClear();
+  const attrs = { turn_id: 'u1', turn_run_id: 'elsewhere' };
+  const row = (id: string, role: string, parent_id = '', extra = {}) =>
+    ({
+      id,
+      parent_id,
+      message: { role, content: '' },
+      attrs: extra,
+    }) as unknown as MessageDetail;
+  const leaf = row('t2', 'tool', 'p2', attrs);
+  const operator = {
+    add: jest.fn(),
+    update: jest.fn(),
+    done: jest.fn(),
+  } as unknown as MessageOperator;
+  resumeStream('conv', operator, '/resume', '123-4', {
+    leaf,
+    mapping: {
+      u1: row('u1', 'user', '', { client_request_id: 'r1' }),
+      p2: row('p2', 'assistant', 'u1', attrs),
+      t2: leaf,
+    },
+  });
+  const onData = jest.mocked(createStreamTransport).mock.calls.at(-1)![2];
+  for (const item of [
+    {
+      response_type: 'bos',
+      id: 'a2',
+      role: 'assistant',
+      parentId: 't2',
+      attrs: { ...attrs, answer_phase: 'answer' },
+    },
+    { response_type: 'delta', id: 'a2', message: { content: 'Hi' } },
+    { response_type: 'eos', id: 'a2' },
+    { response_type: 'done' },
+  ])
+    await onData(JSON.stringify(item));
+  expect(
+    capture.mock.calls.map(([, props, options]) => [
+      (props as Record<string, unknown>).step,
+      (props as Record<string, unknown>).request_id,
+      options?.parentEventId,
+    ])
+  ).toEqual([
+    ['final_started', undefined, null],
+    ['final_ended', undefined, null],
+    ['turn_ended', undefined, null],
+  ]);
+  capture.mockRestore();
+});
