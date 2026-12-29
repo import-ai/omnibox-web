@@ -31,7 +31,9 @@ import {
 import { failAction } from './businessEvents';
 import { currentClickId } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
+import { guarded } from './chatSteps';
 import { POSTHOG_EVENT_HEADER, posthogEventHeaders } from './posthogEvent';
+import { rememberRequestError } from './requestErrorEvent';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
@@ -67,7 +69,7 @@ function endAtomicRequest(
   const started = config && atomicRequests.get(config);
   if (!started) return;
   atomicRequests.delete(config);
-  captureAtomic(
+  const id = captureAtomic(
     'api_request_ended',
     {
       http_request_method: started.method as 'POST',
@@ -83,6 +85,7 @@ function endAtomicRequest(
     },
     { parentEventId: started.parent ?? null, unload: isPageUnloading() }
   );
+  rememberRequestError(error, id);
 }
 
 const pendingWrites = new WeakMap<
@@ -202,7 +205,7 @@ request.interceptors.response.use(
       /^\/(?:namespaces|shares)\/[^/]+\/conversations\/([^/]+)\/messages$/.exec(
         response.config.url ?? ''
       );
-    if (history) reconcileChatHistory(history[1], response.data);
+    if (history) guarded(() => reconcileChatHistory(history[1], response.data));
     endAtomicRequest(response.config, response.status);
     pendingWrites.get(response.config)?.success(response.data);
     rememberBehaviorUpload(
@@ -256,6 +259,10 @@ request.interceptors.response.use(
       ) {
         // @ts-ignore
         errorMessage = err.response.data.message;
+      } else if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
+        errorMessage = i18next.t('request.timeout');
+      } else if (err.code === 'ERR_NETWORK') {
+        errorMessage = i18next.t('request.network_error');
       } else {
         switch (err.status) {
           case 400:

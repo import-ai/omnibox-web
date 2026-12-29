@@ -6,6 +6,7 @@ import type { AxiosAdapter } from 'axios';
 import posthog from 'posthog-js';
 
 import request, { http } from './request';
+import { requestErrorEventId } from './requestErrorEvent';
 import { createStreamTransport } from './streamTransport';
 
 jest.mock('posthog-js', () => ({
@@ -135,4 +136,31 @@ it('records stream requests once they end', async () => {
     ['/namespaces/:id/wizard/ask', 'stream', 'ok', undefined, 'click-2'],
     ['/namespaces/:id/wizard/ask', 'stream', 'error', 'http_402', 'click-2'],
   ]);
+});
+
+it('finds the request event behind an error, also when it was wrapped', async () => {
+  capture.mockReturnValueOnce({ uuid: 'request-1' });
+  const error = await http
+    .post(
+      '/namespaces/n1/resources',
+      {},
+      {
+        mute: true,
+        adapter: async config =>
+          Promise.reject(
+            Object.assign(new Error('full'), {
+              status: 422,
+              response: { status: 422, data: {} },
+              config,
+            })
+          ),
+      }
+    )
+    .catch(reason => reason);
+  expect(requestErrorEventId(error)).toBe('request-1');
+  expect(
+    requestErrorEventId(Object.assign(new Error('full'), { cause: error }))
+  ).toBe('request-1');
+  expect(requestErrorEventId(new Error('other'))).toBeUndefined();
+  expect(requestErrorEventId(undefined)).toBeUndefined();
 });
