@@ -8,6 +8,7 @@ import { usePaywall } from '@/components/paywall/paywallContext';
 import useApp from '@/hooks/useApp';
 import { fetchNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
 
@@ -163,6 +164,7 @@ export function useDndHandlers({
               tier: namespace?.tier,
               isOwner: namespace?.is_owner,
               trigger: 'sidebar_drop',
+              parentEventId: requestErrorEventId(err),
             }
           );
           return;

@@ -46,6 +46,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useIsTouch } from '@/hooks/useIsTouch';
 import { type Namespace, SpaceType } from '@/interface';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { cn } from '@/lib/utils';
 import { newFileEditorLocationState } from '@/page/resource/editor/focusNewFileTitle';
@@ -202,6 +203,7 @@ export function SpaceSectionContent({
             tier: currentNamespace?.tier,
             isOwner: currentNamespace?.is_owner,
             trigger: 'sidebar_file_create',
+            parentEventId: requestErrorEventId(error),
           }
         );
       });

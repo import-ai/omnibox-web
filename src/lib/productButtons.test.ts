@@ -150,3 +150,22 @@ it.each([
     expect(capture).not.toHaveBeenCalled();
   }
 );
+
+it.each(['gift', 'tasks'])(
+  'retains %s attribution on the task click',
+  task_module => {
+    capturePageView('invite_referral_page', {}, location.pathname);
+    const button = render(
+      `<button id="control" data-product-button="task" data-product-value="phone_bound" data-business-target="referral_task" data-exposure-id="e" data-task-module="${task_module}"></button>`
+    );
+    button.click();
+    jest.runOnlyPendingTimers();
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task_module,
+        task_code: 'phone_bound',
+        exposure_id: 'e',
+      })
+    );
+  }
+);

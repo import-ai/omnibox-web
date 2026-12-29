@@ -23,6 +23,8 @@ export interface ShowPaywallOptions {
   isOwner?: boolean;
   /** Where the trigger happened, for analytics. */
   trigger?: string;
+  /** The event that led here, such as a rejected request. Defaults to the current click. */
+  parentEventId?: string;
   /** Whether the trigger is a spent quota. Defaults to the scene definition. */
   quotaExhausted?: boolean;
   /** Credits-low experiment metadata, used by the prompt analytics. */

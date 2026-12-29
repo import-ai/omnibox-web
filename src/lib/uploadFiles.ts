@@ -2,6 +2,7 @@ import { t } from 'i18next';
 
 import { IResourceData, UploadFileInfo } from '@/interface';
 import { http } from '@/lib/request';
+import { checkInviteTasks } from '@/page/inviteReferral/settlement';
 
 import { trackFileAddition } from './resourceBusinessEvents';
 
@@ -16,9 +17,10 @@ function throwUploadRequestError(error: any): never {
   if (error.response?.data?.message) {
     // Preserve the backend code so callers can route quota failures to the
     // paywall instead of a generic toast.
-    const wrapped = new Error(error.response.data.message) as Error & {
-      code?: string;
-    };
+    const wrapped: Error & { code?: string; cause?: unknown } = Object.assign(
+      new Error(error.response.data.message),
+      { cause: error }
+    );
     if (typeof error.response.data.code === 'string') {
       wrapped.code = error.response.data.code;
     }
@@ -93,17 +95,23 @@ export async function uploadFiles(
     total,
   });
 
-  for (let i = 0; i < total; i++) {
-    const file = fileArray[i];
-    const res = await trackFileAddition(() =>
-      uploadFile(args.namespaceId, args.parentId, file)
-    );
-    results.push(res);
-    args.onProgress?.({
-      done: i + 1,
-      total,
-    });
-  }
+  const uid =
+    typeof window === 'undefined' ? null : window.localStorage.getItem('uid');
+  try {
+    for (let i = 0; i < total; i++) {
+      const file = fileArray[i];
+      const res = await trackFileAddition(() =>
+        uploadFile(args.namespaceId, args.parentId, file)
+      );
+      results.push(res);
+      args.onProgress?.({
+        done: i + 1,
+        total,
+      });
+    }
 
-  return results;
+    return results;
+  } finally {
+    if (results.length) checkInviteTasks(uid);
+  }
 }
