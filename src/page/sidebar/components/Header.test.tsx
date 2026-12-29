@@ -4,6 +4,10 @@ import { Header } from './Header';
 
 jest.mock('@/lib/sendTrackEvent', () => ({ track: jest.fn() }));
 
+jest.mock('./CreatorSignupItem', () => ({
+  CreatorSignupItem: () => <span>sidebar.creator_signup</span>,
+}));
+
 const useTranslationMock = jest.fn();
 let mockConversationId: string | undefined;
 
@@ -69,13 +73,17 @@ jest.mock('@/components/tooltip', () => ({
   ),
 }));
 
-function renderHeader(language: string): string {
+function renderHeader(language: string, commercial?: boolean): string {
   useTranslationMock.mockReturnValue({
     i18n: { language },
     t: (key: string) => key,
   });
   return renderToStaticMarkup(
-    <Header onActiveKey={jest.fn()} onSearch={jest.fn()} />
+    <Header
+      commercial={commercial}
+      onActiveKey={jest.fn()}
+      onSearch={jest.fn()}
+    />
   );
 }
 
@@ -85,33 +93,34 @@ describe('Header', () => {
     mockConversationId = undefined;
   });
 
+  it.each(['zh-CN', 'en-US'])(
+    'keeps community, referrals and creator signup in order in %s',
+    language => {
+      const html = renderHeader(language, true);
+      expect(html).toContain('href="/community/"');
+      expect(html).toContain('notification_modal.tags.community');
+      expect(html).toContain('lucide-gift');
+      expect(html.indexOf('inviteReferral.homeEntry')).toBeGreaterThan(
+        html.indexOf('notification_modal.tags.community')
+      );
+      expect(html.indexOf('sidebar.creator_signup')).toBeGreaterThan(
+        html.indexOf('inviteReferral.homeEntry')
+      );
+      expect(html).not.toContain('download_app');
+    }
+  );
+
+  it('keeps referrals without signup outside commercial workspaces', () => {
+    for (const commercial of [undefined, false]) {
+      const html = renderHeader('zh-CN', commercial);
+      expect(html).toContain('inviteReferral.homeEntry');
+      expect(html).not.toContain('sidebar.creator_signup');
+    }
+  });
+
   it('highlights the chat entry only when no conversation is selected', () => {
     expect(renderHeader('en-US')).toContain('data-active="true"');
     mockConversationId = 'conversation-1';
     expect(renderHeader('en-US')).not.toContain('data-active="true"');
-  });
-
-  it('opens the Chinese download page from the community entry', () => {
-    const html = renderHeader('zh-CN');
-
-    expect(html).toContain('href="/zh-cn/download/"');
-    expect(html).toContain('lucide-download');
-    expect(html).toContain('download_app');
-    expect(html).not.toContain('download_app_qr_title');
-    expect(html).not.toContain('download_app_qr_brand');
-    expect(html.indexOf('download_app')).toBeLessThan(
-      html.indexOf('notification_modal.tags.community')
-    );
-    expect(html.indexOf('notification_modal.tags.community')).toBeLessThan(
-      html.indexOf('inviteReferral.homeEntry')
-    );
-    expect(html).toContain('lucide-gift');
-  });
-
-  it('opens the English download page when the UI language is English', () => {
-    const html = renderHeader('en-US');
-
-    expect(html).toContain('href="/en/download/"');
-    expect(html).not.toContain('href="/zh-cn/download/"');
   });
 });

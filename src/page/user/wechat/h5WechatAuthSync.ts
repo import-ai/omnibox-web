@@ -4,6 +4,7 @@ import { BIND_CHECK_INTERVAL } from '@/const';
 import type { AuthTraceHeaders } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
 import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
+import { getStoredInviteRegistration } from '@/page/inviteReferral/registration';
 
 import { isExternalMobileBrowser } from './launchMiniProgram';
 
@@ -167,10 +168,13 @@ export async function prepareH5WechatOAuthState(
   headers?: AuthTraceHeaders
 ): Promise<H5WechatOAuthPollSession> {
   const deviceToken = generateDeviceToken();
+  const { code, source } = getStoredInviteRegistration();
   const authUrl = (await http.get('/wechat/auth-url', {
     headers,
     params: {
       source: 'h5',
+      invite_code: code,
+      invite_source: source,
       device_token: deviceToken,
       ...(redirect ? { redirect } : {}),
     },

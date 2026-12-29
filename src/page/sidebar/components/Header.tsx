@@ -27,7 +27,10 @@ import { cn } from '@/lib/utils';
 import { trackInviteReferralHomeEntryClick } from '@/page/inviteReferral/tracking';
 import { useInviteReferralEntryExposure } from '@/page/inviteReferral/useInviteReferralEntryExposure';
 
+import { CreatorSignupItem } from './CreatorSignupItem';
+
 interface IProps {
+  commercial?: boolean;
   onActiveKey: (activeKey: string) => void;
   onSearch: () => void;
 }
@@ -171,6 +174,9 @@ export function Header(props: IProps) {
           </div>
         </SidebarMenuButton>
       </SidebarMenuItem>
+      {props.commercial === true && (isMobile ? openMobile : open) && (
+        <CreatorSignupItem />
+      )}
     </SidebarMenu>
   );
 }
