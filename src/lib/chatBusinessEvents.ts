@@ -191,6 +191,7 @@ export function reconcileChatHistory(
     outcome,
     errorCode,
     hasAnswer,
+    loaded: turn,
   } as const;
   const waiting = Object.entries(attempts).filter(
     ([, attempt]) => attempt.conversation === conversation

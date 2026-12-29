@@ -477,6 +477,13 @@ test('another answer to the same message is not of the turn that ended', () => {
     { response_type: 'done' },
   ])
     stream.frame({ attrs: again, ...item } as unknown as ChatResponse);
+  const replay = observeChatStream({ chatId: 'conv' });
+  for (const item of [
+    { response_type: 'bos', role: 'assistant', id: 'a3', parentId: 't3' },
+    { response_type: 'done' },
+  ])
+    replay.frame({ attrs: again, ...item } as unknown as ChatResponse);
+  expect(stepsOf('turn_ended')).toEqual([[undefined, 'u', 'a3']]);
   expect(steps().filter(item => item.request_id === 'r1')).toEqual([]);
   expect(events()).toEqual([]);
 });
@@ -516,6 +523,71 @@ test.each([true, false])(
     expect(steps()).toMatchObject([
       { step: 'turn_ended', request_id: 'r3', outcome: 'cancelled' },
     ]);
+  }
+);
+test.each([
+  ['send', 'r1'],
+  ['send', undefined],
+  ['retry', undefined],
+] as const)(
+  'a stream repeating an answer the history ended adds only its tool (%s, %s)',
+  (trigger, turn_run_id) => {
+    beginChat('r1', 'conv', 'conversation', 'p');
+    recordChatStep('loading', { requestId: 'r1', clickEventId: 'p', trigger });
+    bindChatMessage('r1', 'u', 'user');
+    const attrs = { turn_id: 'u', turn_run_id };
+    reconcileChatHistory(
+      'conv',
+      loadedPage(
+        ['u', 'user', undefined, { client_request_id: 'r1' }],
+        ['p1', 'assistant', 'u', attrs],
+        ['t1', 'tool', 'p1', attrs],
+        ['a1', 'assistant', 't1', attrs]
+      )
+    );
+    const stream = observeChatStream({ requestId: 'r1', chatId: 'conv' });
+    const tool = (status: string) => ({
+      response_type: 'delta',
+      id: 't1',
+      message: {},
+      attrs: { tool_call: { status } },
+    });
+    for (const item of [
+      {
+        response_type: 'bos',
+        role: 'assistant',
+        id: 'p1',
+        parentId: 'u',
+        attrs,
+      },
+      { response_type: 'eos', id: 'p1' },
+      { response_type: 'bos', role: 'tool', id: 't1', parentId: 'p1', attrs },
+      tool('running'),
+      tool('success'),
+      { response_type: 'eos', id: 't1' },
+      {
+        response_type: 'bos',
+        role: 'assistant',
+        id: 'a1',
+        parentId: 't1',
+        attrs,
+      },
+      { response_type: 'delta', id: 'a1', message: { content: 'Hi' } },
+      { response_type: 'eos', id: 'a1' },
+      { response_type: 'done' },
+    ])
+      stream.frame(item as unknown as ChatResponse);
+    expect(steps().map(item => [item.step, item.request_id])).toEqual(
+      [
+        'loading',
+        'final_started',
+        'final_ended',
+        'turn_ended',
+        'tool_started',
+        'tool_ended',
+      ].map(step => [step, 'r1'])
+    );
+    expect(events()).toHaveLength(2);
   }
 );
 test('an old answer loaded after a reload records nothing', () => {

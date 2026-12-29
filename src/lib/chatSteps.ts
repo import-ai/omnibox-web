@@ -47,6 +47,8 @@ const added = new Map<string, string[]>();
 const lastMessages = new Map<string, string>();
 // Messages that answer again, from elsewhere, one whose request had ended here.
 const others = new Map<string, true>();
+// Messages the history showed to be of a request, which a stream can repeat.
+const claimed = new Map<string, true>();
 
 function remember<V>(map: Map<string, V>, key: string, value: V) {
   map.set(key, value);
@@ -75,6 +77,7 @@ export function resetChatSteps() {
     added,
     lastMessages,
     others,
+    claimed,
   ])
     map.clear();
 }
@@ -236,6 +239,13 @@ const maybeReplaced = (requestId: string, turn: LoadedTurn) =>
   requests.get(requestId)?.trigger === 'regenerate' &&
   !replied(requestId, turn);
 
+/** The loaded branch is this request's answer. */
+function claim(requestId: string, turn: LoadedTurn) {
+  if (turn.messages.length) remember(lastMessages, requestId, turn.messages[0]);
+  for (const id of [...turn.messages, ...(turn.tools ?? [])])
+    remember(claimed, id, true);
+}
+
 /** Restores what the opening frames would have told about a loaded run. */
 export function linkChatRun(run: LoadedTurn[]) {
   for (const { turnId, clientRequestId } of run)
@@ -282,13 +292,13 @@ export function linkChatRun(run: LoadedTurn[]) {
   }
   for (const turn of run) {
     const requestId = ownRequest(turn);
-    if (!requestId || !turn.messages.length) continue;
+    if (!requestId) continue;
     // A retry may still be looking at the reply that failed.
     if (
       requests.get(requestId)?.trigger !== 'retry' ||
       replied(requestId, turn)
     )
-      remember(lastMessages, requestId, turn.messages[0]);
+      claim(requestId, turn);
   }
 }
 
@@ -412,6 +422,8 @@ export function settleChatTurn(
     outcome: NonNullable<StepProperties['outcome']>;
     errorCode?: string;
     hasAnswer: boolean;
+    /** The branch the answer was loaded with. */
+    loaded?: LoadedTurn;
   }
 ) {
   const { requestId } = context;
@@ -429,7 +441,8 @@ export function settleChatTurn(
       send(step, context, { ...ids, ...(textAt && { occurred_at: textAt }) });
     }
   }
-  if (outcome === 'success') remember(lastMessages, requestId, messageId);
+  if (outcome === 'success')
+    claim(requestId, turn.loaded ?? { messages: [messageId] });
   const result = { outcome, error_code: turn.errorCode };
   endRun(turnId, result);
   // The history is also refreshed after a stream that ended normally.
@@ -494,7 +507,7 @@ export function observeChatStream(initial: ChatTurnContext) {
     turnId ??= messageId && messages.get(messageId)?.turnId;
     endRun(turnId, result);
     // The history may have ended it, or this stream repeats an ended one.
-    if (endAttempt(requestId))
+    if (endAttempt(requestId ?? messageId))
       emit('turn_ended', { message_id: messageId, ...result });
   };
 
@@ -527,6 +540,7 @@ export function observeChatStream(initial: ChatTurnContext) {
         isOther =
           others.has(response.id) ||
           (!messages.has(response.id) &&
+            !claimed.has(response.id) &&
             (others.has(response.parentId ?? '') ||
               Boolean(
                 requestId &&
