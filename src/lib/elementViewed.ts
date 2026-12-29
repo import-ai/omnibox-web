@@ -14,6 +14,7 @@ const elements = {
   conversation_ai_input: ['对话主区_AI 输入框', 'input'],
   copilot_ai_input: ['Copilot 面板_AI 输入框', 'input'],
   paywall: ['付费墙', 'dialog'],
+  referral_task: ['邀请有礼任务', 'button'],
   referral_entry: ['邀请有礼入口', 'entry'],
   assistant_surface: ['助手管理界面', 'surface'],
   citation_hover_card: ['引用来源悬浮卡', 'hover_card'],

@@ -3,6 +3,8 @@ import { http } from '@/lib/request';
 export type InviteSource = 'manual' | 'link' | 'qr_code';
 export type InviteTaskCode =
   | 'phone_bound'
+  | 'file_uploaded'
+  | 'conversation_completed'
   | 'file_conversation_completed'
   | 'wechat_assistant_bound'
   | 'wechat_oa_followed';
@@ -17,9 +19,11 @@ export interface InviteTask {
   task_code: InviteTaskCode;
   title: string;
   reward_text: string;
-  status: 'completed' | 'pending';
+  reward_credits?: number;
+  status: 'completed' | 'pending' | 'locked' | 'granting';
   action:
     | 'phone_binding'
+    | 'upload_file'
     | 'home'
     | 'wechat_assistant_binding'
     | 'wechat_oa_binding'
@@ -30,6 +34,7 @@ export interface InviteRewardRule {
   task_code: InviteTaskCode;
   task_text: string;
   reward_text: string;
+  reward_credits?: number;
 }
 
 export interface InviteOverview {
@@ -40,6 +45,8 @@ export interface InviteOverview {
     qualified_invitee_count: number;
   };
   newcomer_tasks: {
+    campaign_version?: number;
+    code_type?: 'friend' | 'channel';
     expires_at: string;
     remaining_days: number;
     items: InviteTask[];
@@ -78,6 +85,49 @@ export function validateInviteCode(inviteCode: string) {
   );
 }
 
+const taskHeaders = { 'X-Invite-Tasks-Version': '2' };
+
+const signupOptions = {
+  mute: true,
+  skipAuthRedirect: true,
+  headers: taskHeaders,
+  timeout: 2500,
+};
+
+export async function activateNewcomerGift(userId: string) {
+  const config = await http.get('/config', {
+    mute: true,
+    skipAuthRedirect: true,
+    timeout: 1500,
+  });
+  if (!config.commercial || localStorage.getItem('uid') !== userId)
+    return false;
+  const gift = await http.post<{
+    is_invited_new_user: false;
+    task_expires_at: string;
+  } | null>('/invite-referral/activate', { user_id: userId }, signupOptions);
+  return (
+    gift?.is_invited_new_user === false &&
+    Date.parse(gift.task_expires_at) > Date.now()
+  );
+}
+
+// H5 can enroll on the server and return null for both a gift and no campaign.
+export async function hasActiveNewcomerGift() {
+  const overview = await http.get<InviteOverview>(
+    '/invite-referral/overview',
+    signupOptions
+  );
+  const tasks = overview?.newcomer_tasks;
+  return (
+    tasks?.audience === 'activation' &&
+    tasks.campaign_version === 2 &&
+    !tasks.code_type &&
+    tasks.items?.length > 0 &&
+    Date.parse(tasks.expires_at) > Date.now()
+  );
+}
+
 export function registerInviteReferral(
   inviteCode: string,
   source: InviteSource
@@ -88,12 +138,13 @@ export function registerInviteReferral(
       invite_code: inviteCode,
       source,
     },
-    { mute: true }
+    signupOptions
   );
 }
 
 export function fetchInviteOverview(signal?: AbortSignal) {
   return http.get<InviteOverview>('/invite-referral/overview', {
+    headers: taskHeaders,
     signal,
     mute: true,
   });
