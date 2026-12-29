@@ -17,7 +17,7 @@ jest.mock('@import-ai/omnibox-editor', () => ({
 }));
 
 jest.mock('@/lib/request', () => ({
-  http: { patch: jest.fn() },
+  http: { patch: jest.fn(), get: jest.fn() },
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -53,6 +53,7 @@ function makeBaseline(): EditBaseline {
     resourceId: 'resource',
     originalName: 'Document',
     originalContent: 'Original',
+    originalContentHash: 'hash',
     comparableDocument: toComparableDocument(baselineDocument),
   };
 }
@@ -66,6 +67,7 @@ function Harness({
   onResource,
   navigate,
   onSuccess,
+  onImageConflict,
 }: {
   app: FakeApp;
   baseline: EditBaseline | null;
@@ -75,6 +77,7 @@ function Harness({
   onResource: jest.Mock;
   navigate: jest.Mock;
   onSuccess: jest.Mock;
+  onImageConflict?: jest.Mock;
 }) {
   const baselineRef = useRef(baseline);
   const bodyEditorRef = useRef({
@@ -85,6 +88,7 @@ function Harness({
   useResourceEditorSave({
     app: app as unknown as App,
     baselineRef,
+    onImageConflict,
     bodyEditorRef,
     contentHash: 'hash',
     getAnchorSync: () => ({
@@ -117,6 +121,7 @@ describe('useResourceEditorSave', () => {
     root = createRoot(container);
     localStorage.clear();
     jest.mocked(http.patch).mockReset();
+    jest.mocked(http.get).mockReset();
   });
 
   afterEach(async () => {
@@ -190,6 +195,87 @@ describe('useResourceEditorSave', () => {
       }
     );
   });
+
+  it('writes only live image imports alongside the content hash and anchors', async () => {
+    jest.mocked(http.patch).mockResolvedValue({ id: 'resource' });
+    const id = '003c9471-674d-42b2-bfc6-db8e2737b712';
+    const { app } = await renderSave({
+      currentDocument: {
+        type: 'doc',
+        content: [
+          {
+            type: 'image',
+            attrs: {
+              src:
+                'http://localhost/a/source/attachments/source.png#ob-image-import=' +
+                id +
+                '/target.png',
+            },
+          },
+        ],
+      },
+    });
+    await act(async () => app.fire('save'));
+    expect(http.patch).toHaveBeenCalledWith(
+      '/namespaces/namespace/resources/resource',
+      expect.objectContaining({
+        attachment_import_ids: [id],
+        expected_content_hash: 'hash',
+        comment_anchors: [{ thread_id: 'thread' }],
+      }),
+      { timeout: 60000 }
+    );
+  });
+
+  it.each([
+    ['Original', 'fresh', true],
+    ['another edit', 'fresh', false],
+    ['Original', undefined, false],
+  ] as const)(
+    'verifies an unversioned image draft against %s, hash %s',
+    async (content, content_hash, canSave) => {
+      jest.mocked(http.get).mockResolvedValue({ content, content_hash });
+      jest.mocked(http.patch).mockResolvedValue({ id: 'resource' });
+      const onImageConflict = jest.fn();
+      const id = '003c9471-674d-42b2-bfc6-db8e2737b712';
+      const { app, navigate } = await renderSave({
+        onImageConflict,
+        baseline: { ...makeBaseline(), originalContentHash: undefined },
+        currentDocument: {
+          type: 'doc',
+          content: [
+            {
+              type: 'image',
+              attrs: {
+                src:
+                  'http://localhost/a/source/attachments/source.png#ob-image-import=' +
+                  id +
+                  '/target.png',
+              },
+            },
+          ],
+        },
+      });
+      await act(async () => app.fire('save'));
+      expect(http.get).toHaveBeenCalledTimes(1);
+      if (canSave) {
+        expect(http.patch).toHaveBeenCalledWith(
+          '/namespaces/namespace/resources/resource',
+          expect.objectContaining({
+            attachment_import_ids: [id],
+            expected_content_hash: 'fresh',
+            comment_anchors: [{ thread_id: 'thread' }],
+          }),
+          { timeout: 60000 }
+        );
+        expect(onImageConflict).not.toHaveBeenCalled();
+      } else {
+        expect(http.patch).not.toHaveBeenCalled();
+        expect(onImageConflict).toHaveBeenCalledTimes(1);
+        expect(navigate).not.toHaveBeenCalled();
+      }
+    }
+  );
 
   it('submits a body change when a trailing blank paragraph is added', async () => {
     jest.mocked(http.patch).mockResolvedValue({ id: 'resource' });

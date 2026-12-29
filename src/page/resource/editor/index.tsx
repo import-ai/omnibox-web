@@ -54,6 +54,7 @@ import { useMentionUsers } from '@/page/resource/useMentionUsers';
 import type { ResourceCommentsController } from '../comments/useResourceComments';
 import { useResourceImagePreview } from '../useResourceImagePreview';
 import { useFocusNewFileTitle } from './focusNewFileTitle';
+import { useImagePaste } from './ImagePasteDialog';
 import {
   type AutosizeTextAreaRef,
   normalizeTitleInput,
@@ -224,6 +225,7 @@ export default function Editor(props: IEditorProps) {
         document: cache?.content === undefined ? editor.getJSON() : undefined,
         schema: editor.schema,
       });
+      baseline.originalContentHash = resource.content_hash;
       baselineRef.current = baseline;
 
       const currentDocument = editor.getJSON();
@@ -249,6 +251,7 @@ export default function Editor(props: IEditorProps) {
       registerEditor,
       registerImagePreview,
       resource.content,
+      resource.content_hash,
       resource.id,
       resource.name,
     ]
@@ -317,7 +320,16 @@ export default function Editor(props: IEditorProps) {
     }
   }, []);
 
+  const imagePaste = useImagePaste(
+    namespaceId,
+    resource.id,
+    title,
+    resource.attachment_imports_enabled === true
+  );
   useResourceEditorSave({
+    pastePending: imagePaste.active,
+    refreshImages: imagePaste.refresh,
+    onImageConflict: () => toast.error(t('actions.paste_images_conflict')),
     app,
     baselineRef,
     bodyEditorRef,
@@ -357,7 +369,12 @@ export default function Editor(props: IEditorProps) {
           aria-label={t('resource.title')}
         />
       </div>
-      <div className="resource-editable-editor" ref={editorSurfaceRef}>
+      {imagePaste.dialog}
+      <div
+        className="resource-editable-editor"
+        ref={editorSurfaceRef}
+        onPasteCapture={event => imagePaste.paste(bodyEditorRef.current, event)}
+      >
         {editorContent !== null ? (
           <ResourceOmniboxEditor
             {...miniProgramEditorProps(resource, t)}

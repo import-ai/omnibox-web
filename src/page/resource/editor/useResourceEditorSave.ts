@@ -15,11 +15,15 @@ import { clearCache } from './cache';
 import { isDocumentChanged } from './contentComparison';
 import { updateResourceEditorDraft } from './draftCache';
 import type { EditBaseline } from './editBaseline';
+import { imagesForSave } from './imagePaste';
 
 type BodyEditor = OmniboxEditorCommentSelection['editor'];
 
 interface UseResourceEditorSaveInput {
   app: App;
+  pastePending?: { current: unknown };
+  refreshImages?: (editor: BodyEditor) => boolean;
+  onImageConflict?: () => void;
   baselineRef: { current: EditBaseline | null };
   bodyEditorRef: { current: BodyEditor | null };
   contentHash?: string;
@@ -39,6 +43,9 @@ function serializedEditorContent(editor: BodyEditor) {
 
 export function useResourceEditorSave({
   app,
+  pastePending,
+  refreshImages,
+  onImageConflict,
   baselineRef,
   bodyEditorRef,
   contentHash,
@@ -52,6 +59,8 @@ export function useResourceEditorSave({
   title,
 }: UseResourceEditorSaveInput) {
   const savingRef = useRef(false);
+  const currentTitle = useRef(title);
+  currentTitle.current = title;
 
   const finishEditing = useCallback(
     (onSuccess?: () => void) => {
@@ -75,19 +84,33 @@ export function useResourceEditorSave({
     (onSuccess?: () => void) => {
       const baseline = baselineRef.current;
       const editor = bodyEditorRef.current;
-      if (savingRef.current || !baseline || !editor || editor.isDestroyed) {
+      if (
+        pastePending?.current ||
+        savingRef.current ||
+        !baseline ||
+        !editor ||
+        editor.isDestroyed
+      ) {
         return;
       }
 
+      if (refreshImages?.(editor)) return;
       const currentDocument = editor.getJSON();
+      const prepared = imagesForSave(
+        currentDocument,
+        window.location.origin + '/' + namespaceId + '/' + resourceId
+      );
+      const hash = prepared.ids.length
+        ? baseline.originalContentHash
+        : contentHash;
       const decision = buildResourceUpdate({
         baselineName: baseline.originalName,
         baselineDocument: baseline.comparableDocument,
         currentName: title,
         currentDocument,
-        getCurrentContent: () => serializedEditorContent(editor),
-        contentHash,
-        anchorSync: contentHash ? getAnchorSync() : null,
+        getCurrentContent: () => tiptapJsonToMarkdown(prepared.document),
+        contentHash: hash,
+        anchorSync: hash ? getAnchorSync() : null,
       });
       if (!decision.changed) {
         discardResourceDraft(resourceId, 'edit');
@@ -95,25 +118,57 @@ export function useResourceEditorSave({
         return;
       }
 
+      if (decision.bodyChanged && prepared.ids.length) {
+        decision.payload.attachment_import_ids = prepared.ids;
+      }
       savingRef.current = true;
-      http
-        .patch(
-          `/namespaces/${namespaceId}/resources/${resourceId}`,
-          decision.payload
-        )
-        .then(
-          (delta: Resource) => {
-            savingRef.current = false;
-            app.fire('update_resource', delta);
-            onResource(delta);
-            finishEditing(onSuccess);
-          },
-          () => {
-            // The request client owns the user-facing error toast. Keeping the
-            // baseline and draft lets the user retry from the same editor state.
-            savingRef.current = false;
+      const path = '/namespaces/' + namespaceId + '/resources/' + resourceId;
+      const persist = async () => {
+        try {
+          // A newly created resource can be displayed from a list entry
+          // before its detail (including content_hash) is hydrated.
+          if (decision.payload.attachment_import_ids && !hash) {
+            const doc = editor.state?.doc;
+            const current: Resource = await http.get(path);
+            if (
+              baselineRef.current !== baseline ||
+              bodyEditorRef.current !== editor ||
+              editor.isDestroyed
+            )
+              return;
+            if (
+              pastePending?.current ||
+              editor.state?.doc !== doc ||
+              currentTitle.current !== title ||
+              !current.content_hash ||
+              (current.content ?? '') !== baseline.originalContent ||
+              (decision.nameChanged && current.name !== baseline.originalName)
+            ) {
+              onImageConflict?.();
+              return;
+            }
+            decision.payload.expected_content_hash = current.content_hash;
+            Object.assign(decision.payload, getAnchorSync());
           }
-        );
+          const delta: Resource = decision.payload.attachment_import_ids
+            ? await http.patch(path, decision.payload, { timeout: 60000 })
+            : await http.patch(path, decision.payload);
+          app.fire('update_resource', delta);
+          if (
+            baselineRef.current !== baseline ||
+            bodyEditorRef.current !== editor ||
+            editor.isDestroyed
+          )
+            return;
+          onResource(delta);
+          finishEditing(onSuccess);
+        } catch {
+          // The request client owns the error toast. Preserve the draft for retry.
+        } finally {
+          savingRef.current = false;
+        }
+      };
+      void persist();
     },
     [
       app,
@@ -124,6 +179,9 @@ export function useResourceEditorSave({
       getAnchorSync,
       namespaceId,
       onResource,
+      onImageConflict,
+      pastePending,
+      refreshImages,
       resourceId,
       title,
     ]

@@ -369,7 +369,12 @@ export default function Actions(props: IActionProps) {
       return;
     }
     if (id === 'copy_content') {
-      void copyContentToClipboard(resource.content, t).catch(() => undefined);
+      void copyContentToClipboard(
+        resource.content,
+        t,
+        window.location.origin + '/' + namespaceId + '/' + resource.id,
+        resource.attachment_imports_enabled === true
+      ).catch(() => undefined);
       setOpen(false);
       return;
     }

@@ -13,6 +13,7 @@ export interface EditBaseline {
   resourceId: string;
   originalName: string;
   originalContent: string;
+  originalContentHash?: string;
   comparableDocument: ComparableDocument;
 }
 
