@@ -27,6 +27,7 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import { captureFormInvalid } from '@/lib/inputAnalytics';
 import {
   type AuthTraceHeaders,
   captureAuthButton,
@@ -512,8 +513,15 @@ export function LoginForm({
                 contactMethod
               );
               runWithConsent(() => {
-                void emailForm.handleSubmit(data =>
-                  onEmailSubmit(data, headers)
+                void emailForm.handleSubmit(
+                  data => onEmailSubmit(data, headers),
+                  errors =>
+                    captureFormInvalid(
+                      'login_page',
+                      errors,
+                      emailForm.getValues(),
+                      headers?.['x-posthog-event-id']
+                    )
                 )();
               });
             }}
@@ -578,8 +586,15 @@ export function LoginForm({
                 contactMethod
               );
               runWithConsent(() => {
-                void emailPasswordForm.handleSubmit(data =>
-                  onEmailPasswordSubmit(data, headers)
+                void emailPasswordForm.handleSubmit(
+                  data => onEmailPasswordSubmit(data, headers),
+                  errors =>
+                    captureFormInvalid(
+                      'login_page',
+                      errors,
+                      emailPasswordForm.getValues(),
+                      headers?.['x-posthog-event-id']
+                    )
                 )();
               });
             }}
@@ -664,8 +679,15 @@ export function LoginForm({
                 contactMethod
               );
               runWithConsent(() => {
-                void phoneForm.handleSubmit(data =>
-                  onPhoneSubmit(data, headers)
+                void phoneForm.handleSubmit(
+                  data => onPhoneSubmit(data, headers),
+                  errors =>
+                    captureFormInvalid(
+                      'login_page',
+                      errors,
+                      phoneForm.getValues(),
+                      headers?.['x-posthog-event-id']
+                    )
                 )();
               });
             }}
@@ -722,8 +744,15 @@ export function LoginForm({
                 contactMethod
               );
               runWithConsent(() => {
-                void phonePasswordForm.handleSubmit(data =>
-                  onPhonePasswordSubmit(data, headers)
+                void phonePasswordForm.handleSubmit(
+                  data => onPhonePasswordSubmit(data, headers),
+                  errors =>
+                    captureFormInvalid(
+                      'login_page',
+                      errors,
+                      phonePasswordForm.getValues(),
+                      headers?.['x-posthog-event-id']
+                    )
                 )();
               });
             }}

@@ -205,6 +205,9 @@ it.each(['STREAM_CONNECTION_FAILED', 'STREAM_READ_FAILED'])(
 it.each([
   ['content_review_rejected', 'content_review'],
   ['output_content_review_rejected', 'output_content_review'],
+  ['content_filter_input', 'content_filter_input'],
+  ['content_filter_output', 'content_filter_output'],
+  ['content_filter_unknown', 'content_filter_unknown'],
   ['upstream_bad_request', 'upstream_error'],
   ['upstream_unauthorized', 'upstream_error'],
   ['upstream_forbidden', 'upstream_error'],

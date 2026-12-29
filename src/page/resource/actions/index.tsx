@@ -54,6 +54,7 @@ import { downloadFile } from '@/lib/downloadFile';
 import { openFilePicker } from '@/lib/openFilePicker';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { discardResourceDraft } from '@/lib/resourceBusinessEvents';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 import { uploadFiles } from '@/lib/uploadFiles';
@@ -657,6 +658,7 @@ export default function Actions(props: IActionProps) {
               tier: currentNamespace?.tier,
               isOwner: currentNamespace?.is_owner,
               trigger: 'resource_upload',
+              parentEventId: requestErrorEventId(err),
             }
           );
           return;

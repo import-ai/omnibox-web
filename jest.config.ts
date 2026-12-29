@@ -14,7 +14,10 @@ const config: Config = {
   },
   setupFilesAfterEnv: ['<rootDir>/src/setupJest.ts'],
   transform: {
-    '^.+/uuid/.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }],
+    '^.+[\\\\/]uuid[\\\\/].+\\.js$': [
+      'ts-jest',
+      { tsconfig: { allowJs: true } },
+    ],
     '^.+\\.(ts|tsx)$': [
       'ts-jest',
       {

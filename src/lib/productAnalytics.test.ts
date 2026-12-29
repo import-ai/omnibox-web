@@ -11,7 +11,12 @@ import {
   setGlobalCredential,
 } from '@/page/user/util';
 
-import { capturePageView, resourcePageType } from './pageViews';
+import { currentClickId, trackProductAction } from './buttonInteraction';
+import {
+  capturePageView,
+  leaveProductForCaptcha,
+  resourcePageType,
+} from './pageViews';
 import {
   captureAuthButton,
   captureProductException,
@@ -22,6 +27,7 @@ import {
 
 jest.mock('posthog-js', () => ({
   init: jest.fn(),
+  getPageViewId: jest.fn(),
   capture: jest.fn(),
   captureException: jest.fn(),
   identify: jest.fn(),
@@ -40,9 +46,11 @@ const claims = Buffer.from(
 ).toString('base64url');
 const token = `header.${claims}.signature`;
 
+let initialOptions: Parameters<typeof posthog.init>[1];
 beforeAll(() => {
   Object.assign(globalThis, { TextDecoder });
   initProductAnalytics('test-project', 'https://posthog.example.test', false);
+  initialOptions = jest.mocked(posthog.init).mock.calls[0][1];
 });
 
 afterEach(() => {
@@ -50,8 +58,23 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
+it('suppresses utility page events and resumes after leaving it', () => {
+  const beforeSend = initialOptions?.before_send;
+  if (typeof beforeSend !== 'function') throw Error('Missing guard');
+  const event = { uuid: 'test', event: '$pageleave', properties: {} };
+  try {
+    for (const path of ['/captcha', '/captcha/?lang=en', '/CAPTCHA#test']) {
+      history.replaceState({}, '', path);
+      expect(beforeSend(event)).toBeNull();
+    }
+    history.replaceState({}, '', '/user/login');
+    expect(beforeSend(event)).not.toBeNull();
+  } finally {
+    history.replaceState({}, '', '/');
+  }
+});
 it('uses explicit pageviews and removes titles and credentials from event and person URLs', () => {
-  const options = jest.mocked(posthog.init).mock.calls[0][1];
+  const options = initialOptions;
   expect(options?.autocapture).toBe(false);
   expect(options?.capture_pageview).toBe(false);
   expect(options?.capture_pageleave).toBe(true);
@@ -74,6 +97,21 @@ it('uses explicit pageviews and removes titles and credentials from event and pe
     $current_url: 'https://example.test/user/auth/confirm',
     user_id: userId,
   });
+
+  const click = beforeSend({
+    event: 'button_click',
+    uuid: 'native-id',
+    properties: {},
+  });
+  expect(click?.uuid).toBe('native-id');
+  expect(click?.properties).not.toHaveProperty('click_event_id');
+  expect(
+    beforeSend({
+      event: 'ai_conversation_started',
+      uuid: 'business-id',
+      properties: { click_event_id: 'native-id' },
+    })?.uuid
+  ).toBe('business-id');
 
   const registration = {
     ...event,
@@ -163,10 +201,54 @@ it('classifies resource metadata without sending filenames or URLs as the type',
   ).toBe('link');
 });
 
+it('uses the SDK capture result on demand without bypassing batching', () => {
+  jest.useFakeTimers();
+  const button = document.createElement('button');
+  try {
+    capturePageView('chat_home_page', {}, location.pathname);
+    document.body.append(button);
+    jest.mocked(posthog.capture).mockClear().mockReturnValueOnce({
+      event: 'button_click',
+      properties: {},
+      uuid: 'native-click-id',
+    });
+    let id: string | undefined;
+    button.onclick = () => {
+      trackProductAction('chat_file_upload');
+      id = currentClickId();
+    };
+    button.click();
+    expect(id).toBe('native-click-id');
+    jest.runOnlyPendingTimers();
+    expect(posthog.capture).toHaveBeenCalledTimes(1);
+    expect(posthog.capture).toHaveBeenCalledWith(
+      'button_click',
+      expect.objectContaining({
+        button_id: 'chat_home_page_local_upload_button',
+      })
+    );
+  } finally {
+    button.remove();
+    jest.useRealTimers();
+  }
+});
+
 it('sends registration IDs and Chinese names and includes the method on submit', () => {
   expect(captureAuthButton('register', 'email')).toBeUndefined();
+  jest
+    .mocked(posthog.capture)
+    .mockReturnValueOnce({
+      event: 'button_click',
+      properties: {},
+      uuid: 'register-id',
+    })
+    .mockReturnValueOnce({
+      event: 'button_click',
+      properties: {},
+      uuid: 'login-id',
+    });
   const headers = captureAuthButton('register', 'submit', 'email');
-  expect(headers?.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  expect(headers?.['x-posthog-event-id']).toBe('register-id');
   expect(jest.mocked(posthog.capture).mock.calls).toEqual([
     [
       'button_click',
@@ -185,22 +267,24 @@ it('sends registration IDs and Chinese names and includes the method on submit',
         button_id: 'register_page_submit_button',
         button_name: '注册页_注册',
         method: 'email',
-        trace_id: headers?.traceparent.split('-')[1],
       },
     ],
   ]);
   const next = captureAuthButton('login', 'submit', 'phone');
-  const nextId = next?.traceparent.split('-')[1];
-  expect(nextId).toMatch(/^[a-f0-9]{32}$/);
-  expect(nextId).not.toBe(headers?.traceparent.split('-')[1]);
+  const nextId = next?.['x-posthog-event-id'];
+  expect(nextId).toBe('login-id');
+  expect(nextId).not.toBe(headers?.['x-posthog-event-id']);
   expect(posthog.capture).toHaveBeenLastCalledWith('button_click', {
     page_id: 'login_page',
     page_name: '登录页',
     button_id: 'login_page_submit_button',
     button_name: '登录页_登录',
     method: 'phone',
-    trace_id: nextId,
   });
+});
+
+it('omits the auth header if PostHog drops the event', () => {
+  expect(captureAuthButton('login', 'submit', 'phone')).toBeUndefined();
 });
 
 it('identifies once on authentication', () => {
@@ -290,4 +374,28 @@ it('reports a caught exception via the PostHog exception API', () => {
   captureProductException(error);
 
   expect(posthog.captureException).toHaveBeenCalledWith(error);
+});
+
+it('counts a return to the same product page once after captcha', () => {
+  const path = '/user/login';
+  const loaded = posthog.__loaded;
+  try {
+    posthog.__loaded = true;
+    history.replaceState({}, '', path);
+    capturePageView('login_page', {}, path);
+    history.replaceState({}, '', '/captcha');
+    leaveProductForCaptcha();
+    history.replaceState({}, '', path);
+    capturePageView('login_page', {}, path);
+    capturePageView('login_page', {}, path);
+    expect(
+      jest
+        .mocked(posthog.capture)
+        .mock.calls.filter(([name]) => name === '$pageview')
+    ).toHaveLength(2);
+  } finally {
+    posthog.__loaded = loaded;
+    history.replaceState({}, '', '/');
+    leaveProductForCaptcha();
+  }
 });

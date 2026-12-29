@@ -1,5 +1,6 @@
 import type { SetStateAction } from 'react';
 
+import { mergeHistoryPage } from '../conversation/conversationHistory';
 import { buildMessageDisplayItems } from '../messages/messageGroups';
 import { createMessageOperator } from './messageOperator';
 import { messageProcessor } from './messageProcessor';
@@ -684,4 +685,167 @@ test('promotes a process-streamed message when an attrs-only delta flips it to a
     )
   ).toEqual(['message:user', 'message:assistant']);
   expect(items.some(item => item.type === 'collapsed_process')).toBe(false);
+});
+
+describe('regenerated answer navigation', () => {
+  function fixture() {
+    const state: ConversationDetail = {
+      id: 'chat',
+      current_node: 'b',
+      created_at: '',
+      updated_at: '',
+      mapping: {},
+    };
+    const add = (
+      id: string,
+      parent_id: string,
+      phase?: 'process' | 'answer'
+    ) => {
+      state.mapping[id] = {
+        id,
+        clientKey: 1,
+        parent_id,
+        children: [],
+        created_at: '',
+        updated_at: '',
+        status: MessageStatus.SUCCESS,
+        attrs: { answer_phase: phase },
+        message: {
+          role: parent_id
+            ? OpenAIMessageRole.ASSISTANT
+            : OpenAIMessageRole.USER,
+        },
+      };
+      if (parent_id) state.mapping[parent_id].children.push(id);
+    };
+    add('q', '');
+    add('p1', 'q', 'process');
+    add('a', 'p1', 'answer');
+    add('p2', 'q', 'process');
+    add('b', 'p2', 'answer');
+    const operator = createMessageOperator(state, () => undefined);
+    return { operator, mapping: state.mapping, add };
+  }
+  it('uses final answers for both positions in a live conversation', () => {
+    const { operator, add } = fixture();
+    add('legacy', 'q');
+    expect(operator.getSiblings('a')).toEqual(['a', 'b', 'legacy']);
+    expect(operator.getSiblings('b')).toEqual(['a', 'b', 'legacy']);
+  });
+  it('can select the unloaded alternative when history returns process IDs', () => {
+    const { operator, mapping } = fixture();
+    delete mapping.p1;
+    delete mapping.a;
+    mapping.b.sibling_ids = ['p1', 'p2'];
+    expect(operator.getSiblings('b')).toEqual(['p1', 'b']);
+  });
+  it('navigates back to the new branch from an old partial history page', () => {
+    const { operator, mapping } = fixture();
+    delete mapping.p2;
+    delete mapping.b;
+    mapping.a.sibling_ids = ['p1', 'p2'];
+    mapping.p1.attrs = { context: { answer_phase: 'process' } };
+    expect(operator.getSiblings('a')).toEqual(['a', 'p2']);
+  });
+  it('keeps the order of four alternatives and respects server IDs on partial pages', () => {
+    const { operator, mapping, add } = fixture();
+    add('p3', 'q', 'process');
+    add('c', 'p3', 'answer');
+    add('p4', 'q', 'process');
+    add('d', 'p4', 'answer');
+    expect(operator.getSiblings('c')).toEqual(['a', 'b', 'c', 'd']);
+    delete mapping.p1;
+    delete mapping.a;
+    mapping.d.sibling_ids = ['a', 'b', 'c', 'd'];
+    expect(operator.getSiblings('d')).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  for (const oldServer of [false, true]) {
+    it(
+      'retains unloaded versions after switching and regenerating through 5/5 (legacy=' +
+        oldServer +
+        ')',
+      () => {
+        const { mapping, add } = fixture();
+        const seed = {
+          id: 'chat',
+          created_at: '',
+          updated_at: '',
+          current_node: 'b',
+          mapping,
+        };
+        const ids = ['a', 'b', 'c', 'd', 'e'];
+        for (const count of [2, 3, 4]) {
+          // Regenerate from the first or second answer with other branches unloaded.
+          const selected = count === 3 ? 'a' : 'b';
+          const process = mapping[selected].parent_id;
+          const known = ids
+            .slice(0, count)
+            .map(id => (oldServer ? mapping[id].parent_id : id));
+          const page = mergeHistoryPage(
+            seed,
+            {
+              ...seed,
+              current_node: selected,
+              mapping: {
+                q: mapping.q,
+                [process]: mapping[process],
+                [selected]: { ...mapping[selected], sibling_ids: known },
+              },
+            },
+            true
+          );
+          const next = ids[count];
+          const frame = 'p' + (count + 1);
+          add(frame, 'q', 'process');
+          add(next, frame, 'answer');
+          const live = {
+            ...page,
+            current_node: next,
+            mapping: {
+              ...page.mapping,
+              q: mapping.q,
+              [frame]: mapping[frame],
+              [next]: mapping[next],
+            },
+          };
+          const result = createMessageOperator(
+            live,
+            () => undefined
+          ).getSiblings(next);
+          const expected = [
+            ...known.map(id => (id === process ? selected : id)),
+            next,
+          ];
+          expect(result).toEqual(expected);
+        }
+      }
+    );
+  }
+  it('does not count a late local answer twice when its process ID is already known', () => {
+    const { operator, mapping } = fixture();
+    mapping.a.sibling_ids = ['p1', 'p2'];
+    expect(operator.getSiblings('b')).toEqual(['a', 'b']);
+  });
+  it('keeps successive local retries while the history refresh is pending', () => {
+    const { operator, mapping, add } = fixture();
+    mapping.b.sibling_ids = ['a', 'b'];
+    delete mapping.p1;
+    delete mapping.a;
+    add('p3', 'q', 'process');
+    add('c', 'p3', 'answer');
+    add('p4', 'q', 'process');
+    add('d', 'p4', 'answer');
+    expect(operator.getSiblings('d')).toEqual(['a', 'b', 'c', 'd']);
+  });
+  it('keeps stopped continuations but excludes bare stops', () => {
+    const { operator, mapping, add } = fixture();
+    add('stop', 'q');
+    mapping.stop.status = MessageStatus.STOPPED;
+    mapping.stop.attrs = { stopped_before_output: true };
+    expect(operator.getSiblings('b')).toEqual(['a', 'b']);
+    add('next', 'stop');
+    mapping.next.message.role = OpenAIMessageRole.USER;
+    expect(operator.getSiblings('b')).toEqual(['a', 'b', 'stop']);
+  });
 });

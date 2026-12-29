@@ -94,6 +94,7 @@ export async function sendRejectingPending({
         selectedResources: [],
         mode: ChatMode.ASK,
         decisions: defaultRejectDecisions(decision.count),
+        posthogEventId: params.posthogEventId,
         ...decisionSettings,
       },
       decision.messageId,

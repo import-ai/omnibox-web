@@ -8,6 +8,7 @@ import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import type { IResourceData } from '@/interface';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { uploadFiles } from '@/lib/uploadFiles';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 
@@ -88,6 +89,7 @@ export function usePrivateUpload(navigateAfterUpload: boolean) {
             tier: namespace?.tier,
             isOwner: namespace?.is_owner,
             trigger: 'home_upload',
+            parentEventId: requestErrorEventId(error),
           }
         );
         return;

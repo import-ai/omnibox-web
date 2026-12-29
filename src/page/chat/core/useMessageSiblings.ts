@@ -14,7 +14,7 @@ export function useMessageSiblings(
   }, [messageOperator, messageId]);
 
   const currentIndex = siblings.indexOf(messageId);
-  const hasSiblings = siblings.length > 1;
+  const hasSiblings = currentIndex >= 0 && siblings.length > 1;
 
   const handlePrevious = () => {
     if (currentIndex > 0) {
@@ -23,7 +23,7 @@ export function useMessageSiblings(
   };
 
   const handleNext = () => {
-    if (currentIndex < siblings.length - 1) {
+    if (currentIndex >= 0 && currentIndex < siblings.length - 1) {
       messageOperator?.activate(siblings[currentIndex + 1]);
     }
   };

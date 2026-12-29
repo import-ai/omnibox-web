@@ -1,5 +1,4 @@
 import posthog from 'posthog-js';
-import { v4 as uuidv4 } from 'uuid';
 
 import type { User } from '@/interface';
 import { currentProductPage, pageNames } from '@/lib/pageViews';
@@ -9,13 +8,23 @@ import {
   CREDENTIAL_CHANGED_EVENT,
 } from '@/page/user/util';
 
+import { captureAtomic, observePageActivity } from './atomicEvents';
 import { observeBusinessSurfaces } from './businessSurfaces';
 import { installButtonTracking } from './buttonInteraction';
 import { observeConversationLeaves } from './conversationLeave';
 import { observeDialogs } from './dialogAnalytics';
+import { observeElementInputs } from './inputAnalytics';
+import { posthogEventHeaders } from './posthogEvent';
 import { resolveProductButton } from './productButtons';
 import { resolveProductLink } from './productLinks';
 import { prepareViewedEvent } from './webExposures';
+
+export function isCaptchaUtilityPage() {
+  return (
+    typeof window !== 'undefined' &&
+    /^\/captcha\/*$/i.test(window.location.pathname)
+  );
+}
 
 let enabled = false;
 let usernameRevision = 0;
@@ -45,7 +54,9 @@ const authButtonLabels = {
   },
 } as const;
 
-export type AuthTraceHeaders = { traceparent: string };
+export type AuthTraceHeaders = NonNullable<
+  ReturnType<typeof posthogEventHeaders>
+>;
 const urlProperties = [
   '$current_url',
   '$session_entry_url',
@@ -93,6 +104,7 @@ export function initProductAnalytics(
         '$external_click_url',
       ],
       before_send: event => {
+        if (isCaptchaUtilityPage()) return null;
         if (!event) return event;
         for (const properties of [event.properties, event.$set_once]) {
           if (!properties) continue;
@@ -125,12 +137,27 @@ export function initProductAnalytics(
       observeConversationLeaves();
       if (typeof IntersectionObserver !== 'undefined')
         observeBusinessSurfaces();
+      observePageActivity();
+      observeElementInputs();
     }
     enabled = true;
-    observeDialogs(properties => posthog.capture('dialog_open', properties));
+    observeDialogs(
+      properties => posthog.capture('dialog_open', properties)?.uuid,
+      ({ dialog_id, dialog_name, reason }, openEventId) =>
+        captureAtomic(
+          'dialog_close',
+          {
+            dialog_id: String(dialog_id),
+            dialog_name:
+              dialog_name === undefined ? undefined : String(dialog_name),
+            reason,
+          },
+          { parentEventId: openEventId ?? null }
+        )
+    );
     installButtonTracking(
       resolveProductButton,
-      properties => posthog.capture('button_click', properties),
+      properties => posthog.capture('button_click', properties)?.uuid,
       (action, href, target, id) => {
         const properties = resolveProductLink(action, href, target, id);
         if (!properties) return false;
@@ -155,7 +182,7 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
   button: keyof (typeof authButtonLabels)[M] & string,
   method?: 'phone' | 'email'
 ): AuthTraceHeaders | undefined {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
   try {
     const pageId = `${mode}_page` as const;
     const pageName = pageNames[pageId];
@@ -166,26 +193,21 @@ export function captureAuthButton<M extends keyof typeof authButtonLabels>(
       'apple',
       'google',
     ].includes(button);
-    const traceId = hasRequest ? uuidv4().replaceAll('-', '') : undefined;
-    posthog.capture('button_click', {
+    const click = posthog.capture('button_click', {
       page_id: pageId,
       page_name: pageName,
       button_id: `${pageId}_${button}_button`,
       button_name: `${pageName}_${authButtonLabels[mode][button]}`,
       ...(method && { method }),
-      ...(traceId && { trace_id: traceId }),
     });
-    if (traceId) {
-      const parentId = uuidv4().replaceAll('-', '').slice(-16);
-      return { traceparent: `00-${traceId}-${parentId}-01` };
-    }
+    if (hasRequest) return posthogEventHeaders(click?.uuid);
   } catch (error) {
     console.error('Unable to capture PostHog authentication click', error);
   }
 }
 
 export function reconcileProductAnalyticsUser(userId: string | null) {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
   try {
     const previousUserId = posthog.get_property('$user_id');
     if (previousUserId && previousUserId !== userId) posthog.reset();
@@ -195,7 +217,7 @@ export function reconcileProductAnalyticsUser(userId: string | null) {
 }
 
 export function restoreProductAnalyticsUser(sessionUid: string) {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
   try {
     const previousUserId = posthog.get_property('$user_id');
     if (previousUserId === sessionUid) return;
@@ -224,6 +246,7 @@ function readLoginUsername(token: string, userId: string): string | undefined {
 }
 
 function identifySignedInUser() {
+  if (isCaptchaUtilityPage()) return;
   try {
     const userId = localStorage.getItem('uid');
     const token = localStorage.getItem('token');
@@ -243,7 +266,7 @@ export async function syncProductAnalyticsUsername(
   userId: string,
   savedUsername?: string
 ) {
-  if (!enabled || !userId) return;
+  if (!enabled || isCaptchaUtilityPage() || !userId) return;
   try {
     const isCurrentPerson = () =>
       localStorage.getItem('uid') === userId &&
@@ -263,6 +286,7 @@ export async function syncProductAnalyticsUsername(
       timeout: 3_000,
     });
     if (
+      !isCaptchaUtilityPage() &&
       revision === usernameRevision &&
       isCurrentPerson() &&
       String(user.id) === userId &&
@@ -276,7 +300,7 @@ export async function syncProductAnalyticsUsername(
 }
 
 export function captureProductException(error: unknown) {
-  if (!enabled) return;
+  if (!enabled || isCaptchaUtilityPage()) return;
 
   try {
     posthog.captureException(error);

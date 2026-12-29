@@ -11,6 +11,7 @@ import {
 } from '@/components/omnibox/Select';
 import useTheme from '@/hooks/useTheme';
 import { fonts, resolveFont } from '@/lib/fonts';
+import { captureElementValue } from '@/lib/inputAnalytics';
 import { http } from '@/lib/request';
 import { onOverlayClose, trackButtonClick } from '@/lib/trackButtonClick';
 
@@ -24,6 +25,7 @@ export default function Font() {
     trackButtonClick('settings_font_select', { font: value });
     const font = resolveFont(value);
     if (saving || font === selected) return;
+    captureElementValue('settings_font_select', font);
     setSaving(true);
     onToggleTheme(theme.skin, undefined, font);
     try {

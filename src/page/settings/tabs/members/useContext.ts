@@ -4,6 +4,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Group, Invitation, Member, Namespace } from '@/interface';
 import { http } from '@/lib/request';
 
+import { orderMembers } from './memberOrder';
+
 export default function useContext(canManageMembers: boolean) {
   const params = useParams();
   const namespace_id = params.namespace_id || '';
@@ -25,7 +27,7 @@ export default function useContext(canManageMembers: boolean) {
   const refetch = async () => {
     const request = ++latestRequest.current;
     const [member, namespaceData, group, invitation] = await Promise.all([
-      http.get(`namespaces/${namespace_id}/members`, {
+      http.get<Member[]>(`namespaces/${namespace_id}/members`, {
         mute: true,
       }),
       http.get(`namespaces/${namespace_id}`, {
@@ -55,7 +57,9 @@ export default function useContext(canManageMembers: boolean) {
     }
     onData({
       group,
-      member: Array.isArray(member) ? member : [],
+      member: Array.isArray(member)
+        ? orderMembers(member, localStorage.getItem('uid'))
+        : [],
       invitation,
     });
     setNamespace(namespaceData);

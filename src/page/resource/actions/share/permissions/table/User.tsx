@@ -1,13 +1,10 @@
 import Action from '@/components/permission-action';
 import UserCard from '@/components/user-card';
 import { Member, Permission, Role, UserPermission } from '@/interface';
-import { findMemberByUserId } from '@/page/settings/tabs/members/memberDisplay';
-
-const ROLE_LEVEL: Record<Role, number> = {
-  owner: 0,
-  admin: 1,
-  member: 2,
-};
+import {
+  orderPermissions,
+  ROLE_LEVEL,
+} from '@/page/settings/tabs/members/memberOrder';
 
 interface IProps {
   resource_id: string;
@@ -30,6 +27,8 @@ export default function User(props: IProps) {
     current_role,
   } = props;
   const uid = localStorage.getItem('uid');
+  const profiles = new Map(members.map(member => [member.user_id, member]));
+  const users = orderPermissions(data, uid, profiles);
 
   const canModifyUser = (targetRole?: Role): boolean => {
     // Must have FULL_ACCESS to modify permissions
@@ -52,8 +51,8 @@ export default function User(props: IProps) {
 
   return (
     <>
-      {data.map((item: UserPermission) => {
-        const profile = findMemberByUserId(members, item.user?.id);
+      {users.map(item => {
+        const profile = item.user && profiles.get(item.user.id);
         return (
           <div
             key={item.user ? item.user.id : item.permission}

@@ -31,7 +31,7 @@ export default function SharedChatHomePage() {
   }, [t]);
 
   const sendMessage = ({
-    traceparent,
+    posthogEventId,
     query,
     edition,
     level,
@@ -41,20 +41,15 @@ export default function SharedChatHomePage() {
     displayParts,
     approvalMode,
   }: SendMessageParams) => {
-    const businessRequestId = beginHomeChat('conversation', traceparent);
+    const businessRequestId = beginHomeChat('conversation', posthogEventId);
     return http
-      .post(
-        `/shares/${shareId}/conversations`,
-        ...(traceparent
-          ? ([undefined, { headers: { traceparent } }] as const)
-          : ([] as const))
-      )
+      .post(`/shares/${shareId}/conversations`, undefined, { posthogEventId })
       .then((conversation: ConversationEntity) => {
         sessionStorage.setItem(
           'shared-chat-create-payload',
           JSON.stringify({
             ...(businessRequestId && { businessRequestId }),
-            ...(traceparent && { traceparent }),
+            ...(posthogEventId && { posthogEventId }),
             mode,
             query,
             edition,

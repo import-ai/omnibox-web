@@ -1,3 +1,4 @@
+import { captureBusiness } from '@/lib/businessEvents';
 import { getChatErrorScope, track } from '@/lib/sendTrackEvent';
 
 import {
@@ -7,15 +8,18 @@ import {
   reportChatErrorDisplay,
 } from './chatErrorTracking';
 
+jest.mock('@/lib/businessEvents', () => ({ captureBusiness: jest.fn() }));
 jest.mock('@/lib/sendTrackEvent', () => ({
   track: jest.fn(() => Promise.resolve()),
   getChatErrorScope: jest.fn(() => 'api:user-a'),
 }));
 
 const mockedTrack = jest.mocked(track);
+const mockedCapture = jest.mocked(captureBusiness);
 
 beforeEach(() => {
   mockedTrack.mockClear();
+  mockedCapture.mockClear();
 });
 
 test('reports a classified, sanitized chat error', () => {
@@ -162,6 +166,21 @@ test('reports the exact red text the user saw with conversation context', () => 
         'display:conversation-display-1:message-display-1:request-display-1:服务出现异常，请先检查任务结果。',
     })
   );
+  expect(mockedCapture.mock.calls).toEqual([
+    [
+      'chat_error',
+      {
+        display_message: '服务出现异常，请先检查任务结果。',
+        error_code: undefined,
+        error_category: 'service_unavailable',
+        http_status: 503,
+        chat_id: 'conversation-display-1',
+        message_id: 'message-display-1',
+        request_id: 'request-display-1',
+        client_state: 'failed_message',
+      },
+    ],
+  ]);
 });
 
 test('deduplicates the same red text for one message and reports changed text', () => {
@@ -185,6 +204,7 @@ test('deduplicates the same red text for one message and reports changed text', 
     '网络连接异常，请检查网络后重试。',
     'Connection interrupted. Check your network and try again.',
   ]);
+  expect(mockedCapture).toHaveBeenCalledTimes(2);
 });
 
 test('does not report empty red text', () => {
@@ -202,6 +222,9 @@ test.each([
   ['stream_send_failed', 'network'],
   ['content_review_rejected', 'request'],
   ['output_content_review_rejected', 'request'],
+  ['content_filter_input', 'request'],
+  ['content_filter_output', 'request'],
+  ['content_filter_unknown', 'request'],
   ['upstream_timeout', 'service'],
   ['upstream_connection_failed', 'service'],
   ['upstream_rate_limited', 'service'],

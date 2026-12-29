@@ -13,6 +13,21 @@ const mockParams = {
   namespace_id: 'namespace-a',
 };
 
+let mockCommentsOpen = false;
+jest.mock('@/page/resource/comments/ResourceCommentsContext', () => ({
+  useResourceCommentsPanel: () => ({
+    panelOpen: mockCommentsOpen,
+    setPanelElement: jest.fn(),
+  }),
+}));
+
+jest.mock('@/page/resource/history/ResourceHistoryPanel', () => ({
+  __esModule: true,
+  default: ({ resourceId }: { resourceId: string }) => (
+    <div data-history={resourceId} />
+  ),
+}));
+
 jest.mock('react-router-dom', () => ({
   useParams: () => mockParams,
 }));
@@ -55,6 +70,7 @@ describe('Chat', () => {
   let root: Root;
 
   beforeEach(() => {
+    mockCommentsOpen = false;
     localStorage.clear();
     sessionStorage.clear();
     useCopilotStore.setState({
@@ -71,6 +87,38 @@ describe('Chat', () => {
     await act(async () => root.unmount());
     container.remove();
     jest.clearAllMocks();
+  });
+
+  it('keeps the route chat mounted while switching citation panels', async () => {
+    const store = useCopilotStore.getState();
+    store.showResourceBesideConversation(
+      'namespace-a',
+      'conversation-a',
+      'resource-a'
+    );
+    await act(async () => root.render(<Chat />));
+    const page = container.querySelector('[data-testid="route-chat-page"]');
+    expect(page).not.toBeNull();
+
+    act(() => store.showResourceHistory('namespace-a', 'resource-a'));
+    expect(
+      container.querySelector('[data-history="resource-a"]')
+    ).not.toBeNull();
+    expect(page?.closest('.hidden')).not.toBeNull();
+    expect(container.contains(page)).toBe(true);
+
+    mockCommentsOpen = true;
+    await act(async () => root.render(<Chat />));
+    expect(container.querySelector('.resource-comments-panel')).not.toBeNull();
+    expect(container.querySelector('[data-history]')).toBeNull();
+
+    mockCommentsOpen = false;
+    act(() => store.showConversation('namespace-a', 'conversation-a'));
+    expect(container.querySelector('.resource-comments-panel')).toBeNull();
+    expect(container.querySelector('[data-testid="route-chat-page"]')).toBe(
+      page
+    );
+    expect(page?.closest('.hidden')).toBeNull();
   });
 
   it('reuses the route conversation when the citation belongs to that conversation', async () => {

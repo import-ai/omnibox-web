@@ -20,6 +20,7 @@ import {
   OMNIBOX_EDITOR_CONTENT_WIDTH,
   OMNIBOX_EDITOR_WIDE_CONTENT_WIDTH,
 } from '@/page/resource/editor/const';
+import { miniProgramEditorProps } from '@/page/resource/editor/MiniProgramEmbed';
 import { normalizeResourceEditorContent } from '@/page/resource/editor/normalizeResourceEditorContent';
 import { MentionHoverCard } from '@/page/resource/MentionHoverCard';
 import { resolveMentionLabels } from '@/page/resource/mentionLabels';
@@ -227,6 +228,7 @@ function OmniboxRender(props: OmniboxRenderProps) {
         <ImageCommentButton controller={comments} />
       )}
       <ResourceOmniboxEditor
+        {...miniProgramEditorProps(resource, t)}
         key={getReadonlyResourceEditorKey(resource)}
         editable={false}
         content={content}

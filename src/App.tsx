@@ -11,6 +11,10 @@ import { PaywallProvider } from '@/components/paywall';
 import CoreApp from '@/hooks/app.class';
 import AppContext from '@/hooks/appContext';
 import { AuthConfigProvider } from '@/hooks/AuthConfigContext';
+import {
+  type HostContent,
+  HostContentContext,
+} from '@/hooks/hostContentContext';
 import { PublicSiteOriginContext } from '@/hooks/publicSiteContext';
 import Layout from '@/layout';
 import Error from '@/layout/ErrorPage';
@@ -111,9 +115,7 @@ const router = createBrowserRouter([
     path: '/captcha',
     element: (
       <Suspense fallback={<Loading />}>
-        <PageView page="captcha_page">
-          <CaptchaPage />
-        </PageView>
+        <CaptchaPage />
       </Suspense>
     ),
     errorElement: <Error />,
@@ -291,12 +293,14 @@ const router = createBrowserRouter([
 ]);
 
 export interface AppProps {
+  hostContent?: HostContent;
   publicSiteOrigin?: string | null;
   getCurrentDeviceId?: () => Promise<string | null>;
   settingsExtensions?: readonly SettingsExtension[];
 }
 
 export default function Main({
+  hostContent,
   publicSiteOrigin,
   settingsExtensions = [],
   getCurrentDeviceId,
@@ -307,13 +311,20 @@ export default function Main({
         <SettingsExtensionsContext.Provider value={settingsExtensions}>
           <CurrentDeviceContext.Provider value={getCurrentDeviceId}>
             <PublicSiteOriginContext.Provider value={publicSiteOrigin}>
-              <PaywallProvider>
-                <RouterProvider router={router} onError={reportRouteError} />
-              </PaywallProvider>
+              <HostContentContext.Provider value={hostContent}>
+                <PaywallProvider>
+                  <RouterProvider router={router} onError={reportRouteError} />
+                </PaywallProvider>
+              </HostContentContext.Provider>
             </PublicSiteOriginContext.Provider>
           </CurrentDeviceContext.Provider>
         </SettingsExtensionsContext.Provider>
       </AppContext.Provider>
     </div>
   );
+}
+
+// Subscribe before RouterProvider mounts so the first product exposure is captured.
+export function onRouteChange(listener: () => void) {
+  return router.subscribe(listener);
 }
