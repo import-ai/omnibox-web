@@ -846,6 +846,16 @@ it('resumes with the click of the turn on screen among several unfinished ones',
     'c2'
   );
   expect(clickOf({})).toBeUndefined();
+  // The run of the first message went on to answer the added one.
+  linkChatTurn('u1', 'r1');
+  const added = message('u2', 'user', { turn_id: 'u1' });
+  expect(
+    clickOf({
+      requestId: 'r1',
+      leaf: { ...added, parent_id: 'u1' },
+      mapping: { u1: message('u1', 'user') },
+    })
+  ).toBe('c2');
 
   // An answered approval has a click, but no conversation turn of its own.
   linkChatTurn('decision', 'approval');

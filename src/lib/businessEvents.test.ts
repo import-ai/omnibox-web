@@ -371,7 +371,7 @@ test.each(['kept', 'reloaded'])(
     reconcileChatHistory('conv', page);
     reconcileChatHistory('conv', page);
     expect(stepsOf('turn_ended').sort()).toEqual([
-      ['r1', 'u1', memory === 'kept' ? undefined : 'a1'],
+      ['r1', 'u1', 'a1'],
       ['r2', 'u2', 'a2'],
     ]);
     expect(stepsOf('final_ended')).toEqual(
@@ -445,6 +445,79 @@ test('an answer that arrives after the failure keeps the failure', () => {
   expect(stepsOf('final_ended')).toEqual([['r', 'u', 'a']]);
   expect(events()).toHaveLength(2);
 });
+test('another answer to the same message is not of the turn that ended', () => {
+  beginChat('r1', 'conv', 'conversation', 'p');
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'p' });
+  bindChatMessage('r1', 'u', 'user');
+  const question: Loaded = [
+    'u',
+    'user',
+    undefined,
+    { client_request_id: 'r1' },
+  ];
+  reconcileChatHistory(
+    'conv',
+    loadedPage(question, ['a1', 'assistant', 'u', { turn_id: 'u' }])
+  );
+  expect(stepsOf('turn_ended')).toEqual([['r1', 'u', 'a1']]);
+  jest.clearAllMocks();
+  const again = { turn_id: 'u', turn_run_id: 'elsewhere' };
+  reconcileChatHistory(
+    'conv',
+    loadedPage(question, ['a2', 'assistant', 'u', again])
+  );
+  // Nor when its stream is followed from here.
+  const stream = observeChatStream({ chatId: 'conv', requestId: 'r1' });
+  for (const item of [
+    { response_type: 'bos', role: 'assistant', id: 'p3', parentId: 'u' },
+    { response_type: 'bos', role: 'tool', id: 't3', parentId: 'p3' },
+    { response_type: 'bos', role: 'assistant', id: 'a3', parentId: 't3' },
+    { response_type: 'delta', id: 'a3', message: { content: 'Hi' } },
+    { response_type: 'eos', id: 'a3' },
+    { response_type: 'done' },
+  ])
+    stream.frame({ attrs: again, ...item } as unknown as ChatResponse);
+  expect(steps().filter(item => item.request_id === 'r1')).toEqual([]);
+  expect(events()).toEqual([]);
+});
+test.each([true, false])(
+  'the history of an earlier branch does not end the turn that replaces it (%s)',
+  opened => {
+    const send = (requestId: string, user: string, trigger?: 'regenerate') => {
+      beginChat(requestId, 'conv', 'conversation', requestId);
+      recordChatStep('loading', { requestId, trigger });
+      if (trigger) linkChatTurn(user, requestId);
+      else bindChatMessage(requestId, user, 'user');
+    };
+    const run = { turn_id: 'u1', turn_run_id: 'r1' };
+    const page = loadedPage(
+      ['u1', 'user', undefined, { client_request_id: 'r1' }],
+      ['a1', 'assistant', 'u1', run],
+      ['u2', 'user', 'a1', { ...run, client_request_id: 'r2' }],
+      ['a2', 'assistant', 'u2', run]
+    );
+    send('r1', 'u1');
+    send('r2', 'u2');
+    reconcileChatHistory('conv', page);
+    send('r3', 'u1', 'regenerate');
+    const stream = observeChatStream({ requestId: 'r3' });
+    if (opened)
+      stream.frame({
+        response_type: 'bos',
+        role: 'assistant',
+        id: 'a3',
+        parentId: 'u1',
+        attrs: { turn_id: 'u1' },
+      } as ChatResponse);
+    jest.clearAllMocks();
+    reconcileChatHistory('conv', page);
+    expect(captured()).toEqual([]);
+    stream.frame({ response_type: 'stopped' } as ChatResponse);
+    expect(steps()).toMatchObject([
+      { step: 'turn_ended', request_id: 'r3', outcome: 'cancelled' },
+    ]);
+  }
+);
 test('an old answer loaded after a reload records nothing', () => {
   reconcileChatHistory(
     'conv',

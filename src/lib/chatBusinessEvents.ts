@@ -5,6 +5,7 @@ import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import { captureBusiness } from './businessEvents';
 import {
+  chatTurnRequest,
   linkChatRun,
   linkChatTurn,
   loadedChatRun,
@@ -209,8 +210,10 @@ export function reconcileChatHistory(
   // reported as failed can still have been answered.
   const answered = outcome === 'success' && hasAnswer;
   const requestId =
-    settledChatRequest(turn, answered) ??
-    (answered ? undefined : turn.clientRequestId);
+    settledChatRequest(run, answered) ??
+    (answered || chatTurnRequest(turn) !== turn.clientRequestId
+      ? undefined
+      : turn.clientRequestId);
   if (requestId && !attempts[requestId] && seenChatTurn(requestId))
     settleChatTurn({ requestId, chatId: conversation }, settled);
   // The run also ends the messages it answered before the newest one.

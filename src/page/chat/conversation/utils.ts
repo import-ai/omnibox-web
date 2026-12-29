@@ -16,11 +16,11 @@ import {
 import { reportChatError } from '@/lib/chatErrorTracking';
 import {
   type ChatTrigger,
-  chatTurnRequest,
   linkChatRun,
   linkChatTurn,
   loadedChatRun,
   observeChatStream,
+  resumedChatRequest,
 } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 import { createStreamTransport } from '@/lib/streamTransport';
@@ -626,15 +626,12 @@ export function resumeStream(
   const run = leaf && loadedChatRun(leaf, context.mapping);
   if (run) linkChatRun(run);
   const turn = run?.[run.length - 1];
-  const active = pendingChat(
-    conversationId,
-    context.requestId ?? (turn && chatTurnRequest(turn)),
-    turn
-  );
+  const known = resumedChatRequest(run, context.requestId);
+  const active = pendingChat(conversationId, known, turn);
   const observer = observeChatStream({
     chatId: conversationId,
     ...active,
-    ...(context.requestId && { requestId: context.requestId }),
+    ...(context.requestId && { requestId: known }),
   });
   if (leaf?.message.role === OpenAIMessageRole.ASSISTANT)
     observer.loaded({
