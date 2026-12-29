@@ -50,7 +50,11 @@ function allowed(keys: string[], props: ClickProps) {
   );
 }
 
-export function captureDialogOpen(id: string, params: ClickProps = {}) {
+export function captureDialogOpen(
+  id: string,
+  params: ClickProps = {},
+  parentEventId?: string
+) {
   const definition = dialogDefinitions[id];
   const page = pageProperties();
   if (!definition || !page || !send) return false;
@@ -68,6 +72,7 @@ export function captureDialogOpen(id: string, params: ClickProps = {}) {
               ? currentPageResourceId()
               : undefined),
         }),
+        ...(parentEventId && { parent_event_id: parentEventId }),
       }) || undefined;
     lastOpenAt = Date.now();
     return true;
@@ -145,7 +150,11 @@ export function observeDialogs(capture: Capture, close?: Close) {
     }
     if (
       openDialogs.get(el) !== id &&
-      captureDialogOpen(id, values(el, 'data-dialog-params'))
+      captureDialogOpen(
+        id,
+        values(el, 'data-dialog-params'),
+        el.getAttribute('data-dialog-parent-event') ?? undefined
+      )
     ) {
       openDialogs.set(el, id);
       openEvents.set(el, lastOpenId);
