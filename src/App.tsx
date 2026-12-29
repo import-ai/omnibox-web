@@ -8,6 +8,7 @@ import {
 import Loading from '@/components/loading';
 import PageView from '@/components/PageView';
 import { PaywallProvider } from '@/components/paywall';
+import { PricingProvider } from '@/components/pricing';
 import CoreApp from '@/hooks/app.class';
 import AppContext from '@/hooks/appContext';
 import { AuthConfigProvider } from '@/hooks/AuthConfigContext';
@@ -312,9 +313,14 @@ export default function Main({
           <CurrentDeviceContext.Provider value={getCurrentDeviceId}>
             <PublicSiteOriginContext.Provider value={publicSiteOrigin}>
               <HostContentContext.Provider value={hostContent}>
-                <PaywallProvider>
-                  <RouterProvider router={router} onError={reportRouteError} />
-                </PaywallProvider>
+                <PricingProvider>
+                  <PaywallProvider>
+                    <RouterProvider
+                      router={router}
+                      onError={reportRouteError}
+                    />
+                  </PaywallProvider>
+                </PricingProvider>
               </HostContentContext.Provider>
             </PublicSiteOriginContext.Provider>
           </CurrentDeviceContext.Provider>
