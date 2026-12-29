@@ -3,6 +3,7 @@ import type { ChatResponse } from '@/page/chat/core/types/chatResponse';
 import { captureAtomic } from './atomicEvents';
 import {
   linkChatTurn,
+  loadedChatRun,
   observeChatStream,
   recordChatBlocked,
   recordChatStep,
@@ -561,4 +562,107 @@ it('ends an attempt once when its failure is told before the history', () => {
   const ends = steps().filter(item => item.step === 'turn_ended');
   expect(ends).toHaveLength(1);
   expect(ends[0]).toMatchObject(failed);
+});
+
+const loaded = {
+  id: 'a1',
+  turnId: 'u1',
+  phase: 'answer',
+  hasToolCalls: false,
+} as const;
+
+it.each([true, false])(
+  'records an answer that the history opened and the stream finished (text: %s)',
+  hasText => {
+    recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+    const stream = observeChatStream({ requestId: 'r1' });
+    stream.loaded({ ...loaded, hasText });
+    frames(stream, [
+      ...(hasText ? [] : [text('a1', 'Hi')]),
+      end('a1'),
+      { response_type: 'done' },
+    ]);
+    expect(steps().map(item => item.step)).toEqual([
+      'loading',
+      'final_started',
+      'final_ended',
+      'turn_ended',
+    ]);
+    for (const item of steps().slice(1))
+      expect(item).toMatchObject({ message_id: 'a1', turn_id: 'u1' });
+  }
+);
+
+it('names a loaded answer of an earlier session, but not its start', () => {
+  const stream = observeChatStream({ requestId: 'r1' });
+  stream.loaded({ ...loaded, hasText: true });
+  frames(stream, [end('a1'), { response_type: 'done' }]);
+  expect(steps()).toHaveLength(1);
+  expect(steps()[0]).toMatchObject({
+    step: 'turn_ended',
+    message_id: 'a1',
+    turn_id: 'u1',
+  });
+});
+
+it('finds the turn of a loaded message from the branch above it', () => {
+  const row = (
+    id: string,
+    role: string,
+    parent_id?: string,
+    turn_id?: string
+  ) => ({ id, parent_id, message: { role }, attrs: { turn_id } }) as const;
+  const mapping = Object.fromEntries(
+    [
+      row('u1', 'user'),
+      row('a1', 'assistant', 'u1', 'u1'),
+      row('u2', 'user', 'a1', 'u1'),
+      row('t2', 'tool', 'u2', 'u1'),
+      row('other', 'user', 'a1'),
+    ].map(item => [item.id, item])
+  );
+  const run = (leaf: ReturnType<typeof row>, pages = mapping) =>
+    loadedChatRun(leaf, pages).map(turn => [turn.turnId, turn.messages]);
+  const answer = row('a2', 'assistant', 't2', 'u1');
+  expect(run(answer)).toEqual([
+    ['u1', ['a1']],
+    ['u2', ['a2']],
+  ]);
+  // Another branch does not change what the first answer belongs to.
+  expect(run(mapping.a1)).toEqual([['u1', ['a1']]]);
+  // A message only this page knows is not part of the server's run.
+  expect(run(row('a3', 'assistant', 'other', 'u1'))).toEqual([['u1', ['a3']]]);
+  // The page can end before the added message, or before the first one.
+  linkChatTurn('u2', 'r2');
+  expect(run(row('a2', 'assistant', 'u2', 'u1'), {})).toEqual([
+    ['u1', []],
+    ['u2', ['a2']],
+  ]);
+  expect(run(answer, {})).toEqual([['u1', ['a2', 't2']]]);
+});
+
+it('ends both messages of a run when only its last frame is resumed', () => {
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  recordChatStep('loading', { requestId: 'r2', clickEventId: 'c2' });
+  linkChatTurn('u2', 'r2');
+  // The opening frame of the added message was missed.
+  frames(observeChatStream({ requestId: 'r1' }), [
+    user,
+    {
+      response_type: 'bos',
+      role: 'assistant',
+      id: 'a2',
+      parentId: 'u2',
+      attrs: { turn_id: 'u1' },
+    },
+  ]);
+  frames(observeChatStream({ requestId: 'r2' }), [{ response_type: 'done' }]);
+  expect(
+    steps()
+      .filter(item => item.step === 'turn_ended')
+      .map(item => [item.request_id, item.turn_id, item.message_id])
+  ).toEqual([
+    ['r1', 'u1', undefined],
+    ['r2', 'u2', 'a2'],
+  ]);
 });

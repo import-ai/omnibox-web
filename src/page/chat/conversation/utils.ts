@@ -17,7 +17,9 @@ import { reportChatError } from '@/lib/chatErrorTracking';
 import {
   type ChatTrigger,
   chatTurnRequest,
+  linkChatRun,
   linkChatTurn,
+  loadedChatRun,
   observeChatStream,
 } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
@@ -46,7 +48,10 @@ import {
   isTerminalMessageStatus,
   OpenAIMessageRole,
 } from '@/page/chat/core/types/chatResponse.ts';
-import { MessageDetail } from '@/page/chat/core/types/conversation';
+import {
+  ConversationDetail,
+  MessageDetail,
+} from '@/page/chat/core/types/conversation';
 import { cacheMessageDisplayParts } from '@/page/chat/messages/messageDisplayPartsCache';
 
 function getPrivateSearchResources(
@@ -457,7 +462,13 @@ export function ask(
         (chatResponse.role === 'assistant' ||
           (chatResponse.role === 'user' && chatResponse.id === acceptedId))
       )
-        bindChatMessage(analyticsId, chatResponse.id, chatResponse.role);
+        bindChatMessage(
+          observer.requestId() === stepRequestId
+            ? analyticsId
+            : observer.requestId(),
+          chatResponse.id,
+          chatResponse.role
+        );
       if (chatResponse.response_type === 'stopped')
         finishChat(analyticsId, 'cancelled');
       if (chatResponse.response_type === 'done' && !streamError)
@@ -606,27 +617,33 @@ export function resumeStream(
     requestId?: string;
     /** The message on screen that the stream continues. */
     leaf?: MessageDetail;
+    mapping?: ConversationDetail['mapping'];
   } = {},
   onOpen?: () => void
 ) {
   const requestId = context.requestId || uuidv4();
   const { leaf } = context;
+  const run = leaf && loadedChatRun(leaf, context.mapping);
+  if (run) linkChatRun(run);
+  const turn = run?.[run.length - 1];
   const active = pendingChat(
     conversationId,
-    context.requestId ??
-      (leaf &&
-        chatTurnRequest({
-          id: leaf.id,
-          role: leaf.message.role,
-          turnId: leaf.attrs?.turn_id,
-          clientRequestId: leaf.attrs?.client_request_id,
-        }))
+    context.requestId ?? (turn && chatTurnRequest(turn)),
+    turn
   );
   const observer = observeChatStream({
     chatId: conversationId,
     ...active,
     ...(context.requestId && { requestId: context.requestId }),
   });
+  if (leaf?.message.role === OpenAIMessageRole.ASSISTANT)
+    observer.loaded({
+      id: leaf.id,
+      turnId: turn?.turnId,
+      phase: leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase,
+      hasToolCalls: Boolean(leaf.message.tool_calls?.length),
+      hasText: Boolean(leaf.message.content?.trim()),
+    });
   const transport = createStreamTransport(
     url,
     {

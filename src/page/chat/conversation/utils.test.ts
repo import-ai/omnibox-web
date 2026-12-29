@@ -17,10 +17,11 @@ import { webcrypto } from 'node:crypto';
 import posthog from 'posthog-js';
 
 import * as atomicEvents from '@/lib/atomicEvents';
-import { beginChat } from '@/lib/chatBusinessEvents';
+import { beginChat, bindChatMessage } from '@/lib/chatBusinessEvents';
 import {
   linkChatTurn,
   observeChatStream,
+  recordChatStep,
   resetChatSteps,
 } from '@/lib/chatSteps';
 import { createStreamTransport } from '@/lib/streamTransport';
@@ -902,3 +903,62 @@ it('leaves a message added to the run with its own request', async () => {
   expect(final).toMatchObject({ request_id: 'added', turn_id: 'u2' });
   capture.mockRestore();
 });
+
+it.each(['kept', 'reloaded'])(
+  'resumes a reply that only the snapshot opened (%s)',
+  async memory => {
+    resetChatSteps();
+    const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+    const sent = jest.spyOn(posthog, 'capture').mockReturnValue(undefined);
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: sessionStorageMock,
+    });
+    posthog.__loaded = true;
+    try {
+      for (const [request, user, click] of [
+        ['r1', 'u1', 'c1'],
+        ['r2', 'u2', 'c2'],
+      ]) {
+        beginChat(request, 'several', 'conversation', click);
+        recordChatStep('loading', { requestId: request, clickEventId: click });
+        bindChatMessage(request, user, 'user');
+      }
+      if (memory === 'reloaded') resetChatSteps();
+      const row = (id: string, role: string, parent_id = '', attrs = {}) =>
+        ({
+          id,
+          parent_id,
+          message: { role, content: 'Hi' },
+          attrs,
+        }) as unknown as MessageDetail;
+      const leaf = row('a2', 'assistant', 'u2', { turn_id: 'u2' });
+      capture.mockClear();
+      resumeStream('several', {} as MessageOperator, '/resume', '$', {
+        leaf,
+        mapping: { a2: leaf, u2: row('u2', 'user') },
+      });
+      const [, , onData, , , click] = jest
+        .mocked(createStreamTransport)
+        .mock.calls.at(-1)!;
+      expect(click).toBe('c2');
+      await onData(JSON.stringify({ response_type: 'done' }));
+      expect(
+        capture.mock.calls.map(([, props]) => props as Record<string, unknown>)
+      ).toMatchObject([
+        {
+          step: 'turn_ended',
+          request_id: 'r2',
+          turn_id: 'u2',
+          message_id: 'a2',
+        },
+      ]);
+    } finally {
+      posthog.__loaded = false;
+      Reflect.deleteProperty(globalThis, 'localStorage');
+      sessionStorage.clear();
+      sent.mockRestore();
+      capture.mockRestore();
+    }
+  }
+);

@@ -311,7 +311,11 @@ export default function useContext() {
           : messageOperator,
         `/api/v1/namespaces/${namespaceId}/wizard/stream/resume`,
         lastEventId,
-        { channel: 'web', leaf: activeLeaf(conversationRef.current) },
+        {
+          channel: 'web',
+          leaf: activeLeaf(conversationRef.current),
+          mapping: conversationRef.current.mapping,
+        },
         onOpen
       ),
   });

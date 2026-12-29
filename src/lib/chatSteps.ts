@@ -126,43 +126,129 @@ export function linkChatTurn(turnId?: string, requestId?: string) {
   remember(turnRequests, turnId, requestId);
 }
 
+function addToRun(runId: string | undefined, turnId: string) {
+  if (!runId || runId === turnId) return;
+  const turns = added.get(runId) ?? [];
+  if (!turns.includes(turnId)) remember(added, runId, [...turns, turnId]);
+}
+
 /** A run keeps the turn ID it began with, but answers the newest message. */
 const answeredTurn = (runId?: string) =>
   (runId && added.get(runId)?.at(-1)) || runId;
 
-/** The request that a message on screen belongs to. */
-export function chatTurnRequest(message: {
+/** A message as the conversation history returns it. */
+interface LoadedMessage {
   id: string;
-  role: string;
+  parent_id?: string;
+  message: { role: string };
+  attrs?: { turn_id?: string; client_request_id?: string };
+}
+
+/** One user message of a run, and the replies loaded under it, newest first. */
+export interface LoadedTurn {
   turnId?: string;
   clientRequestId?: string;
-}) {
-  if (message.role === 'user')
-    return turnRequests.get(message.id) ?? message.clientRequestId;
-  const turnId = answeredTurn(message.turnId);
-  return (
-    messages.get(message.id)?.requestId ??
-    (turnId ? turnRequests.get(turnId) : undefined)
-  );
+  messages: string[];
 }
 
 /**
- * The request a message loaded from the history can end. Only a complete answer
- * is known to be new when no stream opened it, and even that may be the
+ * The user messages answered by the run of a loaded message, oldest first. The
+ * run keeps the turn ID it began with, so only the branch above the message
+ * tells which one it answers.
+ */
+export function loadedChatRun(
+  leaf: LoadedMessage,
+  mapping: Record<string, LoadedMessage | undefined> = {}
+): LoadedTurn[] {
+  const runId = leaf.attrs?.turn_id;
+  const turns: LoadedTurn[] = [];
+  const seen = new Set<string>();
+  let messages: string[] = [];
+  let id: string | undefined = leaf.id;
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const loaded: LoadedMessage | undefined =
+      id === leaf.id ? leaf : mapping[id];
+    if (loaded ? loaded.message.role === 'user' : turnRequests.has(id)) {
+      const inRun =
+        !runId ||
+        id === runId ||
+        loaded?.attrs?.turn_id === runId ||
+        turnRequests.has(id);
+      if (!inRun) break;
+      turns.unshift({
+        turnId: id,
+        clientRequestId: loaded?.attrs?.client_request_id,
+        messages,
+      });
+      messages = [];
+      if (!runId || id === runId) break;
+    } else if (!loaded || loaded.message.role === 'assistant') {
+      messages.push(id);
+    }
+    id = loaded?.parent_id;
+  }
+  if (turns.length && (!runId || turns[0].turnId === runId)) return turns;
+  // The page may not reach the message that began the run.
+  const turnId = turns.length ? runId : answeredTurn(runId);
+  return [{ turnId, messages }, ...turns];
+}
+
+/** Restores what the opening frames would have told about a loaded run. */
+export function linkChatRun(run: LoadedTurn[]) {
+  for (const { turnId, clientRequestId } of run)
+    if (turnId && !turnRequests.has(turnId))
+      linkChatTurn(turnId, clientRequestId);
+  const [first, ...later] = run;
+  if (first?.turnId && later.length) {
+    const ids = later.flatMap(({ turnId }) => turnId ?? []);
+    const known = added.get(first.turnId) ?? [];
+    remember(added, first.turnId, [
+      ...ids,
+      ...known.filter(id => !ids.includes(id)),
+    ]);
+  }
+  for (const { turnId, messages: ids } of run) {
+    const requestId = turnId && turnRequests.get(turnId);
+    for (const id of ids) {
+      const state = messages.get(id);
+      if (state && requestId && state.turnId !== turnId)
+        remember(messages, id, { ...state, turnId, requestId });
+    }
+  }
+}
+
+/** The request that a loaded turn belongs to. */
+export function chatTurnRequest({
+  turnId,
+  clientRequestId,
+  messages: ids,
+}: LoadedTurn) {
+  for (const id of ids) {
+    const own = messages.get(id)?.requestId;
+    if (own) return own;
+  }
+  return (turnId && turnRequests.get(turnId)) || clientRequestId;
+}
+
+/**
+ * The request a loaded answer can end. Only a complete answer is known to be
+ * new when no stream opened any reply of its turn, and even that may be the
  * previous one while the same message is being answered again.
  */
-export function settledChatRequest(message: {
-  id: string;
-  turnId?: string;
-  answered: boolean;
-}) {
-  const own = messages.get(message.id)?.requestId;
-  if (own || !message.answered) return own;
-  const requestId = chatTurnRequest({ ...message, role: 'assistant' });
-  return requestId && requests.get(requestId)?.trigger !== 'regenerate'
+export function settledChatRequest(turn: LoadedTurn, answered: boolean) {
+  const requestId = chatTurnRequest(turn);
+  if (turn.messages.some(id => messages.get(id)?.requestId)) return requestId;
+  return answered &&
+    requestId &&
+    requests.get(requestId)?.trigger !== 'regenerate'
     ? requestId
     : undefined;
 }
+
+/** Whether this page followed the request, so its steps are known. */
+export const seenChatTurn = (requestId: string) =>
+  open.has(requestId) || recorded.has(`ended:${requestId}`);
 
 function send(
   step: ChatStep,
@@ -236,7 +322,7 @@ export function settleChatTurn(
 ) {
   const { requestId } = context;
   const { messageId, outcome } = turn;
-  const turnId = messages.get(messageId)?.turnId ?? answeredTurn(turn.turnId);
+  const turnId = messages.get(messageId)?.turnId ?? turn.turnId;
   const ids = { turn_id: turnId, message_id: messageId };
   // A turn first seen after a reload may have shown its answer long ago.
   if (outcome === 'success' && turn.hasAnswer && requests.has(requestId)) {
@@ -250,15 +336,16 @@ export function settleChatTurn(
     }
   }
   const result = { outcome, error_code: turn.errorCode };
-  for (const [runId, turns] of added)
-    if (turnId && turns.at(-1) === turnId) endRun(runId, turnId, result);
+  endRun(turnId, result);
   // The history is also refreshed after a stream that ended normally.
   if (endAttempt(requestId)) send('turn_ended', context, { ...ids, ...result });
 }
 
-/** Ends the messages a run answered before the newest one. */
-function endRun(runId: string, newestTurnId: string, result: StepProperties) {
-  for (const turnId of [runId, ...(added.get(runId) ?? [])]) {
+/** Ends the messages a run answered before its newest one. */
+function endRun(newestTurnId: string | undefined, result: StepProperties) {
+  const run = [...added].find(([, turns]) => turns.at(-1) === newestTurnId);
+  if (!run || !newestTurnId) return;
+  for (const turnId of [run[0], ...run[1]]) {
     const requestId = turnRequests.get(turnId);
     if (turnId === newestTurnId || !requestId || !open.has(requestId)) continue;
     endAttempt(requestId);
@@ -272,11 +359,13 @@ function endRun(runId: string, newestTurnId: string, result: StepProperties) {
 
 /** Follows the frames of one connection. */
 export function observeChatStream(initial: ChatTurnContext) {
+  const followed = Boolean(
+    initial.requestId && requests.has(initial.requestId)
+  );
   rememberChatRequest(initial);
   let requestId = initial.requestId;
   let turnId: string | undefined;
   let messageId: string | undefined;
-  let runId: string | undefined;
   let ended = false;
   let stopping = false;
 
@@ -303,7 +392,7 @@ export function observeChatStream(initial: ChatTurnContext) {
     const result = { outcome, error_code: errorCode };
     messageId ??= requestId && lastMessages.get(requestId);
     turnId ??= messageId && messages.get(messageId)?.turnId;
-    if (runId && turnId) endRun(runId, turnId, result);
+    endRun(turnId, result);
     // The history may have ended it, or this stream repeats an ended one.
     if (endAttempt(requestId))
       emit('turn_ended', { message_id: messageId, ...result });
@@ -323,15 +412,11 @@ export function observeChatStream(initial: ChatTurnContext) {
           message_id: response.id,
         });
         // Sent while the run was answering: what follows answers this message.
-        const run = response.attrs?.turn_id;
-        if (run && run !== response.id) {
-          runId = run;
-          const turns = added.get(run) ?? [];
-          if (!turns.includes(response.id))
-            remember(added, run, [...turns, response.id]);
-        }
+        addToRun(response.attrs?.turn_id, response.id);
       } else {
-        runId = response.attrs?.turn_id ?? runId;
+        // The opening frame of an added message can be missed while disconnected.
+        if (response.parentId && turnRequests.has(response.parentId))
+          addToRun(response.attrs?.turn_id, response.parentId);
         follow(
           messages.get(response.id)?.turnId ??
             answeredTurn(response.attrs?.turn_id)
@@ -435,6 +520,41 @@ export function observeChatStream(initial: ChatTurnContext) {
   };
 
   return {
+    /** The request this stream turned out to belong to. */
+    requestId: () => requestId,
+    /**
+     * The history already loaded the start of this answer, and the stream goes
+     * on after it. Its text was first shown now only if this page sent the turn.
+     */
+    loaded: (message: {
+      id: string;
+      turnId?: string;
+      phase?: MessageState['phase'];
+      hasToolCalls: boolean;
+      hasText: boolean;
+    }) => {
+      const { id, hasText } = message;
+      messageId = id;
+      turnId = messages.get(id)?.turnId ?? message.turnId;
+      if (!followed) return;
+      follow(turnId);
+      if (requestId) remember(lastMessages, requestId, id);
+      const state: MessageState = {
+        role: 'assistant',
+        requestId,
+        ...messages.get(id),
+        turnId,
+      };
+      state.phase = message.phase ?? state.phase;
+      state.hasToolCalls ||= message.hasToolCalls;
+      if (hasText) state.textAt ??= now();
+      remember(messages, id, state);
+      if (state.textAt && state.phase === 'answer')
+        once('final_started', id, {
+          message_id: id,
+          occurred_at: state.textAt,
+        });
+    },
     frame: (response: ChatResponse) => {
       try {
         frame(response);

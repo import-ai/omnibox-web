@@ -18,6 +18,7 @@ import {
   ChatCreatePayload,
   SendMessageParams,
 } from '@/page/chat/chat-input/types';
+import { activeLeaf } from '@/page/chat/conversation/chatStreamRecovery';
 import { mergeHistoryPage } from '@/page/chat/conversation/conversationHistory';
 import Scrollbar from '@/page/chat/conversation/Scrollbar';
 import useChatStreamRecovery from '@/page/chat/conversation/useChatStreamRecovery';
@@ -121,7 +122,12 @@ export default function SharedChatConversationPage() {
         messageOperator,
         `/api/v1/shares/${shareId}/wizard/stream/resume`,
         lastEventId,
-        { channel: 'web_share', shareId },
+        {
+          channel: 'web_share',
+          shareId,
+          leaf: activeLeaf(conversationRef.current),
+          mapping: conversationRef.current.mapping,
+        },
         onOpen
       ),
   });
