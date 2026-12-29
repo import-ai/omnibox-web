@@ -14,6 +14,8 @@ jest.mock('@/lib/request', () => ({
 
 import { webcrypto } from 'node:crypto';
 
+import * as atomicEvents from '@/lib/atomicEvents';
+import { recordChatStep, resetChatSteps } from '@/lib/chatSteps';
 import { createStreamTransport } from '@/lib/streamTransport';
 import {
   AgentRequestChannel,
@@ -23,6 +25,7 @@ import {
 } from '@/page/chat/chat-input/types';
 import type { MessageOperator } from '@/page/chat/core/messageOperator';
 import { OpenAIMessageRole } from '@/page/chat/core/types/chatResponse';
+import type { MessageDetail } from '@/page/chat/core/types/conversation';
 import { getCachedMessageDisplayParts } from '@/page/chat/messages/messageDisplayPartsCache';
 
 import { ask, prepareBody, resumeStream } from './utils';
@@ -536,6 +539,83 @@ describe('ask preflight refusals for a direct decision send', () => {
     return { run, requestBody, onData, messageOperator };
   }
 
+  it.each([
+    [{ status: 400, code: 'QA_INVALID' }, 'turn_ended', 'failed'],
+    [{ code: 'ERR_NETWORK' }, 'stream_interrupted', undefined],
+  ])(
+    'records how a request under an answered question ends (%j)',
+    async (failure, step, outcome) => {
+      resetChatSteps();
+      const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+      const { run, onData } = start({ trigger: 'regenerate' });
+      const transport = (createStreamTransport as jest.Mock).mock.results.at(
+        -1
+      )?.value;
+      transport.start = async () => {
+        await onData(
+          JSON.stringify({
+            response_type: 'bos',
+            role: OpenAIMessageRole.ASSISTANT,
+            id: 'answer-2',
+            // Sent without a request ID, so the server names the run.
+            attrs: { turn_id: 'decision-d', turn_run_id: 'server-run' },
+          })
+        );
+        throw Object.assign(new Error('Refused'), failure);
+      };
+      await run.start();
+      const steps = capture.mock.calls.map(
+        ([, props]) => props as Record<string, unknown>
+      );
+      expect(steps.at(-1)).toMatchObject({ step, turn_id: 'decision-d' });
+      expect(steps.at(-1)?.outcome).toBe(outcome);
+      expect(steps.filter(item => item.step === step)).toHaveLength(1);
+      expect(new Set(steps.map(item => item.request_id)).size).toBe(1);
+      capture.mockRestore();
+    }
+  );
+
+  it.each([
+    ['retry', 'retry', false],
+    [undefined, 'approval', undefined],
+  ] as const)(
+    'tells a decision sent again (%s) from the first one',
+    async (trigger, expected, isAuto) => {
+      resetChatSteps();
+      const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+      // The first attempt already ended under the same decision message.
+      const first = start({});
+      await first.run.start();
+      await first.onData(JSON.stringify({ response_type: 'done' }));
+      capture.mockClear();
+
+      const { run, onData } = start({ trigger });
+      await run.start();
+      await onData(
+        JSON.stringify({
+          response_type: 'bos',
+          role: OpenAIMessageRole.ASSISTANT,
+          id: `answer-${expected}`,
+          attrs: { turn_id: 'decision-d' },
+        })
+      );
+      await onData(JSON.stringify({ response_type: 'done' }));
+      const steps = capture.mock.calls.map(
+        ([, props]) => props as Record<string, unknown>
+      );
+      expect(steps[0].step).toBe('approval_submitted');
+      expect(steps.at(-1)).toMatchObject({
+        step: 'turn_ended',
+        outcome: 'success',
+      });
+      for (const step of steps) {
+        expect(step.trigger).toBe(expected);
+        expect(step.is_auto).toBe(isAuto);
+      }
+      capture.mockRestore();
+    }
+  );
+
   it('reports an interrupt decided elsewhere despite the seeded parent', async () => {
     const { run, onData, messageOperator } = start({
       reportAlreadyDecided: true,
@@ -728,7 +808,85 @@ test('forwards the recovery onOpen callback after telemetry context', () => {
     { channel: 'web' },
     onOpen
   );
-  expect((createStreamTransport as jest.Mock).mock.calls.at(-1)?.[4]).toBe(
-    onOpen
+  (createStreamTransport as jest.Mock).mock.calls.at(-1)?.[4]();
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+it('resumes with the click of the message on screen', async () => {
+  resetChatSteps();
+  const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  recordChatStep('loading', { requestId: 'r2', clickEventId: 'c2' });
+  capture.mockClear();
+  const row = (id: string, role: string, parent_id = '', attrs = {}) =>
+    ({ id, parent_id, message: { role }, attrs }) as unknown as MessageDetail;
+  const clickOf = (run: string) => {
+    const leaf = row('a2', 'assistant', 'u2', {
+      turn_id: 'u2',
+      turn_run_id: run,
+    });
+    const u2 = row('u2', 'user', '', { client_request_id: 'r2' });
+    resumeStream('c1', {} as MessageOperator, '/resume', '1', {
+      leaf,
+      mapping: { a2: leaf, u2 },
+    });
+    return jest.mocked(createStreamTransport).mock.calls.at(-1)!;
+  };
+  expect(clickOf('elsewhere')[5]).toBeUndefined();
+  const [, , onData, , , click] = clickOf('r2');
+  expect(click).toBe('c2');
+  await onData(JSON.stringify({ response_type: 'done' }));
+  expect(capture.mock.calls).toMatchObject([
+    [
+      'chat_step',
+      { step: 'turn_ended', request_id: 'r2', message_id: 'a2' },
+      { parentEventId: 'c2' },
+    ],
+  ]);
+  capture.mockRestore();
+});
+
+it('leaves a message added to the run with its own request', async () => {
+  resetChatSteps();
+  const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+  (createStreamTransport as jest.Mock).mockReset();
+  (createStreamTransport as jest.Mock).mockReturnValue({ start: jest.fn() });
+  const run = ask(
+    'c1',
+    'First',
+    [],
+    [],
+    AgentRequestChannel.WEB,
+    undefined,
+    {
+      update: jest.fn(),
+      add: jest.fn(),
+      done: jest.fn(),
+    } as unknown as MessageOperator,
+    '/ask',
+    '简体中文',
+    'n1',
+    undefined,
+    undefined
   );
+  const onData = (createStreamTransport as jest.Mock).mock.calls[0][2];
+  await run.start();
+  const bos = (id: string, role: string, attrs: object) =>
+    onData(JSON.stringify({ response_type: 'bos', id, role, attrs }));
+  await bos('u1', 'user', { client_request_id: run.outcome.requestId });
+  await bos('u2', 'user', { client_request_id: 'added', turn_id: 'u1' });
+  await bos('a2', 'assistant', { turn_id: 'u1' });
+  await onData(
+    JSON.stringify({
+      response_type: 'delta',
+      id: 'a2',
+      message: { content: 'Hi' },
+      attrs: { answer_phase: 'answer' },
+    })
+  );
+  const final = capture.mock.calls
+    .map(([, props]) => props as Record<string, unknown>)
+    .find(item => item.step === 'final_started');
+  expect(final).toMatchObject({ request_id: 'added', turn_id: 'u2' });
+  capture.mockRestore();
 });

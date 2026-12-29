@@ -3,6 +3,8 @@ import { act, useRef, useState } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import * as atomicEvents from '@/lib/atomicEvents';
+import { recordChatStep, resetChatSteps } from '@/lib/chatSteps';
 import {
   createMessageOperator,
   type MessageOperator,
@@ -508,9 +510,22 @@ describe('useChatStreamRecovery', () => {
       createResumeStream,
       messageOperator,
     });
+    resetChatSteps();
+    recordChatStep('loading', { requestId: 'request-1' });
+    const capture = jest.spyOn(atomicEvents, 'captureAtomic');
 
     await showPage();
 
+    // The message can be sent again, so this attempt is over.
+    expect(capture.mock.calls.map(([, props]) => props)).toEqual([
+      expect.objectContaining({
+        step: 'turn_ended',
+        request_id: 'request-1',
+        outcome: 'failed',
+        error_code: 'stream_send_failed',
+      }),
+    ]);
+    capture.mockRestore();
     expect(loadSnapshot).toHaveBeenNthCalledWith(1, {
       branch_node_id: 'user-1',
     });

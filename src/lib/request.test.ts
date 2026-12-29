@@ -180,6 +180,32 @@ describe('muteWhen', () => {
   });
 });
 
+it.each([
+  ['ECONNABORTED', undefined, 'request.timeout'],
+  ['ETIMEDOUT', undefined, 'request.timeout'],
+  ['ERR_NETWORK', undefined, 'request.network_error'],
+  ['ERR_BAD_RESPONSE', 502, 'request.unknown_error'],
+  ['ERR_BAD_RESPONSE', 500, 'request.internal_server_error'],
+])('explains a %s failure (status %s) with %s', async (code, status, text) => {
+  await expect(
+    request.post(
+      '/namespaces',
+      {},
+      {
+        adapter: async config =>
+          Promise.reject({
+            code,
+            status,
+            response: status ? { status, data: '' } : undefined,
+            config,
+          }),
+      }
+    )
+  ).rejects.toBeDefined();
+  expect(toast.error).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledWith(text, { position: 'bottom-right' });
+});
+
 describe('onboarding auth paths', () => {
   it.each([
     '/user/login',
