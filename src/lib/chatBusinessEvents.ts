@@ -6,6 +6,8 @@ import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 import { captureBusiness } from './businessEvents';
 import {
   chatTurnRequest,
+  guarded,
+  isRetriedReply,
   linkChatRun,
   linkChatTurn,
   loadedChatRun,
@@ -28,7 +30,7 @@ interface Attempt {
     click_event_id?: string;
   };
   /** The latest click that sent this turn; the events keep the first one. */
-  clickEventId?: string;
+  clickEventId?: string | null;
   userMessage?: string;
   assistantMessage?: string;
 }
@@ -38,13 +40,22 @@ function storageKey() {
 }
 function pending(): Record<string, Attempt> {
   if (!posthog.__loaded) return {};
-  return JSON.parse(sessionStorage.getItem(storageKey()) ?? '{}');
+  return (
+    guarded(() => JSON.parse(sessionStorage.getItem(storageKey()) ?? '{}')) ??
+    {}
+  );
 }
 function store(attempts: Record<string, Attempt>) {
-  if (Object.keys(attempts).length)
-    sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
-  else sessionStorage.removeItem(storageKey());
+  guarded(() => {
+    if (Object.keys(attempts).length)
+      sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
+    else sessionStorage.removeItem(storageKey());
+  });
 }
+const latestClick = ({ clickEventId, fields }: Attempt) =>
+  clickEventId === undefined
+    ? fields.click_event_id
+    : (clickEventId ?? undefined);
 
 export function beginHomeChat(surface: string, posthogEventId?: string) {
   if (!posthog.__loaded) return;
@@ -68,7 +79,8 @@ export function beginChat(
   const existing = attempts[id];
   if (existing) {
     if (conversation) existing.conversation = conversation;
-    if (posthogEventId) existing.clickEventId = posthogEventId;
+    // Sending again without a known click must not fall back to the first one.
+    existing.clickEventId = posthogEventId ?? null;
     store(attempts);
     return;
   }
@@ -92,6 +104,9 @@ function awaits(id: string, attempt: Attempt, turn: LoadedTurn) {
   // The same message can be answered again, so a reply seen so far decides.
   if (attempt.assistantMessage)
     return turn.messages.includes(attempt.assistantMessage);
+  // The request that sent the message names its run; another run is not its own.
+  if (turn.clientRequestId === id && turn.startedBy && turn.startedBy !== id)
+    return false;
   return turn.turnId
     ? turn.turnId === attempt.userMessage || turn.clientRequestId === id
     : false;
@@ -118,7 +133,7 @@ export function pendingChat(
   const [requestId, attempt] = matches[0];
   return {
     requestId,
-    clickEventId: attempt.clickEventId ?? attempt.fields.click_event_id,
+    clickEventId: latestClick(attempt),
   };
 }
 
@@ -199,17 +214,20 @@ export function reconcileChatHistory(
   const context = (id: string, attempt: Attempt) => ({
     requestId: id,
     chatId: conversation,
-    clickEventId: attempt.clickEventId ?? attempt.fields.click_event_id,
+    clickEventId: latestClick(attempt),
   });
   const answered = outcome === 'success' && hasAnswer;
-  const requestId =
+  const isOld = (id: string) =>
+    outcome !== 'success' && isRetriedReply(turn, id);
+  const told =
     settledChatRequest(run, answered) ??
     (answered || chatTurnRequest(turn) !== turn.clientRequestId
       ? undefined
       : turn.clientRequestId);
+  const requestId = told && !isOld(told) ? told : undefined;
   for (const [id, attempt] of waiting) {
     // A resumed stream can be the only one that showed whose reply this is.
-    if (id !== requestId && !awaits(id, attempt, turn)) continue;
+    if (id !== requestId && (isOld(id) || !awaits(id, attempt, turn))) continue;
     bindChatMessage(id, leaf.id, 'assistant');
     finishChat(id, outcome, errorCode);
     settleChatTurn(context(id, attempt), settled);

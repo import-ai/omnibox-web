@@ -642,10 +642,16 @@ export function resumeStream(
       id: leaf.id,
       role: leaf.message.role,
       turnId: turn?.turnId,
+      startedBy: turn?.startedBy,
       phase: leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase,
       hasToolCalls: Boolean(leaf.message.tool_calls?.length),
       hasText: Boolean(leaf.message.content?.trim()),
     });
+  // The message on screen can turn out to be of another request.
+  const clickEventId =
+    observer.requestId() === active?.requestId
+      ? active?.clickEventId
+      : undefined;
   const transport = createStreamTransport(
     url,
     {
@@ -674,7 +680,7 @@ export function resumeStream(
       observer.opened();
       onOpen?.();
     },
-    active?.clickEventId
+    clickEventId
   );
   return {
     ...transport,

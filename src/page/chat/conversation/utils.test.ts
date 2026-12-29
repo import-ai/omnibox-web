@@ -842,9 +842,6 @@ it('resumes with the click of the turn on screen among several unfinished ones',
     clickOf({ leaf: message('u1', 'user', { client_request_id: 'r1' }) })
   ).toBe('c1');
   linkChatTurn('u2', 'r2');
-  expect(clickOf({ leaf: message('a2', 'assistant', { turn_id: 'u2' }) })).toBe(
-    'c2'
-  );
   expect(clickOf({})).toBeUndefined();
   // The run of the first message went on to answer the added one.
   linkChatTurn('u1', 'r1');
@@ -856,12 +853,32 @@ it('resumes with the click of the turn on screen among several unfinished ones',
       mapping: { u1: message('u1', 'user') },
     })
   ).toBe('c2');
+  expect(clickOf({ leaf: message('a2', 'assistant', { turn_id: 'u2' }) })).toBe(
+    'c2'
+  );
+  // Another run answers the first message.
+  const foreign = { turn_id: 'u1', turn_run_id: 'elsewhere' };
+  expect(
+    clickOf({
+      requestId: 'r1',
+      leaf: { ...message('b1', 'assistant', foreign), parent_id: 'u1' },
+      mapping: { u1: message('u1', 'user') },
+    })
+  ).toBeUndefined();
 
   // An answered approval has a click, but no conversation turn of its own.
   linkChatTurn('decision', 'approval');
   const approval = { requestId: 'approval', clickEventId: 'c3' };
   observeChatStream(approval).requested(true);
   expect(clickOf({ leaf: message('decision', 'user') })).toBe('c3');
+  // Unreadable storage must not keep the stream from resuming.
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const read = jest.spyOn(sessionStorage, 'getItem').mockReturnValue('{');
+  const { length } = (createStreamTransport as jest.Mock).mock.calls;
+  expect(clickOf({})).toBeUndefined();
+  expect(createStreamTransport).toHaveBeenCalledTimes(length + 1);
+  read.mockRestore();
+  log.mockRestore();
   posthog.__loaded = false;
   Reflect.deleteProperty(globalThis, 'localStorage');
   sessionStorage.clear();

@@ -149,12 +149,14 @@ test('pairs one draft with each save or explicit cancellation and preserves comm
 test('retries do not restart or reattribute a pending business event', () => {
   beginChat('turn', 'conv', 'conversation', 'send');
   beginChat('turn', 'conv', 'conversation', 'manual-retry');
-  beginChat('turn', 'conv', 'conversation', undefined);
-  // Resuming the stream still follows the click that sent it again.
+  // Resuming the stream follows the click that sent it again.
   expect(pendingChat('conv')).toEqual({
     requestId: 'turn',
     clickEventId: 'manual-retry',
   });
+  // An unknown click does not fall back to an earlier one.
+  beginChat('turn', 'conv', 'conversation', undefined);
+  expect(pendingChat('conv')?.clickEventId).toBeUndefined();
   finishChat('turn', 'success');
   expect(events()).toHaveLength(2);
   const [start, result] = events();
@@ -752,4 +754,58 @@ test('reports a recovered filter code once without sending the error text', () =
     error_code: 'content_filter_output',
   });
   expect(JSON.stringify(captured())).not.toContain('private');
+});
+test.each([true, false])(
+  'the failed reply of an earlier attempt does not end the retry (seen: %s)',
+  seen => {
+    const attempt = (clickEventId: string, trigger: 'send' | 'retry') => {
+      beginChat('r1', 'conv', 'conversation', clickEventId);
+      recordChatStep('loading', { requestId: 'r1', clickEventId, trigger });
+    };
+    attempt('p1', 'send');
+    bindChatMessage('r1', 'u', 'user');
+    const attrs = { turn_id: 'u', turn_run_id: 'r1' };
+    if (seen)
+      observeChatStream({ requestId: 'r1' }).frame({
+        response_type: 'bos',
+        role: 'assistant',
+        id: 'old',
+        parentId: 'u',
+        attrs,
+      } as unknown as ChatResponse);
+    recordChatStep('turn_ended', { requestId: 'r1' }, { outcome: 'failed' });
+    attempt('p2', 'retry');
+    const page = loadedPage(
+      ['u', 'user', undefined, { client_request_id: 'r1' }],
+      ['old', 'assistant', 'u', attrs]
+    );
+    page.mapping.old.status = 'failed' as never;
+    jest.clearAllMocks();
+    reconcileChatHistory('conv', page);
+    expect(captured()).toEqual([]);
+    recordChatStep(
+      'turn_ended',
+      { requestId: 'r1' },
+      { outcome: 'failed', error_code: 'ERR_NETWORK' }
+    );
+    expect(steps()).toHaveLength(1);
+    expect(steps()[0]).toMatchObject({
+      error_code: 'ERR_NETWORK',
+      parent_event_id: 'p2',
+    });
+  }
+);
+test('the answer of another run does not end the request that sent the message', () => {
+  beginChat('r1', 'conv', 'conversation', 'p1');
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'p1' });
+  bindChatMessage('r1', 'u', 'user');
+  jest.clearAllMocks();
+  reconcileChatHistory(
+    'conv',
+    loadedPage(
+      ['u', 'user', undefined, { client_request_id: 'r1' }],
+      ['b1', 'assistant', 'u', { turn_id: 'u', turn_run_id: 'elsewhere' }]
+    )
+  );
+  expect(captured()).toEqual([]);
 });

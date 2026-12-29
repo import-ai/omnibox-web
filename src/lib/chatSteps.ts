@@ -152,18 +152,30 @@ const answeredTurn = (runId?: string) =>
 
 const hasEnded = (requestId: string) => recorded.has(`ended:${requestId}`);
 
+/** A run is named after the request that sent its message, not one that answers it again. */
+const isOtherRun = (requestId: string, startedBy?: string) =>
+  Boolean(startedBy) &&
+  startedBy !== requestId &&
+  requests.get(requestId)?.trigger !== 'regenerate';
+
 /**
  * The request a message in a live stream belongs to, if that is certain: its
  * own, the one of the message above it, or the one its user message waits for.
  * The same user message can be answered again from elsewhere, so a request that
  * ended or already has a reply does not get an unrelated one.
  */
-function streamedRequest(id: string, parentId = '', turnId = '') {
+function streamedRequest(
+  id: string,
+  parentId = '',
+  turnId = '',
+  startedBy?: string
+) {
   const above = parentId === turnId ? undefined : messages.get(parentId);
   const own = messages.get(id)?.requestId ?? above?.requestId;
   if (own) return own;
   const requestId = turnRequests.get(turnId);
   if (!requestId || hasEnded(requestId)) return undefined;
+  if (isOtherRun(requestId, startedBy)) return undefined;
   const unrelated = parentId === turnId || messages.has(parentId);
   return unrelated && lastMessages.has(requestId) ? undefined : requestId;
 }
@@ -299,21 +311,24 @@ export function chatTurnRequest(turn: LoadedTurn) {
   if (!requestId || hasEnded(requestId)) return undefined;
   // The reply may be the one being replaced, or have been made elsewhere.
   if (requests.get(requestId)?.trigger === 'regenerate') return undefined;
-  if (startedBy && startedBy !== requestId) return undefined;
+  if (isOtherRun(requestId, startedBy)) return undefined;
   return turn.messages.length && lastMessages.has(requestId)
     ? undefined
     : requestId;
 }
 
+/**
+ * Whether a retry may still be looking at the reply that failed: this attempt
+ * has not made any of the loaded ones.
+ */
+export const isRetriedReply = (turn: LoadedTurn, requestId: string) =>
+  requests.get(requestId)?.trigger === 'retry' &&
+  !turn.messages.includes(lastMessages.get(requestId) ?? '');
+
 /** Remembers whose replies the history loaded, for a stream that goes on. */
 function rememberReplies(turn: LoadedTurn, owner?: string, isNew = false) {
   const { turnId } = turn;
-  // A retry may still be looking at the reply that failed.
-  const isOld =
-    !isNew &&
-    owner &&
-    requests.get(owner)?.trigger === 'retry' &&
-    !knownRequest(turn);
+  const isOld = !isNew && owner && isRetriedReply(turn, owner);
   const requestId = isOld ? undefined : owner;
   if (requestId && turn.messages.length)
     remember(lastMessages, requestId, turn.messages[0]);
@@ -364,10 +379,10 @@ export function settledChatRequest(
 ) {
   const turn = run[run.length - 1];
   const requestId = chatTurnRequest(turn);
-  if (requestId)
-    return answered || knownRequestId || knownRequest(turn)
-      ? requestId
-      : undefined;
+  if (requestId) {
+    const isKnown = knownRequest(turn) && !isRetriedReply(turn, requestId);
+    return answered || knownRequestId || isKnown ? requestId : undefined;
+  }
   const isLinked =
     turn.clientRequestId || (turn.turnId && turnRequests.has(turn.turnId));
   return isLinked || run.some(item => chatTurnRequest(item) === knownRequestId)
@@ -521,12 +536,12 @@ export function observeChatStream(initial: ChatTurnContext) {
   let stopping = false;
 
   const emit = (step: ChatStep, properties: StepProperties = {}) =>
-    // A message of an unknown request must not take the one asked for.
+    // A message of another request must not take the click of this one.
     send(
       step,
-      requestId || !initial.requestId
-        ? { ...initial, requestId }
-        : { chatId: initial.chatId },
+      requestId === initial.requestId
+        ? initial
+        : { chatId: initial.chatId, requestId },
       {
         turn_id: turnId,
         ...properties,
@@ -538,11 +553,21 @@ export function observeChatStream(initial: ChatTurnContext) {
     remember(recorded, id, true);
     emit(step, properties);
   };
-  const follow = (id: string, parentId?: string, nextTurn?: string) => {
+  const follow = (
+    id: string,
+    parentId?: string,
+    nextTurn?: string,
+    startedBy?: string
+  ) => {
     turnId = nextTurn ?? turnId;
     // A turn nobody linked belongs to the request that opened the stream.
     if (turnId && turnRequests.has(turnId))
-      requestId = streamedRequest(id, parentId, turnId);
+      requestId = streamedRequest(id, parentId, turnId, startedBy);
+  };
+  /** What a message is of was decided when it opened or was loaded. */
+  const followKnown = (state: MessageState) => {
+    turnId = state.turnId ?? turnId;
+    if (turnId && turnRequests.has(turnId)) requestId = state.requestId;
   };
 
   const end = (
@@ -586,11 +611,13 @@ export function observeChatStream(initial: ChatTurnContext) {
           (turnRequests.has(parentId)
             ? parentId
             : messages.get(parentId)?.turnId);
-        follow(
-          response.id,
-          parentId,
-          turn ?? answeredTurn(response.attrs?.turn_id)
-        );
+        const answered = turn ?? answeredTurn(response.attrs?.turn_id);
+        // An added message is answered by the run of an earlier one.
+        const startedBy =
+          answered === response.attrs?.turn_id
+            ? response.attrs?.turn_run_id
+            : undefined;
+        follow(response.id, parentId, answered, startedBy);
         if (response.role === 'assistant' && requestId)
           remember(lastMessages, requestId, response.id);
       }
@@ -610,7 +637,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       // first text cannot be told apart from a continuation.
       const state = id ? messages.get(id) : undefined;
       if (!id || !state) return;
-      follow(id, id, state.turnId);
+      followKnown(state);
       state.requestId ??= requestId;
       const { message, attrs } = response;
       state.phase =
@@ -659,7 +686,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       messageId ??= id;
       const state = id ? messages.get(id) : undefined;
       if (!id || !state) return;
-      follow(id, id, state.turnId);
+      followKnown(state);
       if (
         state.role === 'assistant' &&
         state.textAt &&
@@ -714,6 +741,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       id: string;
       role?: string;
       turnId?: string;
+      startedBy?: string;
       phase?: MessageState['phase'];
       hasToolCalls: boolean;
       hasText: boolean;
@@ -721,7 +749,12 @@ export function observeChatStream(initial: ChatTurnContext) {
       guarded(() => {
         const { id, hasText } = message;
         messageId = id;
-        follow(id, id, messages.get(id)?.turnId ?? message.turnId);
+        follow(
+          id,
+          id,
+          messages.get(id)?.turnId ?? message.turnId,
+          message.startedBy
+        );
         if (message.role && message.role !== 'assistant') return;
         const sentHere =
           requestId === initial.requestId
