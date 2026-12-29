@@ -5,19 +5,11 @@ import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import { captureBusiness } from './businessEvents';
 import {
-  chatTurnRequest,
   guarded,
-  isRetriedReply,
-  linkChatRun,
-  linkChatTurn,
-  loadedChatRun,
-  type LoadedTurn,
-  openChatTurn,
-  recordChatStep,
+  loadedChatTurn,
   rememberChatRequest,
   seenChatTurn,
   settleChatTurn,
-  settledChatRequest,
 } from './chatSteps';
 
 interface Attempt {
@@ -29,8 +21,6 @@ interface Attempt {
     channel: string;
     click_event_id?: string;
   };
-  /** The latest click that sent this turn; the events keep the first one. */
-  clickEventId?: string | null;
   userMessage?: string;
   assistantMessage?: string;
 }
@@ -47,17 +37,11 @@ function pending(): Record<string, Attempt> {
 }
 function store(attempts: Record<string, Attempt>) {
   guarded(() => {
-    const key = storageKey();
-    // When it cannot be written, no record is better than an outdated one.
-    sessionStorage.removeItem(key);
     if (Object.keys(attempts).length)
-      sessionStorage.setItem(key, JSON.stringify(attempts));
+      sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
+    else sessionStorage.removeItem(storageKey());
   });
 }
-const latestClick = ({ clickEventId, fields }: Attempt) =>
-  clickEventId === undefined
-    ? fields.click_event_id
-    : (clickEventId ?? undefined);
 
 export function beginHomeChat(surface: string, posthogEventId?: string) {
   if (!posthog.__loaded) return;
@@ -81,8 +65,8 @@ export function beginChat(
   const existing = attempts[id];
   if (existing) {
     if (conversation) existing.conversation = conversation;
-    // Sending again without a known click must not fall back to the first one.
-    existing.clickEventId = posthogEventId ?? null;
+    // The reply of an earlier attempt is not the one this waits for.
+    delete existing.assistantMessage;
     store(attempts);
     return;
   }
@@ -101,51 +85,12 @@ export function beginChat(
   });
 }
 
-/** Whether a loaded turn is the one this attempt is waiting for. */
-function awaits(id: string, attempt: Attempt, turn: LoadedTurn) {
-  // The same message can be answered again, so a reply seen so far decides.
-  if (attempt.assistantMessage)
-    return turn.messages.includes(attempt.assistantMessage);
-  // The request that sent the message names its run; another run is not its own.
-  if (turn.clientRequestId === id && turn.startedBy && turn.startedBy !== id)
-    return false;
-  return turn.turnId
-    ? turn.turnId === attempt.userMessage || turn.clientRequestId === id
-    : false;
-}
-
-/** The given unfinished turn, or the only one of a conversation. */
-export function pendingChat(
-  conversation: string,
-  knownRequestId?: string,
-  turn?: LoadedTurn
-) {
-  const matches = Object.entries(pending()).filter(
-    ([, attempt]) => attempt.conversation === conversation
-  );
-  const known =
-    matches.find(([id]) => id === knownRequestId) ??
-    // Only the stored attempts survive a reload.
-    (turn && matches.find(([id, attempt]) => awaits(id, attempt, turn)));
-  if (known) matches.splice(0, matches.length, known);
-  // Answering an approval is not a new conversation turn, only an attempt.
-  const open = !known && openChatTurn(knownRequestId);
-  if (open) return open;
-  if (matches.length !== 1) return undefined;
-  const [requestId, attempt] = matches[0];
-  return {
-    requestId,
-    clickEventId: latestClick(attempt),
-  };
-}
-
 export function bindChatMessage(
   id: string | undefined,
   message: string | undefined,
   role: 'user' | 'assistant'
 ) {
   if (!id || !message) return;
-  if (role === 'user') linkChatTurn(message, id);
   const attempts = pending();
   const attempt = attempts[id];
   if (attempt) {
@@ -201,59 +146,24 @@ export function reconcileChatHistory(
   if (outcome === 'success' && !isAnswer && !isPaused) return;
   const hasAnswer = isAnswer && Boolean(leaf.message.content?.trim());
   const errorCode = outcome === 'failed' ? leaf.attrs?.error_code : undefined;
-  const run = loadedChatRun(leaf, page.mapping);
-  linkChatRun(run);
-  const turn = run[run.length - 1];
+  const { turnId, requestId } = loadedChatTurn(leaf, page.mapping);
   const settled = {
-    turnId: turn.turnId,
+    turnId,
     messageId: leaf.id,
     outcome,
     errorCode,
     hasAnswer,
-    loaded: turn,
   } as const;
-  const waiting = Object.entries(attempts).filter(
-    ([, attempt]) => attempt.conversation === conversation
-  );
-  const context = (id: string, attempt: Attempt) => ({
-    requestId: id,
-    chatId: conversation,
-    clickEventId: latestClick(attempt),
-  });
-  const answered = outcome === 'success' && hasAnswer;
-  const isOld = (id: string) =>
-    (outcome !== 'success' || isPaused) && isRetriedReply(turn, id);
-  const told =
-    settledChatRequest(run, answered) ??
-    (answered || chatTurnRequest(turn) !== turn.clientRequestId
-      ? undefined
-      : turn.clientRequestId);
-  const requestId = told && !isOld(told) ? told : undefined;
-  for (const [id, attempt] of waiting) {
-    // A resumed stream can be the only one that showed whose reply this is.
-    if (id !== requestId && (isOld(id) || !awaits(id, attempt, turn))) continue;
+  for (const [id, attempt] of Object.entries(attempts)) {
+    if (attempt.conversation !== conversation) continue;
+    // Only the stored attempts survive a reload.
+    if (id !== requestId && attempt.assistantMessage !== leaf.id) continue;
     bindChatMessage(id, leaf.id, 'assistant');
     finishChat(id, outcome, errorCode);
-    settleChatTurn(context(id, attempt), settled);
+    settleChatTurn({ requestId: id, chatId: conversation }, settled);
   }
-  // An answered approval has no turn of its own above, and a request that was
-  // reported as failed can still have been answered.
+  // An answered approval has no business record, and a request that was reported
+  // as failed can still have been answered.
   if (requestId && !attempts[requestId] && seenChatTurn(requestId))
     settleChatTurn({ requestId, chatId: conversation }, settled);
-  // The run also ends the messages it answered before the newest one.
-  for (const earlier of run.slice(0, -1)) {
-    const earlierId = settledChatRequest([earlier], true);
-    for (const [id, attempt] of waiting) {
-      if (id !== earlierId && !awaits(id, attempt, earlier)) continue;
-      const messageId = earlier.messages[0];
-      bindChatMessage(id, messageId, 'assistant');
-      finishChat(id, outcome, errorCode);
-      recordChatStep('turn_ended', context(id, attempt), {
-        turn_id: earlier.turnId,
-        message_id: messageId,
-        outcome,
-        error_code: errorCode,
-      });
-    }
-  }
 }

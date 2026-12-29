@@ -6,7 +6,6 @@ import {
   beginChat,
   bindChatMessage,
   finishChat,
-  pendingChat,
 } from '@/lib/chatBusinessEvents';
 import {
   chatErrorDetails,
@@ -14,15 +13,7 @@ import {
   isTransientChatError,
 } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
-import {
-  type ChatTrigger,
-  guarded,
-  linkChatRun,
-  linkChatTurn,
-  loadedChatRun,
-  observeChatStream,
-  resumedChatRequest,
-} from '@/lib/chatSteps';
+import { type ChatTrigger, observeChatStream } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 import { createStreamTransport } from '@/lib/streamTransport';
 import { WizardLang } from '@/lib/wizardLang';
@@ -383,7 +374,8 @@ export function ask(
         : (options.trigger ?? 'send'),
     // Only the user can resend through here.
     isAuto: false,
-    isServerNamed: !pendingId,
+    // Answering an existing message: its turn now belongs to this request.
+    turnId: pendingId ? undefined : parent_message_id,
     edition,
     level,
   });
@@ -469,9 +461,7 @@ export function ask(
           (chatResponse.role === 'user' && chatResponse.id === acceptedId))
       )
         bindChatMessage(
-          observer.requestId() === stepRequestId
-            ? analyticsId
-            : observer.requestId(),
+          observer.requestId(),
           chatResponse.id,
           chatResponse.role
         );
@@ -546,8 +536,6 @@ export function ask(
           options.analyticsSurface ?? 'conversation',
           options.posthogEventId
         );
-      // Answering an existing message: its turn now belongs to this request.
-      if (!pendingId) linkChatTurn(parent_message_id, stepRequestId);
       observer.requested(Boolean(tool_call?.decisions?.length));
       try {
         try {
@@ -632,38 +620,10 @@ export function resumeStream(
   onOpen?: () => void
 ) {
   const requestId = context.requestId || uuidv4();
-  const { leaf } = context;
-  const run = guarded(() => {
-    const loaded = leaf && loadedChatRun(leaf, context.mapping);
-    if (loaded) linkChatRun(loaded);
-    return loaded;
-  });
-  const turn = run?.[run.length - 1];
-  const known = resumedChatRequest(run, context.requestId);
-  const pending = pendingChat(conversationId, known, turn);
-  // The click of another request must not go with this one.
-  const active =
-    context.requestId && pending?.requestId !== known ? undefined : pending;
-  const observer = observeChatStream({
-    chatId: conversationId,
-    ...active,
-    ...(context.requestId && { requestId: known }),
-  });
-  if (leaf)
-    observer.loaded({
-      id: leaf.id,
-      role: leaf.message.role,
-      turnId: turn?.turnId,
-      startedBy: turn?.startedBy,
-      phase: leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase,
-      hasToolCalls: Boolean(leaf.message.tool_calls?.length),
-      hasText: Boolean(leaf.message.content?.trim()),
-    });
-  // The message on screen can turn out to be of another request.
-  const clickEventId =
-    observer.requestId() === active?.requestId
-      ? active?.clickEventId
-      : undefined;
+  const observer = observeChatStream(
+    { chatId: conversationId },
+    { leaf: context.leaf, mapping: context.mapping }
+  );
   const transport = createStreamTransport(
     url,
     {
@@ -692,7 +652,7 @@ export function resumeStream(
       observer.opened();
       onOpen?.();
     },
-    clickEventId
+    observer.clickEventId()
   );
   return {
     ...transport,

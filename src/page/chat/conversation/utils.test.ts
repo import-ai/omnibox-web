@@ -14,16 +14,8 @@ jest.mock('@/lib/request', () => ({
 
 import { webcrypto } from 'node:crypto';
 
-import posthog from 'posthog-js';
-
 import * as atomicEvents from '@/lib/atomicEvents';
-import { beginChat, bindChatMessage } from '@/lib/chatBusinessEvents';
-import {
-  linkChatTurn,
-  observeChatStream,
-  recordChatStep,
-  resetChatSteps,
-} from '@/lib/chatSteps';
+import { recordChatStep, resetChatSteps } from '@/lib/chatSteps';
 import { createStreamTransport } from '@/lib/streamTransport';
 import {
   AgentRequestChannel,
@@ -554,7 +546,6 @@ describe('ask preflight refusals for a direct decision send', () => {
     'records how a request under an answered question ends (%j)',
     async (failure, step, outcome) => {
       resetChatSteps();
-      linkChatTurn('decision-d', 'first-request');
       const capture = jest.spyOn(atomicEvents, 'captureAtomic');
       const { run, onData } = start({ trigger: 'regenerate' });
       const transport = (createStreamTransport as jest.Mock).mock.results.at(
@@ -580,7 +571,6 @@ describe('ask preflight refusals for a direct decision send', () => {
       expect(steps.at(-1)?.outcome).toBe(outcome);
       expect(steps.filter(item => item.step === step)).toHaveLength(1);
       expect(new Set(steps.map(item => item.request_id)).size).toBe(1);
-      expect(steps[0].request_id).not.toBe('first-request');
       capture.mockRestore();
     }
   );
@@ -822,127 +812,37 @@ test('forwards the recovery onOpen callback after telemetry context', () => {
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-it('resumes with the click of the turn on screen among several unfinished ones', () => {
-  resetChatSteps();
-  const capture = jest.spyOn(posthog, 'capture').mockReturnValue(undefined);
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: sessionStorageMock,
-  });
-  posthog.__loaded = true;
-  const message = (id: string, role: string, attrs = {}) =>
-    ({ id, message: { role }, attrs }) as unknown as MessageDetail;
-  const clickOf = (context: Parameters<typeof resumeStream>[4]) => {
-    resumeStream('several', {} as MessageOperator, '/resume', '1', context);
-    return (createStreamTransport as jest.Mock).mock.calls.at(-1)?.[5];
-  };
-  beginChat('r1', 'several', 'conversation', 'c1');
-  beginChat('r2', 'several', 'conversation', 'c2');
-  expect(clickOf({ requestId: 'r2' })).toBe('c2');
-  expect(
-    clickOf({ leaf: message('u1', 'user', { client_request_id: 'r1' }) })
-  ).toBe('c1');
-  linkChatTurn('u2', 'r2');
-  expect(clickOf({})).toBeUndefined();
-  // The run of the first message went on to answer the added one.
-  linkChatTurn('u1', 'r1');
-  const added = message('u2', 'user', { turn_id: 'u1' });
-  expect(
-    clickOf({
-      requestId: 'r1',
-      leaf: { ...added, parent_id: 'u1' },
-      mapping: { u1: message('u1', 'user') },
-    })
-  ).toBe('c2');
-  expect(clickOf({ leaf: message('a2', 'assistant', { turn_id: 'u2' }) })).toBe(
-    'c2'
-  );
-  // Another run answers the first message.
-  const foreign = { turn_id: 'u1', turn_run_id: 'elsewhere' };
-  expect(
-    clickOf({
-      requestId: 'r1',
-      leaf: { ...message('b1', 'assistant', foreign), parent_id: 'u1' },
-      mapping: { u1: message('u1', 'user') },
-    })
-  ).toBeUndefined();
-
-  // An answered approval has a click, but no conversation turn of its own.
-  linkChatTurn('decision', 'approval');
-  const approval = { requestId: 'approval', clickEventId: 'c3' };
-  observeChatStream(approval).requested(true);
-  expect(clickOf({ leaf: message('decision', 'user') })).toBe('c3');
-  // Unreadable storage must not keep the stream from resuming.
-  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-  const read = jest.spyOn(sessionStorage, 'getItem').mockReturnValue('{');
-  const { length } = (createStreamTransport as jest.Mock).mock.calls;
-  expect(clickOf({})).toBeUndefined();
-  expect(createStreamTransport).toHaveBeenCalledTimes(length + 1);
-  read.mockRestore();
-  log.mockRestore();
-  posthog.__loaded = false;
-  Reflect.deleteProperty(globalThis, 'localStorage');
-  sessionStorage.clear();
-  capture.mockRestore();
-});
-
-it('a resumed message added elsewhere does not take the click of the turn before it', async () => {
+it('resumes with the click of the message on screen', async () => {
   resetChatSteps();
   const capture = jest.spyOn(atomicEvents, 'captureAtomic');
-  const sent = jest.spyOn(posthog, 'capture').mockReturnValue(undefined);
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: sessionStorageMock,
-  });
-  posthog.__loaded = true;
-  beginChat('r1', 'c1', 'conversation', 'p1');
-  linkChatTurn('u1', 'r1');
-  const attrs = { turn_id: 'u1' };
-  const u2 = {
-    id: 'u2',
-    parent_id: 'u1',
-    message: { role: 'user' },
-    attrs: { ...attrs, client_request_id: 'r2' },
-  } as unknown as MessageDetail;
-  const u1 = { id: 'u1', message: { role: 'user' } } as MessageDetail;
-  const operator = {
-    add: jest.fn(),
-    update: jest.fn(),
-    done: jest.fn(),
-  } as unknown as MessageOperator;
-  (createStreamTransport as jest.Mock).mockClear();
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  recordChatStep('loading', { requestId: 'r2', clickEventId: 'c2' });
   capture.mockClear();
-  resumeStream('c1', operator, '/resume', '1', {
-    requestId: 'r1',
-    leaf: u2,
-    mapping: { u1, u2 },
-  });
-  const [, , onData, , , click] = (createStreamTransport as jest.Mock).mock
-    .calls[0];
-  expect(click).toBeUndefined();
-  for (const frame of [
-    {
-      response_type: 'bos',
-      role: 'assistant',
-      id: 'a2',
-      parentId: 'u2',
-      attrs,
-    },
-    { response_type: 'delta', id: 'a2', message: { content: 'Hi' } },
-    { response_type: 'eos', id: 'a2' },
-    { response_type: 'done' },
-  ])
-    await onData(JSON.stringify(frame));
-  expect(
-    capture.mock.calls.map(([, props, options]) => [
-      (props as { request_id?: string }).request_id,
-      options?.parentEventId,
-    ])
-  ).toEqual(Array(3).fill(['r2', null]));
-  posthog.__loaded = false;
-  Reflect.deleteProperty(globalThis, 'localStorage');
-  sessionStorage.clear();
-  sent.mockRestore();
+  const row = (id: string, role: string, parent_id = '', attrs = {}) =>
+    ({ id, parent_id, message: { role }, attrs }) as unknown as MessageDetail;
+  const clickOf = (run: string) => {
+    const leaf = row('a2', 'assistant', 'u2', {
+      turn_id: 'u2',
+      turn_run_id: run,
+    });
+    const u2 = row('u2', 'user', '', { client_request_id: 'r2' });
+    resumeStream('c1', {} as MessageOperator, '/resume', '1', {
+      leaf,
+      mapping: { a2: leaf, u2 },
+    });
+    return jest.mocked(createStreamTransport).mock.calls.at(-1)!;
+  };
+  expect(clickOf('elsewhere')[5]).toBeUndefined();
+  const [, , onData, , , click] = clickOf('r2');
+  expect(click).toBe('c2');
+  await onData(JSON.stringify({ response_type: 'done' }));
+  expect(capture.mock.calls).toMatchObject([
+    [
+      'chat_step',
+      { step: 'turn_ended', request_id: 'r2', message_id: 'a2' },
+      { parentEventId: 'c2' },
+    ],
+  ]);
   capture.mockRestore();
 });
 
@@ -970,7 +870,6 @@ it('leaves a message added to the run with its own request', async () => {
     undefined
   );
   const onData = (createStreamTransport as jest.Mock).mock.calls[0][2];
-  linkChatTurn('u2', 'added');
   await run.start();
   const bos = (id: string, role: string, attrs: object) =>
     onData(JSON.stringify({ response_type: 'bos', id, role, attrs }));
@@ -991,214 +890,3 @@ it('leaves a message added to the run with its own request', async () => {
   expect(final).toMatchObject({ request_id: 'added', turn_id: 'u2' });
   capture.mockRestore();
 });
-
-it.each(['kept', 'reloaded'])(
-  'resumes a reply that only the snapshot opened (%s)',
-  async memory => {
-    resetChatSteps();
-    const capture = jest.spyOn(atomicEvents, 'captureAtomic');
-    const sent = jest.spyOn(posthog, 'capture').mockReturnValue(undefined);
-    Object.defineProperty(globalThis, 'localStorage', {
-      configurable: true,
-      value: sessionStorageMock,
-    });
-    posthog.__loaded = true;
-    try {
-      for (const [request, user, click] of [
-        ['r1', 'u1', 'c1'],
-        ['r2', 'u2', 'c2'],
-      ]) {
-        beginChat(request, 'several', 'conversation', click);
-        recordChatStep('loading', { requestId: request, clickEventId: click });
-        bindChatMessage(request, user, 'user');
-      }
-      if (memory === 'reloaded') resetChatSteps();
-      const row = (id: string, role: string, parent_id = '', attrs = {}) =>
-        ({
-          id,
-          parent_id,
-          message: { role, content: 'Hi' },
-          attrs,
-        }) as unknown as MessageDetail;
-      const leaf = row('a2', 'assistant', 'u2', { turn_id: 'u2' });
-      capture.mockClear();
-      resumeStream('several', {} as MessageOperator, '/resume', '$', {
-        leaf,
-        mapping: { a2: leaf, u2: row('u2', 'user') },
-      });
-      const [, , onData, , , click] = jest
-        .mocked(createStreamTransport)
-        .mock.calls.at(-1)!;
-      expect(click).toBe('c2');
-      await onData(JSON.stringify({ response_type: 'done' }));
-      expect(
-        capture.mock.calls.map(([, props]) => props as Record<string, unknown>)
-      ).toMatchObject([
-        {
-          step: 'turn_ended',
-          request_id: 'r2',
-          turn_id: 'u2',
-          message_id: 'a2',
-        },
-      ]);
-    } finally {
-      posthog.__loaded = false;
-      Reflect.deleteProperty(globalThis, 'localStorage');
-      sessionStorage.clear();
-      sent.mockRestore();
-      capture.mockRestore();
-    }
-  }
-);
-
-it('keeps an answer started elsewhere apart when joining at its tool', async () => {
-  resetChatSteps();
-  const capture = jest.spyOn(atomicEvents, 'captureAtomic');
-  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
-  linkChatTurn('u1', 'r1');
-  const frame = (item: object) => item as Parameters<typeof first.frame>[0];
-  const first = observeChatStream({ requestId: 'r1' });
-  first.frame(
-    frame({ response_type: 'bos', id: 'a1', role: 'assistant', parentId: 'u1' })
-  );
-  first.frame(frame({ response_type: 'done' }));
-  capture.mockClear();
-  const attrs = { turn_id: 'u1', turn_run_id: 'elsewhere' };
-  const row = (id: string, role: string, parent_id = '', extra = {}) =>
-    ({
-      id,
-      parent_id,
-      message: { role, content: '' },
-      attrs: extra,
-    }) as unknown as MessageDetail;
-  const leaf = row('t2', 'tool', 'p2', attrs);
-  const operator = {
-    add: jest.fn(),
-    update: jest.fn(),
-    done: jest.fn(),
-  } as unknown as MessageOperator;
-  resumeStream('conv', operator, '/resume', '123-4', {
-    leaf,
-    mapping: {
-      u1: row('u1', 'user', '', { client_request_id: 'r1' }),
-      p2: row('p2', 'assistant', 'u1', attrs),
-      t2: leaf,
-    },
-  });
-  const onData = jest.mocked(createStreamTransport).mock.calls.at(-1)![2];
-  for (const item of [
-    {
-      response_type: 'bos',
-      id: 'a2',
-      role: 'assistant',
-      parentId: 't2',
-      attrs: { ...attrs, answer_phase: 'answer' },
-    },
-    { response_type: 'delta', id: 'a2', message: { content: 'Hi' } },
-    { response_type: 'eos', id: 'a2' },
-    { response_type: 'done' },
-  ])
-    await onData(JSON.stringify(item));
-  expect(
-    capture.mock.calls.map(([, props, options]) => [
-      (props as Record<string, unknown>).step,
-      (props as Record<string, unknown>).request_id,
-      options?.parentEventId,
-    ])
-  ).toEqual([
-    ['final_started', undefined, null],
-    ['final_ended', undefined, null],
-    ['turn_ended', undefined, null],
-  ]);
-  capture.mockRestore();
-});
-
-it.each(['t2', 'u2'] as const)(
-  'stopping after a late tool result ends the message on screen too (%s)',
-  async leaf => {
-    resetChatSteps();
-    const capture = jest.spyOn(atomicEvents, 'captureAtomic');
-    for (const n of [1, 2]) {
-      recordChatStep('loading', { requestId: `r${n}`, clickEventId: `c${n}` });
-      linkChatTurn(`u${n}`, `r${n}`);
-    }
-    const attrs = { turn_id: 'u1' };
-    const row = (id: string, role: string, parent_id = '') =>
-      ({
-        id,
-        parent_id,
-        message: { role, content: '' },
-        attrs,
-      }) as unknown as MessageDetail;
-    const mapping = {
-      u1: row('u1', 'user'),
-      p1: row('p1', 'assistant', 'u1'),
-      t1: row('t1', 'tool', 'p1'),
-      u2: row('u2', 'user', 't1'),
-      p2: row('p2', 'assistant', 'u2'),
-      t2: row('t2', 'tool', 'p2'),
-    };
-    jest.mocked(createStreamTransport).mockReturnValue({
-      start: jest.fn(),
-      cancel: jest.fn(),
-    } as unknown as ReturnType<typeof createStreamTransport>);
-    const operator = { update: jest.fn() } as unknown as MessageOperator;
-    const resumed = resumeStream('conv', operator, '/resume', '1-20', {
-      requestId: 'r2',
-      leaf: mapping[leaf],
-      mapping,
-    });
-    // The first tool went on in the background.
-    await jest
-      .mocked(createStreamTransport)
-      .mock.calls.at(-1)![2](
-        JSON.stringify({
-          response_type: 'delta',
-          id: 't1',
-          message: { tool_call_id: 'call' },
-          attrs: { tool_call: { status: 'success' } },
-        })
-      );
-    if (leaf === 't2')
-      for (const status of ['running', 'success'])
-        await jest
-          .mocked(createStreamTransport)
-          .mock.calls.at(-1)![2](
-            JSON.stringify({
-              response_type: 'delta',
-              id: 't2',
-              message: {},
-              attrs: { tool_call: { status } },
-            })
-          );
-    await resumed.cancel();
-    expect(
-      capture.mock.calls
-        .map(([, props]) => props as Record<string, unknown>)
-        .filter(item => item.step === 'turn_ended')
-        .map(item => [
-          item.request_id,
-          item.turn_id,
-          item.message_id,
-          item.outcome,
-        ])
-    ).toEqual([
-      ['r1', 'u1', 'p1', 'cancelled'],
-      ['r2', 'u2', leaf, 'cancelled'],
-    ]);
-    expect(
-      capture.mock.calls
-        .map(([, props]) => props as Record<string, unknown>)
-        .filter(item => String(item.step).startsWith('tool_'))
-        .map(item => [item.step, item.request_id, item.message_id])
-    ).toEqual(
-      leaf === 't2'
-        ? [
-            ['tool_started', 'r2', 't2'],
-            ['tool_ended', 'r2', 't2'],
-          ]
-        : []
-    );
-    capture.mockRestore();
-  }
-);

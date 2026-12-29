@@ -7,7 +7,7 @@ import {
   isChatCancellation,
   isTransientChatError,
 } from '@/lib/chatErrors';
-import { openChatTurn, recordChatStep } from '@/lib/chatSteps';
+import { isChatOpen, recordChatStep } from '@/lib/chatSteps';
 import type { MessageOperator } from '@/page/chat/core/messageOperator';
 import {
   type ChatBOSResponse,
@@ -163,7 +163,7 @@ export default function useChatStreamRecovery(
   const markUndelivered = useCallback(
     (requestId: string) => {
       // The message can be sent again, so this attempt is over.
-      if (openChatTurn(requestId))
+      if (isChatOpen(requestId))
         recordChatStep(
           'turn_ended',
           { requestId },
