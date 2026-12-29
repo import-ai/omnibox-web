@@ -16,6 +16,7 @@ import {
 import { reportChatError } from '@/lib/chatErrorTracking';
 import {
   type ChatTrigger,
+  guarded,
   linkChatRun,
   linkChatTurn,
   loadedChatRun,
@@ -623,8 +624,11 @@ export function resumeStream(
 ) {
   const requestId = context.requestId || uuidv4();
   const { leaf } = context;
-  const run = leaf && loadedChatRun(leaf, context.mapping);
-  if (run) linkChatRun(run);
+  const run = guarded(() => {
+    const loaded = leaf && loadedChatRun(leaf, context.mapping);
+    if (loaded) linkChatRun(loaded);
+    return loaded;
+  });
   const turn = run?.[run.length - 1];
   const known = resumedChatRequest(run, context.requestId);
   const active = pendingChat(conversationId, known, turn);
@@ -637,7 +641,6 @@ export function resumeStream(
     observer.loaded({
       id: leaf.id,
       role: leaf.message.role,
-      run,
       turnId: turn?.turnId,
       phase: leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase,
       hasToolCalls: Boolean(leaf.message.tool_calls?.length),

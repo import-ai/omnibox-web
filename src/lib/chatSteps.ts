@@ -30,6 +30,8 @@ interface MessageState {
   phase?: 'process' | 'answer';
   hasToolCalls?: boolean;
   textAt?: string;
+  /** Known from the history only, so its text may have been shown before. */
+  fromHistory?: boolean;
 }
 
 const LIMIT = 500;
@@ -44,16 +46,18 @@ const recorded = new Map<string, true>();
 const open = new Map<string, true>();
 // Messages added while a run was answering, by the message that began the run.
 const added = new Map<string, string[]>();
-// The newest reply of a request; empty when its run went on without one.
+// The newest reply of a request.
 const lastMessages = new Map<string, string>();
-// Messages that answer again, from elsewhere, one whose request had ended here.
-const others = new Map<string, true>();
-// Messages the history showed to be of a request, which a stream can repeat, by
-// the user message they answer.
-const claimed = new Map<string, string | undefined>();
-// Tool messages the history loaded, by the user message they answer. A stream
-// can go on with their status without opening them again.
-const loadedTools = new Map<string, string | undefined>();
+
+/** Recording must never break the chat itself. */
+export function guarded<T>(record: () => T): T | undefined {
+  try {
+    return record();
+  } catch (error) {
+    console.error('Unable to record a chat step', error);
+    return undefined;
+  }
+}
 
 function remember<V>(map: Map<string, V>, key: string, value: V) {
   map.set(key, value);
@@ -81,9 +85,6 @@ export function resetChatSteps() {
     open,
     added,
     lastMessages,
-    others,
-    claimed,
-    loadedTools,
   ])
     map.clear();
 }
@@ -149,14 +150,23 @@ function addToRun(runId: string | undefined, turnId: string) {
 const answeredTurn = (runId?: string) =>
   (runId && added.get(runId)?.at(-1)) || runId;
 
-/** The user message that an already known message answers. */
-const knownTurn = (id: string) => messages.get(id)?.turnId ?? claimed.get(id);
+const hasEnded = (requestId: string) => recorded.has(`ended:${requestId}`);
 
-/** The branch tells which message of a run is answered; else it is the newest. */
-const openedTurn = (id: string, parentId = '', runId?: string) =>
-  knownTurn(id) ??
-  (turnRequests.has(parentId) ? parentId : knownTurn(parentId)) ??
-  answeredTurn(runId);
+/**
+ * The request a message in a live stream belongs to, if that is certain: its
+ * own, the one of the message above it, or the one its user message waits for.
+ * The same user message can be answered again from elsewhere, so a request that
+ * ended or already has a reply does not get an unrelated one.
+ */
+function streamedRequest(id: string, parentId = '', turnId = '') {
+  const above = parentId === turnId ? undefined : messages.get(parentId);
+  const own = messages.get(id)?.requestId ?? above?.requestId;
+  if (own) return own;
+  const requestId = turnRequests.get(turnId);
+  if (!requestId || hasEnded(requestId)) return undefined;
+  const unrelated = parentId === turnId || messages.has(parentId);
+  return unrelated && lastMessages.has(requestId) ? undefined : requestId;
+}
 
 /** A message as the conversation history returns it. */
 interface LoadedMessage {
@@ -262,121 +272,90 @@ export function loadedChatRun(
   ];
 }
 
-/** Whether a loaded turn holds a reply known to be of this request. */
-const replied = (requestId: string, turn: LoadedTurn) =>
-  turn.startedBy === requestId ||
-  turn.messages.includes(lastMessages.get(requestId) ?? '') ||
-  [...turn.messages, ...(turn.tools ?? [])].some(
-    id => messages.get(id)?.requestId === requestId
-  );
+const repliesOf = (turn: LoadedTurn) => [
+  ...turn.messages,
+  ...(turn.tools ?? []),
+];
 
-/** The same message was answered again, and this request's reply is not here. */
-const answeredElsewhere = (requestId: string, turn: LoadedTurn) =>
-  Boolean(
-    turn.complete && turn.messages.length && lastMessages.has(requestId)
-  ) && !replied(requestId, turn);
-
-/** The loaded reply may still be the one this request is about to replace. */
-const maybeReplaced = (requestId: string, turn: LoadedTurn) =>
-  requests.get(requestId)?.trigger === 'regenerate' &&
-  !replied(requestId, turn);
-
-/** The next message was added right below this one, so it got no reply. */
-function passOver(turnId?: string) {
-  const requestId = turnId && turnRequests.get(turnId);
-  if (requestId && !lastMessages.has(requestId))
-    remember(lastMessages, requestId, '');
+/** The request already known to have made one of these replies. */
+function knownRequest(turn: LoadedTurn) {
+  for (const id of repliesOf(turn)) {
+    const state = messages.get(id);
+    // Only a whole branch can correct the message a reply was recorded under.
+    const isSame = !turn.complete || state?.turnId === turn.turnId;
+    if (state?.requestId && isSame) return state.requestId;
+  }
+  return undefined;
 }
 
-/** The loaded branch is this request's answer. */
-function claim(requestId: string, turn: LoadedTurn) {
-  if (turn.messages.length) remember(lastMessages, requestId, turn.messages[0]);
-  for (const id of [...turn.messages, ...(turn.tools ?? [])])
-    remember(claimed, id, turn.turnId);
+/** The request that a loaded turn belongs to, if that is certain. */
+export function chatTurnRequest(turn: LoadedTurn) {
+  const { startedBy } = turn;
+  const known = knownRequest(turn);
+  if (known) return known;
+  if (startedBy && requests.has(startedBy)) return startedBy;
+  const requestId =
+    (turn.turnId && turnRequests.get(turn.turnId)) || turn.clientRequestId;
+  if (!requestId || hasEnded(requestId)) return undefined;
+  // The reply may be the one being replaced, or have been made elsewhere.
+  if (requests.get(requestId)?.trigger === 'regenerate') return undefined;
+  if (startedBy && startedBy !== requestId) return undefined;
+  return turn.messages.length && lastMessages.has(requestId)
+    ? undefined
+    : requestId;
+}
+
+/** Remembers whose replies the history loaded, for a stream that goes on. */
+function rememberReplies(turn: LoadedTurn, owner?: string, isNew = false) {
+  const { turnId } = turn;
+  // A retry may still be looking at the reply that failed.
+  const isOld =
+    !isNew &&
+    owner &&
+    requests.get(owner)?.trigger === 'retry' &&
+    !knownRequest(turn);
+  const requestId = isOld ? undefined : owner;
+  if (requestId && turn.messages.length)
+    remember(lastMessages, requestId, turn.messages[0]);
+  for (const id of repliesOf(turn)) {
+    const state = messages.get(id);
+    // Without the opening frame of an added message, its replies went to the
+    // message before it.
+    const moved =
+      state?.requestId && state.turnId !== turnId ? state.requestId : undefined;
+    if (moved && !turn.complete) continue;
+    if (moved && lastMessages.get(moved) === id) lastMessages.delete(moved);
+    remember(messages, id, {
+      role: turn.tools?.includes(id) ? 'tool' : 'assistant',
+      fromHistory: true,
+      ...state,
+      turnId,
+      requestId: requestId ?? (moved ? undefined : state?.requestId),
+    });
+  }
 }
 
 /** Restores what the opening frames would have told about a loaded run. */
 export function linkChatRun(run: LoadedTurn[]) {
-  for (const { turnId, tools, calls } of run) {
-    for (const id of tools ?? []) remember(loadedTools, id, turnId);
+  for (const { turnId, clientRequestId, calls } of run) {
     for (const [id, name] of calls ?? []) remember(toolNames, id, name);
-  }
-  for (const { turnId, clientRequestId } of run)
     if (turnId && !turnRequests.has(turnId))
       linkChatTurn(turnId, clientRequestId);
-  const ownRequest = (turn: LoadedTurn) => {
-    const requestId = turn.turnId && turnRequests.get(turn.turnId);
-    return requestId &&
-      !answeredElsewhere(requestId, turn) &&
-      !maybeReplaced(requestId, turn)
-      ? requestId
-      : undefined;
-  };
-  // Without the opening frame of an added message, its replies went to the
-  // message before it.
-  for (const turn of run) {
-    const requestId = ownRequest(turn);
-    if (!requestId) continue;
-    for (const id of [...turn.messages, ...(turn.tools ?? [])]) {
-      const state = messages.get(id);
-      if (!state || state.turnId === turn.turnId) continue;
-      if (state.requestId && lastMessages.get(state.requestId) === id)
-        lastMessages.delete(state.requestId);
-      remember(messages, id, { ...state, turnId: turn.turnId, requestId });
-    }
-  }
-  for (const turn of run) {
-    const requestId = turn.turnId && turnRequests.get(turn.turnId);
-    if (!requestId || open.has(requestId) || chatTurnRequest(turn)) continue;
-    // The stream goes on below these without repeating them.
-    for (const id of [...turn.messages, ...(turn.tools ?? [])])
-      remember(others, id, true);
   }
   const [first, ...later] = run;
   // An earlier run of a message says nothing about the one answering it now.
-  const began = first?.turnId && turnRequests.get(first.turnId);
-  if (first?.turnId && later.length && (!began || ownRequest(first))) {
-    const ids = later.flatMap(({ turnId }) => turnId ?? []);
-    const known = added.get(first.turnId) ?? [];
-    remember(added, first.turnId, [
-      ...ids,
-      ...known.filter(id => !ids.includes(id)),
-    ]);
-  }
-  for (const turn of run.slice(0, -1))
-    if (turn.complete && !turn.messages.length && ownRequest(turn))
-      passOver(turn.turnId);
-  for (const turn of run) {
-    const requestId = ownRequest(turn);
-    if (!requestId) continue;
-    // A retry may still be looking at the reply that failed.
-    if (
-      requests.get(requestId)?.trigger !== 'retry' ||
-      replied(requestId, turn)
-    )
-      claim(requestId, turn);
-  }
-}
-
-/** The request that a loaded turn belongs to. */
-export function chatTurnRequest(turn: LoadedTurn) {
-  for (const id of turn.messages) {
-    const own = messages.get(id)?.requestId;
-    if (own) return own;
-  }
-  if (turn.startedBy && requests.has(turn.startedBy)) return turn.startedBy;
-  const requestId =
-    (turn.turnId && turnRequests.get(turn.turnId)) || turn.clientRequestId;
-  return requestId && !answeredElsewhere(requestId, turn)
-    ? requestId
-    : undefined;
+  if (
+    first?.turnId &&
+    (!turnRequests.has(first.turnId) ||
+      chatTurnRequest(first) === turnRequests.get(first.turnId))
+  )
+    for (const { turnId } of later) if (turnId) addToRun(first.turnId, turnId);
+  for (const turn of run) rememberReplies(turn, chatTurnRequest(turn));
 }
 
 /**
- * The request a loaded answer can end. Only a complete answer is known to be
- * new when no stream opened any reply of its turn, and even that may be the
- * previous one while the same message is being answered again. A caller that
- * waits for a request names it, but its run may have gone on to another one.
+ * The request a loaded answer can end. Unless a reply of its turn is known,
+ * only a complete answer or a caller that waits for it tells that it is new.
  */
 export function settledChatRequest(
   run: LoadedTurn[],
@@ -385,13 +364,13 @@ export function settledChatRequest(
 ) {
   const turn = run[run.length - 1];
   const requestId = chatTurnRequest(turn);
-  if (turn.messages.some(id => messages.get(id)?.requestId)) return requestId;
-  const own =
-    requestId && !maybeReplaced(requestId, turn) ? requestId : undefined;
-  if (!knownRequestId) return answered ? own : undefined;
-  if (own || requestId === knownRequestId) return own;
-  return answeredElsewhere(knownRequestId, turn) ||
-    run.slice(0, -1).some(item => chatTurnRequest(item) === knownRequestId)
+  if (requestId)
+    return answered || knownRequestId || knownRequest(turn)
+      ? requestId
+      : undefined;
+  const isLinked =
+    turn.clientRequestId || (turn.turnId && turnRequests.has(turn.turnId));
+  return isLinked || run.some(item => chatTurnRequest(item) === knownRequestId)
     ? undefined
     : knownRequestId;
 }
@@ -498,7 +477,11 @@ export function settleChatTurn(
     }
   }
   if (outcome === 'success')
-    claim(requestId, turn.loaded ?? { turnId, messages: [messageId] });
+    rememberReplies(
+      turn.loaded ?? { turnId, messages: [messageId] },
+      requestId,
+      true
+    );
   const result = { outcome, error_code: turn.errorCode };
   endRun(turnId, result);
   // The history is also refreshed after a stream that ended normally.
@@ -518,18 +501,12 @@ function endRun(newestTurnId: string | undefined, result: StepProperties) {
       { requestId },
       {
         turn_id: turnId,
-        message_id: lastMessages.get(requestId) || undefined,
+        message_id: lastMessages.get(requestId),
         ...result,
       }
     );
   }
 }
-
-/** A tool message whose opening came with the history. */
-const loadedTool = (id: string): MessageState | undefined =>
-  loadedTools.has(id)
-    ? { role: 'tool', turnId: loadedTools.get(id) }
-    : undefined;
 
 /** Follows the frames of one connection. */
 export function observeChatStream(initial: ChatTurnContext) {
@@ -542,17 +519,18 @@ export function observeChatStream(initial: ChatTurnContext) {
   let messageId: string | undefined;
   let ended = false;
   let stopping = false;
-  let isOther = false;
-  // Where the history was, until a stream that repeats its messages is there.
-  let ahead:
-    | { id: string; turnId?: string; requestId?: string; run: LoadedTurn[] }
-    | undefined;
 
   const emit = (step: ChatStep, properties: StepProperties = {}) =>
+    // A message of an unknown request must not take the one asked for.
     send(
       step,
-      isOther ? { chatId: initial.chatId } : { ...initial, requestId },
-      { turn_id: turnId, ...properties }
+      requestId || !initial.requestId
+        ? { ...initial, requestId }
+        : { chatId: initial.chatId },
+      {
+        turn_id: turnId,
+        ...properties,
+      }
     );
   const once = (step: ChatStep, key: string, properties: StepProperties) => {
     const id = `${step}:${key}`;
@@ -560,10 +538,11 @@ export function observeChatStream(initial: ChatTurnContext) {
     remember(recorded, id, true);
     emit(step, properties);
   };
-  const follow = (nextTurn?: string) => {
-    if (!nextTurn) return;
-    turnId = nextTurn;
-    requestId = turnRequests.get(nextTurn) ?? requestId;
+  const follow = (id: string, parentId?: string, nextTurn?: string) => {
+    turnId = nextTurn ?? turnId;
+    // A turn nobody linked belongs to the request that opened the stream.
+    if (turnId && turnRequests.has(turnId))
+      requestId = streamedRequest(id, parentId, turnId);
   };
 
   const end = (
@@ -573,24 +552,8 @@ export function observeChatStream(initial: ChatTurnContext) {
     if (ended) return;
     ended = true;
     const result = { outcome, error_code: errorCode };
-    if (ahead) {
-      // What was repeated so far can tell whose the loaded messages are.
-      linkChatRun(ahead.run);
-      messageId = ahead.id;
-      ({ turnId, requestId } = ahead);
-      isOther = others.has(messageId);
-    }
-    messageId ??= (requestId && lastMessages.get(requestId)) || undefined;
+    messageId ??= requestId && lastMessages.get(requestId);
     turnId ??= messageId && messages.get(messageId)?.turnId;
-    // A stream that only repeats the end of a loaded answer.
-    const settled = turnId && turnRequests.get(turnId);
-    if (
-      !requestId &&
-      messageId &&
-      settled &&
-      (claimed.has(messageId) || messageId === turnId)
-    )
-      requestId = settled;
     endRun(turnId, result);
     // The history may have ended it, or this stream repeats an ended one.
     if (endAttempt(requestId ?? messageId))
@@ -599,18 +562,8 @@ export function observeChatStream(initial: ChatTurnContext) {
 
   const read = (response: ChatResponse) => {
     if (response.response_type === 'bos') {
+      const parentId = response.parentId ?? messageId ?? '';
       messageId = response.id;
-      isOther = false;
-      if (
-        response.id === ahead?.id ||
-        !ahead?.run.some(
-          turn =>
-            turn.turnId === response.id ||
-            turn.messages.includes(response.id) ||
-            turn.tools?.includes(response.id)
-        )
-      )
-        ahead = undefined;
       if (response.role === 'user') {
         requestId =
           turnRequests.get(response.id) ??
@@ -623,33 +576,21 @@ export function observeChatStream(initial: ChatTurnContext) {
         });
         // Sent while the run was answering: what follows answers this message.
         addToRun(response.attrs?.turn_id, response.id);
-        if (response.attrs?.turn_id && response.attrs.turn_id !== response.id)
-          passOver(response.parentId);
       } else {
         // The opening frame of an added message can be missed while disconnected.
         if (response.parentId && turnRequests.has(response.parentId))
           addToRun(response.attrs?.turn_id, response.parentId);
+        // The branch tells which message of a run is answered.
+        const turn =
+          messages.get(response.id)?.turnId ??
+          (turnRequests.has(parentId)
+            ? parentId
+            : messages.get(parentId)?.turnId);
         follow(
-          openedTurn(response.id, response.parentId, response.attrs?.turn_id)
+          response.id,
+          parentId,
+          turn ?? answeredTurn(response.attrs?.turn_id)
         );
-        // Another page can answer the same message again after this one ended.
-        const last = requestId ? lastMessages.get(requestId) : undefined;
-        isOther =
-          others.has(response.id) ||
-          (!messages.has(response.id) &&
-            !claimed.has(response.id) &&
-            (others.has(response.parentId ?? '') ||
-              Boolean(
-                requestId &&
-                last !== undefined &&
-                last !== response.id &&
-                !open.has(requestId) &&
-                response.parentId === turnId
-              )));
-        if (isOther) {
-          remember(others, response.id, true);
-          requestId = undefined;
-        }
         if (response.role === 'assistant' && requestId)
           remember(lastMessages, requestId, response.id);
       }
@@ -666,14 +607,11 @@ export function observeChatStream(initial: ChatTurnContext) {
       const id = response.id ?? messageId;
       messageId ??= id;
       // Without its opening frame a message was already partly shown, so its
-      // first text cannot be told apart from a continuation. A tool only has
-      // its status, which is as good without that frame.
-      const state = id ? (messages.get(id) ?? loadedTool(id)) : undefined;
+      // first text cannot be told apart from a continuation.
+      const state = id ? messages.get(id) : undefined;
       if (!id || !state) return;
-      follow(state.turnId);
-      isOther = others.has(id);
-      if (isOther) requestId = undefined;
-      if (!messages.has(id)) remember(messages, id, { ...state, requestId });
+      follow(id, id, state.turnId);
+      state.requestId ??= requestId;
       const { message, attrs } = response;
       state.phase =
         attrs?.answer_phase ?? attrs?.context?.answer_phase ?? state.phase;
@@ -682,7 +620,7 @@ export function observeChatStream(initial: ChatTurnContext) {
         if (call.id && call.function?.name)
           remember(toolNames, call.id, call.function.name);
       }
-      if (state.role === 'assistant') {
+      if (state.role === 'assistant' && !state.fromHistory) {
         if (message?.reasoning_content)
           once('thinking_started', `${requestId}:${turnId ?? id}`, {
             message_id: id,
@@ -721,9 +659,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       messageId ??= id;
       const state = id ? messages.get(id) : undefined;
       if (!id || !state) return;
-      follow(state.turnId);
-      isOther = others.has(id);
-      if (isOther) requestId = undefined;
+      follow(id, id, state.turnId);
       if (
         state.role === 'assistant' &&
         state.textAt &&
@@ -761,10 +697,10 @@ export function observeChatStream(initial: ChatTurnContext) {
       messageId &&
       response.id &&
       response.id !== messageId;
-    const current = { requestId, turnId, isOther };
+    const current = { requestId, turnId };
     read(response);
     // A background tool can finish while a later message is being answered.
-    if (aside) ({ requestId, turnId, isOther } = current);
+    if (aside) ({ requestId, turnId } = current);
   };
 
   return {
@@ -777,44 +713,40 @@ export function observeChatStream(initial: ChatTurnContext) {
     loaded: (message: {
       id: string;
       role?: string;
-      /** The branch the message was loaded with. */
-      run?: LoadedTurn[];
       turnId?: string;
       phase?: MessageState['phase'];
       hasToolCalls: boolean;
       hasText: boolean;
-    }) => {
-      const { id, hasText } = message;
-      messageId = id;
-      turnId = messages.get(id)?.turnId ?? message.turnId;
-      if (followed) follow(turnId);
-      ahead = { id, turnId, requestId, run: message.run ?? [] };
-      if (!followed) return;
-      if (message.role && message.role !== 'assistant') return;
-      if (requestId) remember(lastMessages, requestId, id);
-      const state: MessageState = {
-        role: 'assistant',
-        requestId,
-        ...messages.get(id),
-        turnId,
-      };
-      state.phase = message.phase ?? state.phase;
-      state.hasToolCalls ||= message.hasToolCalls;
-      if (hasText) state.textAt ??= now();
-      remember(messages, id, state);
-      if (state.textAt && state.phase === 'answer')
-        once('final_started', id, {
-          message_id: id,
-          occurred_at: state.textAt,
-        });
-    },
-    frame: (response: ChatResponse) => {
-      try {
-        frame(response);
-      } catch (error) {
-        console.error('Unable to record a chat step', error);
-      }
-    },
+    }) =>
+      guarded(() => {
+        const { id, hasText } = message;
+        messageId = id;
+        follow(id, id, messages.get(id)?.turnId ?? message.turnId);
+        if (message.role && message.role !== 'assistant') return;
+        const sentHere =
+          requestId === initial.requestId
+            ? followed
+            : Boolean(requestId && requests.has(requestId));
+        if (!sentHere) return;
+        if (requestId) remember(lastMessages, requestId, id);
+        const state: MessageState = {
+          role: 'assistant',
+          ...messages.get(id),
+          requestId,
+          turnId,
+          fromHistory: false,
+        };
+        state.phase = message.phase ?? state.phase;
+        state.hasToolCalls ||= message.hasToolCalls;
+        if (hasText) state.textAt ??= now();
+        remember(messages, id, state);
+        if (state.textAt && state.phase === 'answer')
+          once('final_started', id, {
+            message_id: id,
+            occurred_at: state.textAt,
+          });
+      }),
+    frame: (response: ChatResponse) => guarded(() => frame(response)),
     /** The user stops the turn, which also closes its connection. */
     cancel: async (stop: () => Promise<void>) => {
       stopping = true;
@@ -824,7 +756,7 @@ export function observeChatStream(initial: ChatTurnContext) {
         stopping = false;
         throw error;
       }
-      end('cancelled');
+      guarded(() => end('cancelled'));
     },
     /** The request goes out and its stream starts to connect. */
     requested: (approval = false) => {

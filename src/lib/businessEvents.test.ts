@@ -432,7 +432,7 @@ test('an answer that arrives after the failure keeps the failure', () => {
   recordChatStep('turn_ended', { requestId: 'r' }, { outcome: 'failed' });
   const page = loadedPage(
     ['u', 'user', undefined, { client_request_id: 'r' }],
-    ['a', 'assistant', 'u', { turn_id: 'u' }]
+    ['a', 'assistant', 'u', { turn_id: 'u', turn_run_id: 'r' }]
   );
   reconcileChatHistory('conv', page);
   reconcileChatHistory('conv', page);

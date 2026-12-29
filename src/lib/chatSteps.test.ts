@@ -1019,7 +1019,6 @@ describe('a stream that stops', () => {
     stream.loaded({
       id,
       role,
-      run,
       turnId: run[run.length - 1].turnId,
       hasToolCalls: false,
       hasText: false,
@@ -1048,43 +1047,140 @@ describe('a stream that stops', () => {
       ['r1', 'u1', 'u1'],
     ]);
   });
+});
 
-  it('learns from the repeated part whose answer comes before the added message', async () => {
-    send(1, 'u1');
-    linkChatRun([{ turnId: 'u1', messages: ['a1'], complete: true }]);
-    settleChatTurn(
-      { requestId: 'r1' },
-      { turnId: 'u1', messageId: 'a1', outcome: 'success', hasAnswer: true }
-    );
-    capture.mockClear();
-    send(2, 'u1', 'regenerate');
-    send(3, 'u3');
-    const run = [
-      { turnId: 'u1', messages: ['p2'], complete: true },
-      { turnId: 'u3', messages: [], complete: true },
-    ];
-    expect(
-      await stop('r3', 'u3', 'user', run, [bos('p2', 'assistant', 'u1')])
-    ).toEqual([
-      ['r2', 'u1', 'p2'],
-      ['r3', 'u3', 'u3'],
-    ]);
+it('a reply made elsewhere is not of the request still waiting', () => {
+  const reply = (id: string, run?: string) => ({
+    response_type: 'bos',
+    role: 'assistant',
+    id,
+    parentId: 'u1',
+    attrs: { turn_id: 'u1', turn_run_id: run },
   });
+  const loaded = (id: string, startedBy?: string) => [
+    { turnId: 'u1', startedBy, complete: true, messages: [id] },
+  ];
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  linkChatTurn('u1', 'r1');
+  // Another run began it.
+  expect(settledChatRequest(loaded('b1', 'elsewhere'), true)).toBe(undefined);
+  // This request already has a reply.
+  frames(observeChatStream({ requestId: 'r1' }), [reply('a1')]);
+  expect(settledChatRequest(loaded('b2'), true)).toBe(undefined);
+  const stream = observeChatStream({ requestId: 'r1', clickEventId: 'c1' });
+  frames(stream, [
+    reply('b3', 'elsewhere'),
+    { response_type: 'delta', id: 'b3', message: { content: 'Hi' } },
+    { response_type: 'eos', id: 'b3' },
+  ]);
+  const last = steps().at(-1)!;
+  expect(last.step).toBe('final_ended');
+  expect(last.message_id).toBe('b3');
+  expect(last.request_id).toBe(undefined);
+  expect(capture.mock.calls.at(-1)?.[2]?.parentEventId).toBe(null);
+});
 
-  it('keeps its request after repeating an answer made elsewhere', async () => {
-    send(1, 'u1');
-    frames(observeChatStream({ requestId: 'r1' }), [
-      bos('a1', 'assistant', 'u1'),
-      { response_type: 'done' },
-    ]);
-    capture.mockClear();
-    send(2, 'u2');
-    const run = [
-      { turnId: 'u1', messages: ['x1'], complete: true },
-      { turnId: 'u2', messages: ['p2'], complete: true },
-    ];
-    expect(
-      await stop('r2', 'p2', 'assistant', run, [bos('x1', 'assistant', 'u1')])
-    ).toEqual([['r2', 'u2', 'p2']]);
+it('a partly loaded branch keeps the message a reply was recorded under', () => {
+  for (const [turn, request] of [
+    ['u1', 'r1'],
+    ['u2', 'r2'],
+  ]) {
+    recordChatStep('loading', { requestId: request });
+    linkChatTurn(turn, request);
+  }
+  const attrs = { turn_id: 'u1', answer_phase: 'answer' };
+  const stream = observeChatStream({ requestId: 'r1' });
+  frames(stream, [
+    {
+      response_type: 'bos',
+      role: 'user',
+      id: 'u2',
+      attrs: { turn_id: 'u1', client_request_id: 'r2' },
+    },
+    {
+      response_type: 'bos',
+      role: 'assistant',
+      id: 'a2',
+      parentId: 'u2',
+      attrs,
+    },
+  ]);
+  linkChatRun([{ turnId: 'u1', messages: ['a2'] }]);
+  frames(stream, [
+    { response_type: 'delta', id: 'a2', message: { content: 'Hi' }, attrs },
+  ]);
+  const last = steps().at(-1)!;
+  expect(last.step).toBe('final_started');
+  expect(last.request_id).toBe('r2');
+  expect(last.turn_id).toBe('u2');
+});
+
+it('replayed text of an earlier loaded message is not timed', () => {
+  recordChatStep('loading', { requestId: 'r1' });
+  recordChatStep('loading', { requestId: 'r2' });
+  linkChatTurn('u1', 'r1');
+  linkChatTurn('u2', 'r2');
+  linkChatRun([
+    { turnId: 'u1', complete: true, messages: ['a1'] },
+    { turnId: 'u2', complete: true, messages: [] },
+  ]);
+  const stream = observeChatStream({ requestId: 'r2' });
+  stream.loaded({
+    id: 'u2',
+    role: 'user',
+    turnId: 'u2',
+    hasToolCalls: false,
+    hasText: true,
   });
+  frames(stream, [
+    {
+      response_type: 'delta',
+      id: 'a1',
+      message: { content: 'Hi' },
+      attrs: { answer_phase: 'answer' },
+    },
+    { response_type: 'eos', id: 'a1' },
+  ]);
+  expect(names()).not.toContain('final_started');
+});
+
+it('resuming at a tool does not take it for the answer', () => {
+  recordChatStep('loading', { requestId: 'r1' });
+  linkChatTurn('u1', 'r1');
+  linkChatRun([
+    { turnId: 'u1', complete: true, messages: ['p1'], tools: ['t1'] },
+  ]);
+  const stream = observeChatStream({ requestId: 'r1' });
+  const tool = {
+    id: 't1',
+    role: 'tool',
+    turnId: 'u1',
+    hasToolCalls: false,
+    hasText: true,
+  };
+  stream.loaded({ ...tool, phase: 'answer' });
+  frames(stream, [{ response_type: 'eos', id: 't1' }]);
+  expect(names()).not.toContain('final_started');
+});
+
+it('a retry does not take the failed reply it replaces', () => {
+  recordChatStep('loading', { requestId: 'r1', trigger: 'retry' });
+  linkChatTurn('u1', 'r1');
+  linkChatRun([{ turnId: 'u1', complete: true, messages: ['old'] }]);
+  observeChatStream({ requestId: 'r1' }).failed('x');
+  const last = steps().at(-1)!;
+  expect(last.step).toBe('turn_ended');
+  expect(last.message_id).toBe(undefined);
+});
+
+it('a step that cannot be recorded does not break the chat', () => {
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const stream = observeChatStream({ requestId: 'r1' });
+  capture.mockImplementation(() => {
+    throw new Error('broken');
+  });
+  frames(stream, [user, { response_type: 'done' }]);
+  capture.mockReset();
+  expect(log).toHaveBeenCalledTimes(2);
+  log.mockRestore();
 });
