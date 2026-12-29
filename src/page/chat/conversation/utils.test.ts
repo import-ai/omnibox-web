@@ -1034,3 +1034,68 @@ it('keeps an answer started elsewhere apart when joining at its tool', async () 
   ]);
   capture.mockRestore();
 });
+
+it.each(['t2', 'u2'] as const)(
+  'stopping after a late tool result ends the message on screen too (%s)',
+  async leaf => {
+    resetChatSteps();
+    const capture = jest.spyOn(atomicEvents, 'captureAtomic');
+    for (const n of [1, 2]) {
+      recordChatStep('loading', { requestId: `r${n}`, clickEventId: `c${n}` });
+      linkChatTurn(`u${n}`, `r${n}`);
+    }
+    const attrs = { turn_id: 'u1' };
+    const row = (id: string, role: string, parent_id = '') =>
+      ({
+        id,
+        parent_id,
+        message: { role, content: '' },
+        attrs,
+      }) as unknown as MessageDetail;
+    const mapping = {
+      u1: row('u1', 'user'),
+      p1: row('p1', 'assistant', 'u1'),
+      t1: row('t1', 'tool', 'p1'),
+      u2: row('u2', 'user', 't1'),
+      p2: row('p2', 'assistant', 'u2'),
+      t2: row('t2', 'tool', 'p2'),
+    };
+    jest.mocked(createStreamTransport).mockReturnValue({
+      start: jest.fn(),
+      cancel: jest.fn(),
+    } as unknown as ReturnType<typeof createStreamTransport>);
+    const operator = { update: jest.fn() } as unknown as MessageOperator;
+    const resumed = resumeStream('conv', operator, '/resume', '1-20', {
+      requestId: 'r2',
+      leaf: mapping[leaf],
+      mapping,
+    });
+    // The first tool went on in the background.
+    await jest
+      .mocked(createStreamTransport)
+      .mock.calls.at(-1)![2](
+        JSON.stringify({
+          response_type: 'delta',
+          id: 't1',
+          message: { tool_call_id: 'call' },
+          attrs: { tool_call: { status: 'success' } },
+        })
+      );
+    await resumed.cancel();
+    expect(
+      capture.mock.calls
+        .map(([, props]) => props as Record<string, unknown>)
+        .filter(item => item.step === 'turn_ended')
+        .map(item => [
+          item.request_id,
+          item.turn_id,
+          item.message_id,
+          item.outcome,
+        ])
+    ).toEqual([
+      ['r1', 'u1', 'p1', 'cancelled'],
+      ['r2', 'u2', leaf, 'cancelled'],
+    ]);
+    capture.mockRestore();
+  }
+);

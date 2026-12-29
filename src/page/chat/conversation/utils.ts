@@ -633,9 +633,10 @@ export function resumeStream(
     ...active,
     ...(context.requestId && { requestId: known }),
   });
-  if (leaf?.message.role === OpenAIMessageRole.ASSISTANT)
+  if (leaf)
     observer.loaded({
       id: leaf.id,
+      role: leaf.message.role,
       turnId: turn?.turnId,
       phase: leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase,
       hasToolCalls: Boolean(leaf.message.tool_calls?.length),

@@ -801,48 +801,60 @@ it('a stream repeating only the end of a loaded answer adds nothing', () => {
 });
 
 it('records the status of a tool that the history had opened', () => {
-  const row = (id: string, role: string, parent_id?: string, more = {}) => ({
-    id,
-    parent_id,
-    message: { role },
-    attrs: { turn_id: 'u1' },
-    ...more,
-  });
-  const tool = (status: string) => ({
-    response_type: 'delta',
-    id: 't1',
-    message: { tool_call_id: 'call' },
-    attrs: { tool_call: { status } },
-  });
-  const mapping = {
-    u1: row('u1', 'user'),
-    p1: row('p1', 'assistant', 'u1', {
-      tool_call_summaries: [{ id: 'call', name: 'web_search' }],
-    }),
-  };
-  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
-  linkChatTurn('u1', 'r1');
-  linkChatRun(loadedChatRun(row('t1', 'tool', 'p1'), mapping));
-  // The history alone does not tell when the tool started.
-  expect(names()).toEqual(['loading']);
-  frames(observeChatStream({ requestId: 'r1' }), [
-    tool('running'),
-    tool('success'),
-  ]);
-  expect(
-    steps()
-      .slice(1)
-      .map(item => [
-        item.step,
-        item.request_id,
-        item.turn_id,
-        item.message_id,
-        item.tool_name,
-      ])
-  ).toEqual([
-    ['tool_started', 'r1', 'u1', 't1', 'web_search'],
-    ['tool_ended', 'r1', 'u1', 't1', 'web_search'],
-  ]);
+  for (const calls of [
+    { tool_call_summaries: [{ id: 'call', name: 'web_search' }] },
+    {
+      message: {
+        role: 'assistant',
+        tool_calls: [{ id: 'call', function: { name: 'web_search' } }],
+      },
+    },
+  ]) {
+    resetChatSteps();
+    capture.mockClear();
+    const row = (id: string, role: string, parent_id?: string, more = {}) => ({
+      id,
+      parent_id,
+      message: { role },
+      attrs: { turn_id: 'u1' },
+      ...more,
+    });
+    const tool = (status: string) => ({
+      response_type: 'delta',
+      id: 't1',
+      message: { tool_call_id: 'call' },
+      attrs: { tool_call: { status } },
+    });
+    const mapping = {
+      u1: row('u1', 'user'),
+      p1: row('p1', 'assistant', 'u1', {
+        ...calls,
+      }),
+    };
+    recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+    linkChatTurn('u1', 'r1');
+    linkChatRun(loadedChatRun(row('t1', 'tool', 'p1'), mapping));
+    // The history alone does not tell when the tool started.
+    expect(names()).toEqual(['loading']);
+    frames(observeChatStream({ requestId: 'r1' }), [
+      tool('running'),
+      tool('success'),
+    ]);
+    expect(
+      steps()
+        .slice(1)
+        .map(item => [
+          item.step,
+          item.request_id,
+          item.turn_id,
+          item.message_id,
+          item.tool_name,
+        ])
+    ).toEqual([
+      ['tool_started', 'r1', 'u1', 't1', 'web_search'],
+      ['tool_ended', 'r1', 'u1', 't1', 'web_search'],
+    ]);
+  }
 });
 
 it('a tool finishing in the background does not take over the answer', () => {

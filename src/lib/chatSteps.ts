@@ -745,11 +745,12 @@ export function observeChatStream(initial: ChatTurnContext) {
     /** The request this stream turned out to belong to. */
     requestId: () => requestId,
     /**
-     * The history already loaded the start of this answer, and the stream goes
+     * The history already loaded the start of this message, and the stream goes
      * on after it. Its text was first shown now only if this page sent the turn.
      */
     loaded: (message: {
       id: string;
+      role?: string;
       turnId?: string;
       phase?: MessageState['phase'];
       hasToolCalls: boolean;
@@ -760,6 +761,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       turnId = messages.get(id)?.turnId ?? message.turnId;
       if (!followed) return;
       follow(turnId);
+      if (message.role && message.role !== 'assistant') return;
       if (requestId) remember(lastMessages, requestId, id);
       const state: MessageState = {
         role: 'assistant',
