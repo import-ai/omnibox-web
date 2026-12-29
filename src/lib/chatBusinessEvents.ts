@@ -201,26 +201,28 @@ export function reconcileChatHistory(
     chatId: conversation,
     clickEventId: attempt.clickEventId ?? attempt.fields.click_event_id,
   });
-  for (const [id, attempt] of waiting) {
-    if (!awaits(id, attempt, turn)) continue;
-    bindChatMessage(id, leaf.id, 'assistant');
-    finishChat(id, outcome, errorCode);
-    settleChatTurn(context(id, attempt), settled);
-  }
-  // An answered approval has no turn of its own above, and a request that was
-  // reported as failed can still have been answered.
   const answered = outcome === 'success' && hasAnswer;
   const requestId =
     settledChatRequest(run, answered) ??
     (answered || chatTurnRequest(turn) !== turn.clientRequestId
       ? undefined
       : turn.clientRequestId);
+  for (const [id, attempt] of waiting) {
+    // A resumed stream can be the only one that showed whose reply this is.
+    if (id !== requestId && !awaits(id, attempt, turn)) continue;
+    bindChatMessage(id, leaf.id, 'assistant');
+    finishChat(id, outcome, errorCode);
+    settleChatTurn(context(id, attempt), settled);
+  }
+  // An answered approval has no turn of its own above, and a request that was
+  // reported as failed can still have been answered.
   if (requestId && !attempts[requestId] && seenChatTurn(requestId))
     settleChatTurn({ requestId, chatId: conversation }, settled);
   // The run also ends the messages it answered before the newest one.
-  for (const earlier of run.slice(0, -1))
+  for (const earlier of run.slice(0, -1)) {
+    const earlierId = settledChatRequest([earlier], true);
     for (const [id, attempt] of waiting) {
-      if (!awaits(id, attempt, earlier)) continue;
+      if (id !== earlierId && !awaits(id, attempt, earlier)) continue;
       const messageId = earlier.messages[0];
       bindChatMessage(id, messageId, 'assistant');
       finishChat(id, outcome, errorCode);
@@ -231,4 +233,5 @@ export function reconcileChatHistory(
         error_code: errorCode,
       });
     }
+  }
 }

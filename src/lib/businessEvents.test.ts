@@ -590,6 +590,53 @@ test.each([
     expect(events()).toHaveLength(2);
   }
 );
+test('the history ends a turn answered again whose replies only a resumed stream showed', () => {
+  const again = (request: string, user: string) => {
+    beginChat(request, 'conv', 'conversation', `p-${request}`);
+    recordChatStep('loading', {
+      requestId: request,
+      trigger: user === 'u1' ? 'regenerate' : 'send',
+    });
+    linkChatTurn(user, request);
+  };
+  again('r1', 'u1');
+  again('r2', 'u2');
+  const attrs = { turn_id: 'u1' };
+  const stream = observeChatStream({ requestId: 'r1', chatId: 'conv' });
+  for (const [id, role, parentId] of [
+    ['p1', 'assistant', 'u1'],
+    ['u2', 'user', 'p1'],
+    ['a2', 'assistant', 'u2'],
+  ])
+    stream.frame({
+      response_type: 'bos',
+      id,
+      role,
+      parentId,
+      attrs,
+    } as ChatResponse);
+  const page = loadedPage(
+    ['u1', 'user'],
+    ['p1', 'assistant', 'u1', attrs],
+    ['u2', 'user', 'p1', attrs],
+    ['a2', 'assistant', 'u2', attrs]
+  );
+  reconcileChatHistory('conv', page);
+  reconcileChatHistory('conv', page);
+  expect(stepsOf('turn_ended').sort()).toEqual([
+    ['r1', 'u1', 'p1'],
+    ['r2', 'u2', 'a2'],
+  ]);
+  expect(
+    events()
+      .slice(2)
+      .map(item => [item.event, item.click_event_id, item.message_id])
+      .sort()
+  ).toEqual([
+    ['ai_conversation_success', 'p-r1', 'p1'],
+    ['ai_conversation_success', 'p-r2', 'a2'],
+  ]);
+});
 test('an old answer loaded after a reload records nothing', () => {
   reconcileChatHistory(
     'conv',

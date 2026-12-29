@@ -44,11 +44,13 @@ const recorded = new Map<string, true>();
 const open = new Map<string, true>();
 // Messages added while a run was answering, by the message that began the run.
 const added = new Map<string, string[]>();
+// The newest reply of a request; empty when its run went on without one.
 const lastMessages = new Map<string, string>();
 // Messages that answer again, from elsewhere, one whose request had ended here.
 const others = new Map<string, true>();
-// Messages the history showed to be of a request, which a stream can repeat.
-const claimed = new Map<string, true>();
+// Messages the history showed to be of a request, which a stream can repeat, by
+// the user message they answer.
+const claimed = new Map<string, string | undefined>();
 
 function remember<V>(map: Map<string, V>, key: string, value: V) {
   map.set(key, value);
@@ -142,6 +144,15 @@ function addToRun(runId: string | undefined, turnId: string) {
 /** A run keeps the turn ID it began with, but answers the newest message. */
 const answeredTurn = (runId?: string) =>
   (runId && added.get(runId)?.at(-1)) || runId;
+
+/** The user message that an already known message answers. */
+const knownTurn = (id: string) => messages.get(id)?.turnId ?? claimed.get(id);
+
+/** The branch tells which message of a run is answered; else it is the newest. */
+const openedTurn = (id: string, parentId = '', runId?: string) =>
+  knownTurn(id) ??
+  (turnRequests.has(parentId) ? parentId : knownTurn(parentId)) ??
+  answeredTurn(runId);
 
 /** A message as the conversation history returns it. */
 interface LoadedMessage {
@@ -239,11 +250,18 @@ const maybeReplaced = (requestId: string, turn: LoadedTurn) =>
   requests.get(requestId)?.trigger === 'regenerate' &&
   !replied(requestId, turn);
 
+/** The next message was added right below this one, so it got no reply. */
+function passOver(turnId?: string) {
+  const requestId = turnId && turnRequests.get(turnId);
+  if (requestId && !lastMessages.has(requestId))
+    remember(lastMessages, requestId, '');
+}
+
 /** The loaded branch is this request's answer. */
 function claim(requestId: string, turn: LoadedTurn) {
   if (turn.messages.length) remember(lastMessages, requestId, turn.messages[0]);
   for (const id of [...turn.messages, ...(turn.tools ?? [])])
-    remember(claimed, id, true);
+    remember(claimed, id, turn.turnId);
 }
 
 /** Restores what the opening frames would have told about a loaded run. */
@@ -290,6 +308,9 @@ export function linkChatRun(run: LoadedTurn[]) {
       ...known.filter(id => !ids.includes(id)),
     ]);
   }
+  for (const turn of run.slice(0, -1))
+    if (turn.complete && !turn.messages.length && ownRequest(turn))
+      passOver(turn.turnId);
   for (const turn of run) {
     const requestId = ownRequest(turn);
     if (!requestId) continue;
@@ -442,7 +463,7 @@ export function settleChatTurn(
     }
   }
   if (outcome === 'success')
-    claim(requestId, turn.loaded ?? { messages: [messageId] });
+    claim(requestId, turn.loaded ?? { turnId, messages: [messageId] });
   const result = { outcome, error_code: turn.errorCode };
   endRun(turnId, result);
   // The history is also refreshed after a stream that ended normally.
@@ -460,7 +481,11 @@ function endRun(newestTurnId: string | undefined, result: StepProperties) {
     send(
       'turn_ended',
       { requestId },
-      { turn_id: turnId, message_id: lastMessages.get(requestId), ...result }
+      {
+        turn_id: turnId,
+        message_id: lastMessages.get(requestId) || undefined,
+        ...result,
+      }
     );
   }
 }
@@ -503,8 +528,12 @@ export function observeChatStream(initial: ChatTurnContext) {
     if (ended) return;
     ended = true;
     const result = { outcome, error_code: errorCode };
-    messageId ??= requestId && lastMessages.get(requestId);
+    messageId ??= (requestId && lastMessages.get(requestId)) || undefined;
     turnId ??= messageId && messages.get(messageId)?.turnId;
+    // A stream that only repeats the end of a loaded answer.
+    const settled = turnId && turnRequests.get(turnId);
+    if (!requestId && messageId && claimed.has(messageId) && settled)
+      requestId = settled;
     endRun(turnId, result);
     // The history may have ended it, or this stream repeats an ended one.
     if (endAttempt(requestId ?? messageId))
@@ -527,16 +556,17 @@ export function observeChatStream(initial: ChatTurnContext) {
         });
         // Sent while the run was answering: what follows answers this message.
         addToRun(response.attrs?.turn_id, response.id);
+        if (response.attrs?.turn_id && response.attrs.turn_id !== response.id)
+          passOver(response.parentId);
       } else {
         // The opening frame of an added message can be missed while disconnected.
         if (response.parentId && turnRequests.has(response.parentId))
           addToRun(response.attrs?.turn_id, response.parentId);
         follow(
-          messages.get(response.id)?.turnId ??
-            answeredTurn(response.attrs?.turn_id)
+          openedTurn(response.id, response.parentId, response.attrs?.turn_id)
         );
         // Another page can answer the same message again after this one ended.
-        const last = requestId && lastMessages.get(requestId);
+        const last = requestId ? lastMessages.get(requestId) : undefined;
         isOther =
           others.has(response.id) ||
           (!messages.has(response.id) &&
@@ -544,7 +574,7 @@ export function observeChatStream(initial: ChatTurnContext) {
             (others.has(response.parentId ?? '') ||
               Boolean(
                 requestId &&
-                last &&
+                last !== undefined &&
                 last !== response.id &&
                 !open.has(requestId) &&
                 response.parentId === turnId

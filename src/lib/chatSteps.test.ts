@@ -2,6 +2,7 @@ import type { ChatResponse } from '@/page/chat/core/types/chatResponse';
 
 import { captureAtomic } from './atomicEvents';
 import {
+  linkChatRun,
   linkChatTurn,
   loadedChatRun,
   observeChatStream,
@@ -665,4 +666,135 @@ it('ends both messages of a run when only its last frame is resumed', () => {
     ['r1', 'u1', undefined],
     ['r2', 'u2', 'a2'],
   ]);
+});
+
+it.each(['history', 'stream'])(
+  'keeps a tool before an added message with its sender (%s)',
+  seen => {
+    for (const n of [1, 2]) {
+      recordChatStep('loading', { requestId: `r${n}`, clickEventId: `c${n}` });
+      linkChatTurn(`u${n}`, `r${n}`);
+    }
+    if (seen === 'history')
+      linkChatRun([
+        { turnId: 'u1', messages: ['p1'], tools: ['t1'], complete: true },
+        { turnId: 'u2', messages: [], complete: true },
+      ]);
+    const attrs = { turn_id: 'u1' };
+    // The added message was already accepted when the run is repeated.
+    const added = { response_type: 'bos', role: 'user', id: 'u2', attrs };
+    const tool = (status: string) => ({
+      response_type: 'delta',
+      id: 't1',
+      message: {},
+      attrs: { tool_call: { status } },
+    });
+    const bos = (id: string, role: string, parentId: string) => ({
+      response_type: 'bos',
+      role,
+      id,
+      parentId,
+      attrs,
+    });
+    frames(observeChatStream({ requestId: 'r2' }), [added]);
+    frames(observeChatStream({ requestId: 'r2' }), [
+      user,
+      bos('p1', 'assistant', 'u1'),
+      bos('t1', 'tool', 'p1'),
+      tool('running'),
+      tool('success'),
+      added,
+      bos('p2', 'assistant', 'u2'),
+      bos('t2', 'tool', 'p2'),
+      bos('a2', 'assistant', 't2'),
+      { response_type: 'delta', id: 'a2', message: { content: 'Hi' } },
+      { response_type: 'eos', id: 'a2' },
+      { response_type: 'done' },
+    ]);
+    const of = (step: string) =>
+      steps()
+        .filter(item => item.step === step)
+        .map(item => [item.request_id, item.turn_id, item.message_id]);
+    expect(of('tool_started')).toEqual([['r1', 'u1', 't1']]);
+    expect(of('tool_ended')).toEqual([['r1', 'u1', 't1']]);
+    expect(of('final_ended')).toEqual([['r2', 'u2', 'a2']]);
+    expect(of('turn_ended')).toEqual([
+      ['r1', 'u1', 'p1'],
+      ['r2', 'u2', 'a2'],
+    ]);
+  }
+);
+
+it('does not give a later answer to a message its run passed over', () => {
+  for (const seen of ['stream', 'history']) {
+    resetChatSteps();
+    capture.mockClear();
+    for (const n of [1, 2]) {
+      recordChatStep('loading', { requestId: `r${n}`, clickEventId: `c${n}` });
+      linkChatTurn(`u${n}`, `r${n}`);
+    }
+    const attrs = { turn_id: 'u1' };
+    const bos = (id: string, role: string, parentId: string) => ({
+      response_type: 'bos',
+      role,
+      id,
+      parentId,
+      attrs,
+    });
+    // Nothing was answered between both messages.
+    if (seen === 'history')
+      linkChatRun([
+        { turnId: 'u1', messages: [], complete: true },
+        { turnId: 'u2', messages: ['a2'], complete: true },
+      ]);
+    frames(observeChatStream({ requestId: 'r2' }), [
+      ...(seen === 'stream' ? [user, bos('u2', 'user', 'u1')] : []),
+      bos('a2', 'assistant', 'u2'),
+      { response_type: 'done' },
+    ]);
+    const ended = () =>
+      steps()
+        .filter(item => item.step === 'turn_ended')
+        .map(item => [item.request_id, item.turn_id, item.message_id]);
+    const both = [
+      ['r1', 'u1', undefined],
+      ['r2', 'u2', 'a2'],
+    ];
+    expect(ended()).toEqual(both);
+    // Another page answers the first message again.
+    frames(observeChatStream({}), [
+      bos('a3', 'assistant', 'u1'),
+      { response_type: 'delta', id: 'a3', message: { content: 'Hi' } },
+      { response_type: 'eos', id: 'a3' },
+      { response_type: 'done' },
+    ]);
+    expect(ended()).toEqual([...both, [undefined, 'u1', 'a3']]);
+    expect(
+      steps()
+        .filter(item => item.step === 'final_ended')
+        .map(item => item.request_id)
+    ).toEqual([undefined]);
+  }
+});
+
+it('a stream repeating only the end of a loaded answer adds nothing', () => {
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  linkChatTurn('u1', 'r1');
+  const loaded = { turnId: 'u1', messages: ['a1'], complete: true };
+  linkChatRun([loaded]);
+  settleChatTurn(
+    { requestId: 'r1' },
+    {
+      turnId: 'u1',
+      messageId: 'a1',
+      outcome: 'success',
+      hasAnswer: true,
+      loaded,
+    }
+  );
+  const count = steps().length;
+  const again = observeChatStream({});
+  again.loaded({ id: 'a1', turnId: 'u1', hasToolCalls: false, hasText: true });
+  frames(again, [{ response_type: 'done' }]);
+  expect(steps()).toHaveLength(count);
 });
