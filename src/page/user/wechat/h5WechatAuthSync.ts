@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import { useEffect, useRef } from 'react';
 
 import { BIND_CHECK_INTERVAL } from '@/const';
@@ -24,6 +25,7 @@ interface WechatCheckResponse {
     id: string;
     access_token: string;
     is_new_user?: boolean;
+    registration_reported?: boolean;
   };
 }
 
@@ -173,6 +175,9 @@ export async function prepareH5WechatOAuthState(
     headers,
     params: {
       source: 'h5',
+      ...(posthog.__loaded && !posthog.has_opted_out_capturing()
+        ? { report_registration: 'server' }
+        : {}),
       invite_code: code,
       invite_source: source,
       device_token: deviceToken,
