@@ -51,6 +51,9 @@ const others = new Map<string, true>();
 // Messages the history showed to be of a request, which a stream can repeat, by
 // the user message they answer.
 const claimed = new Map<string, string | undefined>();
+// Tool messages the history loaded, by the user message they answer. A stream
+// can go on with their status without opening them again.
+const loadedTools = new Map<string, string | undefined>();
 
 function remember<V>(map: Map<string, V>, key: string, value: V) {
   map.set(key, value);
@@ -80,6 +83,7 @@ export function resetChatSteps() {
     lastMessages,
     others,
     claimed,
+    loadedTools,
   ])
     map.clear();
 }
@@ -158,7 +162,12 @@ const openedTurn = (id: string, parentId = '', runId?: string) =>
 interface LoadedMessage {
   id: string;
   parent_id?: string;
-  message: { role: string };
+  message: {
+    role: string;
+    tool_calls?: { id?: string; function?: { name?: string } }[];
+  };
+  /** What the history keeps of the tool calls of a finished message. */
+  tool_call_summaries?: { id?: string; name?: string }[];
   attrs?: {
     turn_id?: string;
     turn_run_id?: string;
@@ -176,7 +185,20 @@ export interface LoadedTurn {
   complete?: boolean;
   messages: string[];
   tools?: string[];
+  /** The names of the tools called, by call ID. */
+  calls?: [string, string][];
 }
+
+const toolCalls = (loaded?: LoadedMessage) =>
+  [
+    ...(loaded?.tool_call_summaries ?? []),
+    ...(loaded?.message.tool_calls ?? []).map(({ id, function: called }) => ({
+      id,
+      name: called?.name,
+    })),
+  ].flatMap(({ id, name }): [string, string][] =>
+    id && name ? [[id, name]] : []
+  );
 
 /**
  * The user messages answered by the run of a loaded message, oldest first. The
@@ -193,6 +215,7 @@ export function loadedChatRun(
   const seen = new Set<string>();
   let messages: string[] = [];
   let tools: string[] = [];
+  let calls: [string, string][] = [];
   let id: string | undefined = leaf.id;
   while (id && !seen.has(id)) {
     seen.add(id);
@@ -212,12 +235,15 @@ export function loadedChatRun(
         complete: true,
         messages,
         tools,
+        calls,
       });
       messages = [];
       tools = [];
+      calls = [];
       if (!runId || id === runId) break;
     } else if (!loaded || loaded.message.role === 'assistant') {
       messages.push(id);
+      calls.push(...toolCalls(loaded));
     } else tools.push(id);
     id = loaded?.parent_id;
   }
@@ -225,7 +251,13 @@ export function loadedChatRun(
   // The page may not reach the message that began the run.
   const turnId = turns.length ? runId : answeredTurn(runId);
   return [
-    { turnId, startedBy: turnId === runId ? startedBy : undefined, messages },
+    {
+      turnId,
+      startedBy: turnId === runId ? startedBy : undefined,
+      messages,
+      tools,
+      calls,
+    },
     ...turns,
   ];
 }
@@ -233,10 +265,9 @@ export function loadedChatRun(
 /** Whether a loaded turn holds a reply known to be of this request. */
 const replied = (requestId: string, turn: LoadedTurn) =>
   turn.startedBy === requestId ||
-  turn.messages.some(
-    id =>
-      id === lastMessages.get(requestId) ||
-      messages.get(id)?.requestId === requestId
+  turn.messages.includes(lastMessages.get(requestId) ?? '') ||
+  [...turn.messages, ...(turn.tools ?? [])].some(
+    id => messages.get(id)?.requestId === requestId
   );
 
 /** The same message was answered again, and this request's reply is not here. */
@@ -266,6 +297,10 @@ function claim(requestId: string, turn: LoadedTurn) {
 
 /** Restores what the opening frames would have told about a loaded run. */
 export function linkChatRun(run: LoadedTurn[]) {
+  for (const { turnId, tools, calls } of run) {
+    for (const id of tools ?? []) remember(loadedTools, id, turnId);
+    for (const [id, name] of calls ?? []) remember(toolNames, id, name);
+  }
   for (const { turnId, clientRequestId } of run)
     if (turnId && !turnRequests.has(turnId))
       linkChatTurn(turnId, clientRequestId);
@@ -282,7 +317,7 @@ export function linkChatRun(run: LoadedTurn[]) {
   for (const turn of run) {
     const requestId = ownRequest(turn);
     if (!requestId) continue;
-    for (const id of turn.messages) {
+    for (const id of [...turn.messages, ...(turn.tools ?? [])]) {
       const state = messages.get(id);
       if (!state || state.turnId === turn.turnId) continue;
       if (state.requestId && lastMessages.get(state.requestId) === id)
@@ -490,6 +525,12 @@ function endRun(newestTurnId: string | undefined, result: StepProperties) {
   }
 }
 
+/** A tool message whose opening came with the history. */
+const loadedTool = (id: string): MessageState | undefined =>
+  loadedTools.has(id)
+    ? { role: 'tool', turnId: loadedTools.get(id) }
+    : undefined;
+
 /** Follows the frames of one connection. */
 export function observeChatStream(initial: ChatTurnContext) {
   const followed = Boolean(
@@ -540,7 +581,7 @@ export function observeChatStream(initial: ChatTurnContext) {
       emit('turn_ended', { message_id: messageId, ...result });
   };
 
-  const frame = (response: ChatResponse) => {
+  const read = (response: ChatResponse) => {
     if (response.response_type === 'bos') {
       messageId = response.id;
       isOther = false;
@@ -599,12 +640,14 @@ export function observeChatStream(initial: ChatTurnContext) {
       const id = response.id ?? messageId;
       messageId ??= id;
       // Without its opening frame a message was already partly shown, so its
-      // first text cannot be told apart from a continuation.
-      const state = id ? messages.get(id) : undefined;
+      // first text cannot be told apart from a continuation. A tool only has
+      // its status, which is as good without that frame.
+      const state = id ? (messages.get(id) ?? loadedTool(id)) : undefined;
       if (!id || !state) return;
       follow(state.turnId);
       isOther = others.has(id);
       if (isOther) requestId = undefined;
+      if (!messages.has(id)) remember(messages, id, { ...state, requestId });
       const { message, attrs } = response;
       state.phase =
         attrs?.answer_phase ?? attrs?.context?.answer_phase ?? state.phase;
@@ -683,6 +726,19 @@ export function observeChatStream(initial: ChatTurnContext) {
         response.response_type === 'error' ? response.code : undefined
       );
     }
+  };
+
+  const frame = (response: ChatResponse) => {
+    const aside =
+      (response.response_type === 'delta' ||
+        response.response_type === 'eos') &&
+      messageId &&
+      response.id &&
+      response.id !== messageId;
+    const current = { requestId, turnId, isOther };
+    read(response);
+    // A background tool can finish while a later message is being answered.
+    if (aside) ({ requestId, turnId, isOther } = current);
   };
 
   return {

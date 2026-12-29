@@ -10,6 +10,7 @@ import {
   recordChatStep,
   resetChatSteps,
   settleChatTurn,
+  settledChatRequest,
 } from './chatSteps';
 
 jest.mock('./atomicEvents', () => ({ captureAtomic: jest.fn() }));
@@ -797,4 +798,181 @@ it('a stream repeating only the end of a loaded answer adds nothing', () => {
   again.loaded({ id: 'a1', turnId: 'u1', hasToolCalls: false, hasText: true });
   frames(again, [{ response_type: 'done' }]);
   expect(steps()).toHaveLength(count);
+});
+
+it('records the status of a tool that the history had opened', () => {
+  const row = (id: string, role: string, parent_id?: string, more = {}) => ({
+    id,
+    parent_id,
+    message: { role },
+    attrs: { turn_id: 'u1' },
+    ...more,
+  });
+  const tool = (status: string) => ({
+    response_type: 'delta',
+    id: 't1',
+    message: { tool_call_id: 'call' },
+    attrs: { tool_call: { status } },
+  });
+  const mapping = {
+    u1: row('u1', 'user'),
+    p1: row('p1', 'assistant', 'u1', {
+      tool_call_summaries: [{ id: 'call', name: 'web_search' }],
+    }),
+  };
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  linkChatTurn('u1', 'r1');
+  linkChatRun(loadedChatRun(row('t1', 'tool', 'p1'), mapping));
+  // The history alone does not tell when the tool started.
+  expect(names()).toEqual(['loading']);
+  frames(observeChatStream({ requestId: 'r1' }), [
+    tool('running'),
+    tool('success'),
+  ]);
+  expect(
+    steps()
+      .slice(1)
+      .map(item => [
+        item.step,
+        item.request_id,
+        item.turn_id,
+        item.message_id,
+        item.tool_name,
+      ])
+  ).toEqual([
+    ['tool_started', 'r1', 'u1', 't1', 'web_search'],
+    ['tool_ended', 'r1', 'u1', 't1', 'web_search'],
+  ]);
+});
+
+it('a tool finishing in the background does not take over the answer', () => {
+  for (const n of [1, 2]) {
+    recordChatStep('loading', { requestId: `r${n}`, clickEventId: `c${n}` });
+    linkChatTurn(`u${n}`, `r${n}`);
+  }
+  const attrs = { turn_id: 'u1' };
+  const bos = (id: string, role: string, parentId: string) => ({
+    response_type: 'bos',
+    role,
+    id,
+    parentId,
+    attrs,
+  });
+  const tool = (status: string) => ({
+    response_type: 'delta',
+    id: 't1',
+    message: { tool_call_id: 'call' },
+    attrs: { tool_call: { status } },
+  });
+  const stream = observeChatStream({ requestId: 'r1' });
+  frames(stream, [
+    user,
+    bos('p1', 'assistant', 'u1'),
+    bos('t1', 'tool', 'p1'),
+    tool('running'),
+    bos('u2', 'user', 't1'),
+    bos('a2', 'assistant', 'u2'),
+    tool('success'),
+  ]);
+  expect(stream.requestId()).toBe('r2');
+  stream.frame({ response_type: 'done' } as ChatResponse);
+  const of = (step: string) =>
+    steps()
+      .filter(item => item.step === step)
+      .map(item => [item.request_id, item.turn_id, item.message_id]);
+  expect(of('tool_ended')).toEqual([['r1', 'u1', 't1']]);
+  expect(of('turn_ended')).toEqual([
+    ['r1', 'u1', 'p1'],
+    ['r2', 'u2', 'a2'],
+  ]);
+});
+
+it('moves an open tool to the added message the history shows above it', () => {
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  recordChatStep('loading', { requestId: 'r2', clickEventId: 'c2' });
+  linkChatTurn('u1', 'r1');
+  const tool = (status: string) => ({
+    response_type: 'delta',
+    id: 't2',
+    message: {},
+    attrs: { tool_call: { status } },
+  });
+  // Neither the added message nor its link had arrived.
+  frames(observeChatStream({ requestId: 'r1' }), [
+    start('p2'),
+    start('t2', 'tool'),
+  ]);
+  linkChatTurn('u2', 'r2');
+  linkChatRun([
+    { turnId: 'u1', messages: [], complete: true },
+    { turnId: 'u2', messages: ['p2'], tools: ['t2'], complete: true },
+  ]);
+  frames(observeChatStream({ requestId: 'r2' }), [
+    tool('running'),
+    tool('success'),
+  ]);
+  expect(
+    steps()
+      .filter(item => String(item.step).startsWith('tool_'))
+      .map(item => [item.step, item.request_id, item.turn_id])
+  ).toEqual([
+    ['tool_started', 'r2', 'u2'],
+    ['tool_ended', 'r2', 'u2'],
+  ]);
+});
+
+it('a tool heard from proves that the answer was made again', () => {
+  const old = { turnId: 'u1', messages: ['a1'], complete: true };
+  recordChatStep('loading', { requestId: 'r1', clickEventId: 'c1' });
+  linkChatTurn('u1', 'r1');
+  linkChatRun([old]);
+  recordChatStep('loading', {
+    requestId: 'r2',
+    clickEventId: 'c2',
+    trigger: 'regenerate',
+  });
+  linkChatTurn('u1', 'r2');
+  // The new answer was opened while disconnected.
+  const again = { ...old, messages: ['p2'], tools: ['t2'] };
+  const answered = { ...again, messages: ['a2', 'p2'] };
+  linkChatRun([again]);
+  expect(settledChatRequest([answered], true)).toBeUndefined();
+  observeChatStream({ requestId: 'r2' }).frame({
+    response_type: 'delta',
+    id: 't2',
+    message: {},
+    attrs: { tool_call: { status: 'running' } },
+  } as unknown as ChatResponse);
+  expect(settledChatRequest([answered], true)).toBe('r2');
+});
+
+it('a stream joined at a tool opening keeps the sender the history told', () => {
+  for (const n of [1, 2]) {
+    recordChatStep('loading', { requestId: `r${n}`, clickEventId: `c${n}` });
+    linkChatTurn(`u${n}`, `r${n}`);
+  }
+  linkChatRun([
+    { turnId: 'u1', messages: ['p1'], tools: ['t1'], complete: true },
+    { turnId: 'u2', messages: [], complete: true },
+  ]);
+  frames(observeChatStream({ requestId: 'r2' }), [
+    {
+      response_type: 'bos',
+      role: 'tool',
+      id: 't1',
+      parentId: 'p1',
+      attrs: { turn_id: 'u1' },
+    },
+    {
+      response_type: 'delta',
+      id: 't1',
+      message: {},
+      attrs: { tool_call: { status: 'running' } },
+    },
+  ]);
+  expect(
+    steps()
+      .filter(item => item.step === 'tool_started')
+      .map(item => [item.request_id, item.turn_id])
+  ).toEqual([['r1', 'u1']]);
 });
