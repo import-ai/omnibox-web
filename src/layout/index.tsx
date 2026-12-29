@@ -34,6 +34,7 @@ import {
   markInviteReferralLanding,
   retryPendingInviteRegistration,
 } from '@/page/inviteReferral/registration';
+import { watchInviteActions } from '@/page/inviteReferral/settlement';
 import { useResourceStore } from '@/page/resource/resourceStore';
 import { useSidebarStore } from '@/page/sidebar/store';
 import { getAuthSuccessRedirect } from '@/page/user/authRedirect';
@@ -107,6 +108,9 @@ export default function Layout() {
   const authEpochRef = useRef(0);
   const isMobile = useIsMobile();
   const { config, loading: configLoading } = useConfig();
+  useEffect(() => {
+    if (config.commercial && uid) return watchInviteActions(uid);
+  }, [config.commercial, uid]);
 
   useAuthPageExposure(
     loc.pathname,

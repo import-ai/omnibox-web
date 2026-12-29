@@ -41,6 +41,7 @@ import {
 } from '@/page/chat/core/types/chatResponse.ts';
 import { MessageDetail } from '@/page/chat/core/types/conversation';
 import { cacheMessageDisplayParts } from '@/page/chat/messages/messageDisplayPartsCache';
+import { checkInviteTasks } from '@/page/inviteReferral/settlement';
 
 function getPrivateSearchResources(
   context: IResTypeContext[]
@@ -346,6 +347,9 @@ export function ask(
   // refusals must still reach the caller in that case.
   let serverAccepted = false;
   let assistantId: string | undefined;
+  const inviteUid =
+    typeof window === 'undefined' ? null : window.localStorage.getItem('uid');
+  let stopped = false;
   let streamError = false;
   const analyticsId =
     query.trim() && !tool_call?.decisions?.length
@@ -432,10 +436,14 @@ export function ask(
         (chatResponse.role === 'user' || chatResponse.role === 'assistant')
       )
         bindChatMessage(analyticsId, chatResponse.id, chatResponse.role);
-      if (chatResponse.response_type === 'stopped')
+      if (chatResponse.response_type === 'stopped') {
+        stopped = true;
         finishChat(analyticsId, 'cancelled');
-      if (chatResponse.response_type === 'done' && !streamError)
+      }
+      if (chatResponse.response_type === 'done' && !streamError && !stopped) {
         finishChat(analyticsId, 'success');
+        checkInviteTasks(inviteUid);
+      }
       if (chatResponse.response_type === 'error') {
         finishChat(analyticsId, 'failed', chatResponse.code);
         streamError = true;

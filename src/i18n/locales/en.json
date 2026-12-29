@@ -1925,6 +1925,7 @@
       "expires": "Expires in {{count}} days",
       "completed": "Completed",
       "action": "Start",
+      "granting": "Processing",
       "phoneRequired": "Please bind your phone first"
     },
     "rules": {
@@ -1969,8 +1970,7 @@
       "rewards": "Reward Kibble never expires and does not count toward your subscription allowance. Subscription Kibble is used before reward Kibble.",
       "details": "Kibble and usage history: Settings → Usage",
       "confirm": "Got it",
-      "examples600": "What can 600 Kibble do?\nParse 120 minutes of audio or video\nOr parse 1,500 PDF pages\nOr generate approximately 5.37 million Chinese characters of AI output",
-      "examples1000": "What can 1,000 Kibble do?\nParse 200 minutes of audio or video\nOr parse 2,500 PDF pages\nOr generate approximately 8.96 million Chinese characters of AI output",
+      "examples": "What can {{amount}} Kibble do?\nParse {{minutes}} minutes of audio or video\nOr parse {{pages}} PDF pages\nOr generate approximately {{millions}} million Chinese characters of AI output",
       "label": "View benefits for {{amount}} Kibble"
     }
   },

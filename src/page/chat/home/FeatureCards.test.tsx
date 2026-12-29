@@ -4,8 +4,10 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import { PaywallContext } from '@/components/paywall/paywallContext';
 import { openFilePicker } from '@/lib/openFilePicker';
 import { http } from '@/lib/request';
+import { rememberRequestError } from '@/lib/requestErrorEvent';
 import { trackButtonClick } from '@/lib/trackButtonClick';
 
 import FeatureCards from './FeatureCards';
@@ -102,6 +104,37 @@ describe('FeatureCards', () => {
     expect(trackButtonClick).toHaveBeenCalledWith(
       'chat_file_upload',
       expect.any(Object)
+    );
+  });
+
+  it('links the storage limit dialog to the failed upload request', async () => {
+    const showPaywall = jest.fn();
+    await act(async () =>
+      root.render(
+        <PaywallContext.Provider
+          value={{ request: null, showPaywall, hidePaywall: jest.fn() }}
+        >
+          <FeatureCards />
+        </PaywallContext.Provider>
+      )
+    );
+    const error = { code: 'STORAGE_QUOTA_EXCEEDED' };
+    rememberRequestError(error, 'upload-error');
+    jest.mocked(http.get).mockRejectedValueOnce(error);
+    const input =
+      container.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', {
+      value: [new File(['test'], 'test.txt')],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(showPaywall).toHaveBeenCalledWith(
+      'storage_limit',
+      expect.objectContaining({
+        trigger: 'home_upload',
+        parentEventId: 'upload-error',
+      })
     );
   });
 
