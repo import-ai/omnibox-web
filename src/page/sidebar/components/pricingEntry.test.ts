@@ -1,6 +1,6 @@
 import { NamespaceTier } from '@/interface';
 
-import { getPricingEntryVariant } from './pricingEntry';
+import { canCreateNamespace, getPricingEntryVariant } from './pricingEntry';
 
 describe('getPricingEntryVariant', () => {
   it('uses upgrade for basic spaces and renew for premium spaces', () => {
@@ -24,5 +24,13 @@ describe('getPricingEntryVariant', () => {
   it('does not choose an entry while namespace tier data is unavailable', () => {
     expect(getPricingEntryVariant()).toBeUndefined();
     expect(getPricingEntryVariant({})).toBeUndefined();
+  });
+});
+
+describe('canCreateNamespace', () => {
+  it('keeps free creation but hides purchases and waits for configuration', () => {
+    expect(canCreateNamespace(false)).toBe(true);
+    expect(canCreateNamespace(true)).toBe(false);
+    expect(canCreateNamespace(undefined)).toBe(false);
   });
 });
