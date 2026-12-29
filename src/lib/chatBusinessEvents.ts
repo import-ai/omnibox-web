@@ -195,8 +195,10 @@ export function reconcileChatHistory(
         : 'success';
   const phase = leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase;
   const isAnswer = phase !== 'process' && !leaf.message.tool_calls?.length;
-  // Text before a tool call is complete on its own, but the turn goes on.
-  if (outcome === 'success' && !isAnswer) return;
+  const isPaused = Boolean(leaf.attrs?.tool_call?.interrupts?.length);
+  // Text before a tool call is complete on its own, but the turn goes on
+  // unless the tool waits for an approval.
+  if (outcome === 'success' && !isAnswer && !isPaused) return;
   const hasAnswer = isAnswer && Boolean(leaf.message.content?.trim());
   const errorCode = outcome === 'failed' ? leaf.attrs?.error_code : undefined;
   const run = loadedChatRun(leaf, page.mapping);
@@ -220,7 +222,7 @@ export function reconcileChatHistory(
   });
   const answered = outcome === 'success' && hasAnswer;
   const isOld = (id: string) =>
-    outcome !== 'success' && isRetriedReply(turn, id);
+    (outcome !== 'success' || isPaused) && isRetriedReply(turn, id);
   const told =
     settledChatRequest(run, answered) ??
     (answered || chatTurnRequest(turn) !== turn.clientRequestId

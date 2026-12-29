@@ -282,6 +282,43 @@ test('text before a tool call does not finish the turn', () => {
   ]);
   expect(events()).toHaveLength(2);
 });
+test('the history finishes a turn that waits for an approval', () => {
+  beginChat('r', 'conv', 'conversation', 'p');
+  recordChatStep('loading', { requestId: 'r', clickEventId: 'p' });
+  bindChatMessage('r', 'u', 'user');
+  const page = loadedPage(
+    ['u', 'user'],
+    [
+      'a',
+      'assistant',
+      'u',
+      { turn_id: 'u', tool_call: { interrupts: [{ name: 'x', args: {} }] } },
+    ]
+  );
+  page.mapping.a.message.tool_calls = [
+    { id: 't', type: 'function', function: { name: 'x', arguments: '{}' } },
+  ];
+  reconcileChatHistory('conv', page);
+  reconcileChatHistory('conv', page);
+  expect(steps().map(item => item.step)).toEqual(['loading', 'turn_ended']);
+  expect(steps()[1]).toMatchObject({ outcome: 'success', message_id: 'a' });
+  expect(events().map(item => item.event)).toEqual([
+    'ai_conversation_started',
+    'ai_conversation_success',
+  ]);
+});
+test('an approval shown before a retry does not finish the retry', () => {
+  beginChat('r', 'conv', 'conversation', 'p');
+  recordChatStep('loading', { requestId: 'r', trigger: 'retry' });
+  bindChatMessage('r', 'u', 'user');
+  const page = loadedPage(
+    ['u', 'user'],
+    ['old', 'assistant', 'u', { tool_call: { interrupts: [{ name: 'x' }] } }]
+  );
+  reconcileChatHistory('conv', page);
+  expect(steps().map(item => item.step)).toEqual(['loading']);
+  expect(events()).toHaveLength(1);
+});
 test.each(['streamed', 'unseen'])(
   'the history finishes an answered approval without a business result (%s)',
   shown => {

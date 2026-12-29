@@ -660,6 +660,13 @@ export function observeChatStream(initial: ChatTurnContext) {
             occurred_at: state.textAt,
           });
       }
+      // The approval is asked for on the reply that calls the tools.
+      const interrupts = attrs?.tool_call?.interrupts;
+      if (interrupts?.length)
+        once('approval_shown', id, {
+          message_id: id,
+          tool_name: interrupts[0].name,
+        });
       if (state.role === 'tool') {
         const call = message?.tool_call_id;
         const tool = {
@@ -667,9 +674,7 @@ export function observeChatStream(initial: ChatTurnContext) {
           tool_call_id: call,
           tool_name: call ? toolNames.get(call) : undefined,
         };
-        if (attrs?.tool_call?.interrupts?.length)
-          once('approval_shown', id, tool);
-        else if (attrs?.tool_call?.status === 'running')
+        if (attrs?.tool_call?.status === 'running')
           once('tool_started', id, tool);
         const outcome = TOOL_OUTCOMES[attrs?.tool_call?.status ?? ''];
         // A rejected tool never runs, and its result is a message of its own.

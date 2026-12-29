@@ -218,16 +218,17 @@ it('records approvals, failures and local disconnects', () => {
   const stream = observeChatStream({ requestId: 'r1' });
   frames(stream, [
     user,
-    start('t1', 'tool'),
+    start('a1'),
     {
       response_type: 'delta',
-      id: 't1',
-      message: { tool_call_id: 't' },
+      id: 'a1',
+      message: {},
       attrs: { tool_call: { interrupts: [{ name: 'x', args: {} }] } },
     },
     { response_type: 'error', code: 'upstream', message: 'Raw' },
   ]);
   expect(names()).toEqual(['request_accepted', 'approval_shown', 'turn_ended']);
+  expect(steps()[1]).toMatchObject({ message_id: 'a1', tool_name: 'x' });
   expect(steps().at(-1)).toMatchObject({
     outcome: 'failed',
     error_code: 'upstream',
@@ -436,7 +437,7 @@ it('ends a rejected tool that never started, once', () => {
   });
   frames(stream, [
     user,
-    start('waiting', 'tool'),
+    start('waiting'),
     tool('waiting', { interrupts: [{ name: 'x', args: {} }] }),
     start('result', 'tool'),
     tool('result', { status: 'rejected' }),
