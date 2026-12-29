@@ -215,6 +215,7 @@
     "created": "{{related_time}}创建"
   },
   "sidebar": {
+    "creator_signup": "自媒体激励计划",
     "collapse_folder": "收起 {{name}}",
     "locate_folder": "回到 {{name}}",
     "expand": "展开侧边栏",

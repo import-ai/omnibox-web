@@ -97,6 +97,7 @@ export default function MainSidebar() {
             namespaces={namespaces}
           />
           <Header
+            commercial={configLoading ? undefined : config.commercial}
             onActiveKey={handleActiveKey}
             onSearch={() => setResourceSearchOpen(true)}
           />
