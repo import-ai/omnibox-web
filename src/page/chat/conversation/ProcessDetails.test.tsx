@@ -3,6 +3,10 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { ConversationExecutionsProvider } from '@/page/localRuntime/ConversationExecutions';
+import { type LocalExecution, runtimeApi } from '@/page/localRuntime/runtime';
+import { ShareChatOnlyProvider } from '@/page/share/ShareChatOnlyContext';
+
 import type { MessageOperator } from '../core/messageOperator';
 import { MessageStatus, OpenAIMessageRole } from '../core/types/chatResponse';
 import type { MessageDetail } from '../core/types/conversation';
@@ -16,8 +20,16 @@ jest.mock('@/hooks/useApp', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('@/page/chat/components/ToolCallArgs', () => ({
   ToolCallArgs: () => null,
 }));
-jest.mock('@/page/localRuntime/ConversationExecutions', () => ({
-  ToolCallExecution: () => null,
+jest.mock('@/page/chat/ChatRouteParamsContext', () => ({}));
+jest.mock('@/page/chat/components/ChatResourceLink', () => ({}));
+jest.mock('@/lib/request', () => ({ http: {} }));
+jest.mock('@/page/user/util', () => ({}));
+jest.mock('@/page/localRuntime/runtime', () => ({
+  ...jest.requireActual('@/page/localRuntime/runtime'),
+  useRuntimeUserId: () => 'user',
+  useLocalDevices: () => ({ devices: [{ id: 'device', name: 'Mac' }] }),
+  useCurrentDeviceId: () => 'device',
+  runtimeApi: { executions: jest.fn(), events: jest.fn(), decide: jest.fn() },
 }));
 jest.mock('../messages/citations/CitationMarkdown', () => ({
   CitationMarkdown: () => <p>Final answer</p>,
@@ -26,9 +38,6 @@ jest.mock('../messages/role/ToolMessage', () => ({ ToolMessage: () => null }));
 jest.mock('../messages/role/UserMessage', () => ({ UserMessage: () => null }));
 jest.mock('../share/ConversationShareMessageRow', () => ({
   ConversationShareMessageRow: () => null,
-}));
-jest.mock('@/page/share/ShareChatOnlyContext', () => ({
-  useShareChatOnly: () => false,
 }));
 
 (
@@ -130,4 +139,270 @@ test('an expanded history process opens both detail panels and resets them on re
     act(() => root.unmount());
     container.remove();
   }
+});
+
+describe('local command approvals in a collapsed turn', () => {
+  const pending: LocalExecution = {
+    id: 'exec',
+    tool_call_id: 'call',
+    device_id: 'device',
+    namespace_id: 'space',
+    conversation_id: 'chat',
+    status: 'awaiting_approval',
+    command: 'ls -la',
+    cwd: '/work',
+    timeout_seconds: 30,
+    created_at: '2026-12-29T00:00:00Z',
+    approved_at: null,
+    approval_expires_at: null,
+    started_at: null,
+    finished_at: null,
+    exit_code: null,
+    approvals: [],
+  };
+  const assistant: MessageDetail = {
+    id: 'step',
+    clientKey: 2,
+    parent_id: 'query',
+    children: [],
+    status: MessageStatus.SUCCESS,
+    attrs: { answer_phase: 'process' },
+    message: {
+      role: OpenAIMessageRole.ASSISTANT,
+      reasoning_content: 'Internal step',
+      tool_calls: [
+        {
+          id: 'call',
+          type: 'function',
+          function: { name: 'execute_local_command', arguments: '{}' },
+        },
+      ],
+    },
+  };
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+  const load = jest.fn();
+  const list = jest.mocked(runtimeApi.executions);
+  const decide = jest.mocked(runtimeApi.decide);
+  const buttons = (key: string) =>
+    [...container.querySelectorAll('button')].filter(
+      b => b.textContent === 'local_runtime.' + key
+    );
+  function render(
+    step = assistant,
+    conversationId = 'chat',
+    extra: MessageDetail[] = [],
+    { generating = false, selecting = false, chatOnly = false } = {}
+  ) {
+    return act(async () =>
+      root.render(
+        <ConversationExecutionsProvider conversationId={conversationId}>
+          <ShareChatOnlyProvider chatOnly={chatOnly}>
+            <MessageDetailsContext.Provider value={load}>
+              <Messages
+                isGenerating={generating}
+                shareSelection={
+                  selecting
+                    ? {
+                        isSelecting: true,
+                        messageGroupIds: new Map(),
+                        selectedGroupIds: new Set(),
+                        onToggleGroup: jest.fn(),
+                      }
+                    : undefined
+                }
+                conversation={{ id: conversationId, mapping: { step } }}
+                messages={[step, ...extra]}
+                messageOperator={
+                  {
+                    getParent: () => undefined,
+                    getSiblings: () => [],
+                  } as unknown as MessageOperator
+                }
+                onRegenerate={() => {}}
+                onEdit={() => {}}
+              />
+            </MessageDetailsContext.Provider>
+          </ShareChatOnlyProvider>
+        </ConversationExecutionsProvider>
+      )
+    );
+  }
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.resetAllMocks();
+    pending.approval_expires_at = new Date(Date.now() + 60000).toISOString();
+    list.mockResolvedValue({ items: [pending], total: 1 });
+    jest.mocked(runtimeApi.events).mockResolvedValue([]);
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    jest.useRealTimers();
+  });
+
+  it('discovers late approvals without loading process details and renders only one decision', async () => {
+    list.mockResolvedValue({ items: [], total: 0 });
+    await render(assistant, 'chat', [], { generating: true });
+    expect(container.querySelector('summary')?.textContent).toContain(
+      'chat.messages.process.running'
+    );
+    expect(buttons('approve')).toHaveLength(0);
+    list.mockResolvedValue({ items: [pending], total: 1 });
+    await act(async () => jest.advanceTimersByTime(2000));
+    const details = container.querySelector('details')!;
+    expect(details.open).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('Internal step');
+    expect(container.textContent).toContain('ls -la');
+    expect(container.textContent).toContain('/work');
+    expect(container.textContent).toContain('Mac');
+    expect(runtimeApi.events).not.toHaveBeenCalled();
+    expect(buttons('approve')).toHaveLength(1);
+    expect(buttons('reject')).toHaveLength(1);
+    await act(async () => {
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+    });
+    expect(details.textContent).toContain('Internal step');
+    expect(buttons('approve')).toHaveLength(1);
+    expect(buttons('approve')[0].closest('details')).toBeNull();
+    await act(async () => buttons('approve')[0].click());
+    expect(decide).toHaveBeenCalledWith('exec', 'approve');
+    expect(buttons('approve')).toHaveLength(0);
+  });
+
+  it('matches summary-only calls independently and allows retry after a failed decision', async () => {
+    list.mockResolvedValue({
+      items: [
+        pending,
+        { ...pending, id: 'other', tool_call_id: 'second', command: 'pwd' },
+        {
+          ...pending,
+          id: 'foreign',
+          tool_call_id: 'foreign',
+          conversation_id: 'other',
+        },
+      ],
+      total: 3,
+    });
+    await render({
+      ...assistant,
+      details_loaded: false,
+      message: { role: OpenAIMessageRole.ASSISTANT },
+      tool_call_summaries: ['call', 'second', 'foreign'].map(id => ({
+        id,
+        name: 'execute_local_command',
+      })),
+    });
+    expect(buttons('reject')).toHaveLength(2);
+    expect(load).not.toHaveBeenCalled();
+    decide.mockRejectedValueOnce(new Error('Try again'));
+    await act(async () => buttons('reject')[1].click());
+    expect(container.querySelector('[role=alert]')?.textContent).toContain(
+      'Try again'
+    );
+    expect(buttons('reject')[1].disabled).toBe(false);
+    let finish!: () => void;
+    decide.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    await act(async () => buttons('reject')[1].click());
+    expect(buttons('approve')[1].disabled).toBe(true);
+    expect(buttons('reject')[1].disabled).toBe(true);
+    expect(buttons('approve')[0].disabled).toBe(false);
+    await act(async () => finish());
+    expect(decide).toHaveBeenLastCalledWith('other', 'reject');
+    expect(buttons('approve')).toHaveLength(1);
+    expect(container.textContent).not.toContain('pwd');
+  });
+
+  it('expires approvals without waiting for a poll and ignores stale rows after stop', async () => {
+    list.mockResolvedValue({
+      items: [
+        {
+          ...pending,
+          approval_expires_at: new Date(Date.now() + 500).toISOString(),
+        },
+      ],
+      total: 1,
+    });
+    await render();
+    expect(buttons('approve')).toHaveLength(1);
+    await act(async () => jest.advanceTimersByTime(501));
+    expect(container.textContent).not.toContain('ls -la');
+    list.mockResolvedValue({ items: [pending], total: 1 });
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(buttons('approve')).toHaveLength(1);
+    await render({ ...assistant, status: MessageStatus.STOPPED });
+    expect(buttons('approve')).toHaveLength(0);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'invalid'])(
+    'requires a valid approval deadline (%s)',
+    async deadline => {
+      list.mockResolvedValue({
+        items: [{ ...pending, approval_expires_at: deadline }],
+        total: 1,
+      });
+      await render();
+      expect(buttons('approve')).toHaveLength(0);
+      expect(buttons('reject')).toHaveLength(0);
+    }
+  );
+
+  it.each([{ selecting: true }, { chatOnly: true }])(
+    'hides approvals in share mode %j',
+    async mode => {
+      await render(assistant, 'chat', [], mode);
+      expect(container.textContent).not.toContain('ls -la');
+      expect(buttons('approve')).toHaveLength(0);
+      await render();
+      expect(buttons('approve')).toHaveLength(1);
+    }
+  );
+
+  it('keeps ordinary execution hidden and stops polling after completion', async () => {
+    list.mockResolvedValue({
+      items: [{ ...pending, status: 'running' }],
+      total: 1,
+    });
+    await render();
+    expect(container.textContent).not.toContain('ls -la');
+    list.mockResolvedValue({
+      items: [{ ...pending, status: 'succeeded' }],
+      total: 1,
+    });
+    await act(async () => jest.advanceTimersByTime(2000));
+    list.mockClear();
+    await act(async () => jest.advanceTimersByTime(6000));
+    expect(list).not.toHaveBeenCalled();
+    expect(runtimeApi.events).not.toHaveBeenCalled();
+    expect(buttons('approve')).toHaveLength(0);
+  });
+
+  it('drops approvals on conversation changes and when a tool result arrives', async () => {
+    await render();
+    expect(buttons('approve')).toHaveLength(1);
+    await render(assistant, 'other');
+    expect(buttons('approve')).toHaveLength(0);
+    await render(assistant, 'chat', [
+      {
+        ...assistant,
+        id: 'result',
+        clientKey: 3,
+        parent_id: assistant.id,
+        message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'call' },
+      },
+    ]);
+    expect(buttons('approve')).toHaveLength(0);
+    expect(decide).not.toHaveBeenCalled();
+  });
 });

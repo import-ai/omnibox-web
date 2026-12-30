@@ -76,7 +76,13 @@ function ConversationExecutions({
           rows.push(...page.items);
         } while (page.items.length > 0 && rows.length < page.total);
         if (!active) return;
-        setExecutions(new Map(rows.map(e => [e.tool_call_id, e])));
+        setExecutions(
+          new Map(
+            rows
+              .filter(e => e.conversation_id === conversationId)
+              .map(e => [e.tool_call_id, e])
+          )
+        );
       } catch {
         // Cards keep the last known state; the next poll retries.
       } finally {
@@ -108,9 +114,11 @@ function ConversationExecutions({
 export function ToolCallExecution({
   toolCallId,
   toolCallDone,
+  placement = 'inline',
 }: {
   toolCallId: string;
   toolCallDone: boolean;
+  placement?: 'inline' | 'details' | 'approval';
 }) {
   const { t } = useTranslation();
   const store = useContext(ExecutionsContext);
@@ -122,8 +130,17 @@ export function ToolCallExecution({
     if (live && watch) return watch();
   }, [live, watch]);
   if (!store || !execution) return null;
+  const awaiting = execution.status === 'awaiting_approval';
+  if (placement === 'approval' && !awaiting) return null;
+  if (placement === 'details' && awaiting) return null;
   return (
     <ExecutionCard
+      key={
+        placement === 'approval'
+          ? `${execution.id}:${execution.approval_expires_at}`
+          : execution.id
+      }
+      approvalOnly={placement === 'approval'}
       execution={execution}
       deviceName={
         store.devices.find(d => d.id === execution.device_id)?.name ??

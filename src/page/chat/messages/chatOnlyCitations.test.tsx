@@ -22,6 +22,9 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@/page/localRuntime/ConversationExecutions', () => ({
+  ToolCallExecution: () => null,
+}));
 jest.mock('./role/AssistantMessage', () => ({
   AssistantMessage: () => <div data-testid="assistant" />,
 }));
