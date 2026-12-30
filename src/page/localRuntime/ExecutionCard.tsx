@@ -91,18 +91,21 @@ export default function ExecutionCard({
   refresh,
   bordered = true,
   approvalOnly = false,
+  deciding = false,
+  onDecision,
 }: {
   execution: LocalExecution;
   deviceName: string;
   refresh: () => void;
   bordered?: boolean;
   approvalOnly?: boolean;
+  deciding?: boolean;
+  onDecision?: (decision: 'approve' | 'reject') => Promise<void>;
 }) {
   const { t } = useTranslation();
   const currentDeviceId = useCurrentDeviceId();
   const [events, setEvents] = useState<ExecutionEvent[]>([]);
   const [open, setOpen] = useState(!approvalOnly && !terminal.has(e.status));
-  const [submitted, setSubmitted] = useState(false);
   const expiresAt =
     e.status === 'awaiting_approval'
       ? Date.parse(e.approval_expires_at ?? '')
@@ -123,7 +126,8 @@ export default function ExecutionCard({
       elapsedDeadline === expiresAt ||
       Date.now() >= expiresAt);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = submitting || deciding;
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -154,18 +158,22 @@ export default function ExecutionCard({
   }, [e.id, e.status, open]);
   const action = async (operation: () => Promise<unknown>) => {
     if (busy || expired()) return;
-    setBusy(true);
+    setError('');
+    setSubmitting(true);
     try {
       await operation();
-      if (approvalOnly) setSubmitted(true);
       refresh();
     } catch (err) {
       setError(String(err));
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
-  if (approvalOnly && (expired() || submitted)) return null;
+  const decide = (decision: 'approve' | 'reject') =>
+    action(() =>
+      onDecision ? onDecision(decision) : runtimeApi.decide(e.id, decision)
+    );
+  if (approvalOnly && expired()) return null;
   const output = events
     .filter(v => v.kind !== 'artifact' && v.kind !== 'status')
     .map(v => v.data)
@@ -315,9 +323,7 @@ export default function ExecutionCard({
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  onClick={() =>
-                    void action(() => runtimeApi.decide(e.id, 'reject'))
-                  }
+                  onClick={() => void decide('reject')}
                 >
                   {t('local_runtime.reject')}
                 </Button>
@@ -325,9 +331,7 @@ export default function ExecutionCard({
                   trackName="local_runtime_execution_confirm"
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
-                    void action(() => runtimeApi.decide(e.id, 'approve'))
-                  }
+                  onClick={() => void decide('approve')}
                 >
                   {t('local_runtime.approve')}
                 </Button>

@@ -244,6 +244,138 @@ describe('local command approvals in a collapsed turn', () => {
     jest.useRealTimers();
   });
 
+  // A steer closes the tool message before its background command finishes.
+  const backgroundTool: MessageDetail = {
+    id: 'tool',
+    clientKey: 3,
+    parent_id: assistant.id,
+    children: ['follow-up'],
+    status: MessageStatus.SUCCESS,
+    attrs: { tool_call: { status: 'running' } },
+    message: { role: OpenAIMessageRole.TOOL, tool_call_id: 'call' },
+  };
+  const followUp: MessageDetail = {
+    id: 'follow-up',
+    clientKey: 4,
+    parent_id: backgroundTool.id,
+    children: [],
+    status: MessageStatus.SUCCESS,
+    message: { role: OpenAIMessageRole.USER, content: 'One more thing' },
+  };
+
+  it.each(['approve', 'reject'])(
+    'keeps a single %s action across tool EOS, steering and toggling details',
+    async decision => {
+      await render();
+      expect(buttons('approve')).toHaveLength(1);
+      await render(assistant, 'chat', [backgroundTool]);
+      expect(buttons('approve')).toHaveLength(1);
+      await render(assistant, 'chat', [backgroundTool, followUp]);
+      const details = container.querySelector('details')!;
+      expect(details.open).toBe(false);
+      expect(container.textContent).toContain(pending.command);
+      expect(buttons('reject')).toHaveLength(1);
+      for (const open of [true, false]) {
+        await act(async () => {
+          details.open = open;
+          details.dispatchEvent(new Event('toggle'));
+        });
+        expect(buttons('approve')).toHaveLength(1);
+        expect(buttons('reject')).toHaveLength(1);
+        expect(buttons(decision)[0].closest('details')).toBeNull();
+      }
+      await act(async () => buttons(decision)[0].click());
+      expect(decide).toHaveBeenCalledTimes(1);
+      expect(decide).toHaveBeenCalledWith(pending.id, decision);
+      expect(buttons('approve')).toHaveLength(0);
+      expect(buttons('reject')).toHaveLength(0);
+    }
+  );
+
+  it('finds a late approval on an answer without a reasoning or tool row', async () => {
+    list.mockResolvedValue({ items: [], total: 0 });
+    await render({
+      ...assistant,
+      attrs: { answer_phase: 'answer' },
+      message: { ...assistant.message, reasoning_content: undefined },
+    });
+    expect(buttons('approve')).toHaveLength(0);
+    list.mockResolvedValue({ items: [pending], total: 1 });
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(buttons('approve')).toHaveLength(1);
+    expect(buttons('reject')).toHaveLength(1);
+  });
+
+  it('does not keep polling incomplete history with no execution', async () => {
+    list.mockResolvedValue({ items: [], total: 0 });
+    await render(assistant, 'chat', [followUp]);
+    list.mockClear();
+    await act(async () => jest.advanceTimersByTime(6000));
+    expect(list).not.toHaveBeenCalled();
+    expect(buttons('approve')).toHaveLength(0);
+  });
+
+  it('finds a late background approval and removes it when decided elsewhere', async () => {
+    list.mockResolvedValue({ items: [], total: 0 });
+    await render(assistant, 'chat', [backgroundTool, followUp]);
+    expect(buttons('approve')).toHaveLength(0);
+    list.mockResolvedValue({ items: [pending], total: 1 });
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(buttons('approve')).toHaveLength(1);
+    expect(load).not.toHaveBeenCalled();
+    list.mockResolvedValue({
+      items: [{ ...pending, status: 'approved' }],
+      total: 1,
+    });
+    await act(async () => jest.advanceTimersByTime(2000));
+    expect(buttons('approve')).toHaveLength(0);
+    expect(buttons('reject')).toHaveLength(0);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it.each([MessageStatus.SUCCESS, MessageStatus.STOPPED])(
+    'does not revive or poll a %s tool in an earlier turn',
+    async status => {
+      const result = {
+        ...backgroundTool,
+        status,
+        attrs: { tool_call: { status } },
+      };
+      await render(assistant, 'chat', [result, followUp]);
+      expect(buttons('approve')).toHaveLength(0);
+      list.mockClear();
+      await act(async () => jest.advanceTimersByTime(6000));
+      expect(list).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps one decision in flight across rapid clicks and selection changes', async () => {
+    let finish!: () => void;
+    decide.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    await render();
+    await act(async () => {
+      buttons('reject')[0].click();
+      buttons('approve')[0].click();
+    });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide).toHaveBeenCalledWith(pending.id, 'reject');
+    await render(assistant, 'chat', [], { selecting: true });
+    await render();
+    expect(buttons('approve')[0].disabled).toBe(true);
+    expect(buttons('reject')[0].disabled).toBe(true);
+    await act(async () => finish());
+    // The next poll may still have the old awaiting_approval snapshot.
+    await render(assistant, 'chat', [], { selecting: true });
+    await render();
+    expect(buttons('approve')).toHaveLength(0);
+    expect(buttons('reject')).toHaveLength(0);
+  });
+
   it('discovers late approvals without loading process details and renders only one decision', async () => {
     list.mockResolvedValue({ items: [], total: 0 });
     await render(assistant, 'chat', [], { generating: true });

@@ -1,5 +1,5 @@
 import { ScrollText } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/Button';
@@ -490,49 +490,39 @@ export function Messages(props: IProps) {
           const running = Boolean(!stopped && item.latestTurn && isGenerating);
 
           return (
-            <Fragment key={`process_${item.messages[0].id}`}>
-              <ProcessDetails
-                ids={item.messages.map(message => message.id)}
-                title={
-                  stopped
-                    ? t('chat.messages.process.stopped')
-                    : running
-                      ? t('chat.messages.process.running')
-                      : (formatAnswerDuration(
-                          item.finalMessage,
-                          t,
-                          item.messages
-                        ) ?? t('chat.messages.process.details'))
-                }
-                running={running}
-              >
-                {() =>
-                  visibleProcessMessages.map((message, processIndex) =>
-                    renderMessageBlock(
-                      message,
-                      processIndex === visibleProcessMessages.length - 1,
-                      {
-                        isFinalReasoning: message.id === item.finalMessage.id,
-                        expandProcessDetails: true,
-                        hideProcessActions: item.stopped,
-                        processCopy: Boolean(
-                          item.processCopyIds?.includes(message.id)
-                        ),
-                      }
-                    )
+            <ProcessDetails
+              key={`process_${item.messages[0].id}`}
+              ids={item.messages.map(message => message.id)}
+              title={
+                stopped
+                  ? t('chat.messages.process.stopped')
+                  : running
+                    ? t('chat.messages.process.running')
+                    : (formatAnswerDuration(
+                        item.finalMessage,
+                        t,
+                        item.messages
+                      ) ?? t('chat.messages.process.details'))
+              }
+              running={running}
+            >
+              {() =>
+                visibleProcessMessages.map((message, processIndex) =>
+                  renderMessageBlock(
+                    message,
+                    processIndex === visibleProcessMessages.length - 1,
+                    {
+                      isFinalReasoning: message.id === item.finalMessage.id,
+                      expandProcessDetails: true,
+                      hideProcessActions: item.stopped,
+                      processCopy: Boolean(
+                        item.processCopyIds?.includes(message.id)
+                      ),
+                    }
                   )
-                }
-              </ProcessDetails>
-              {item.latestTurn &&
-                !stopped &&
-                !chatOnly &&
-                !shareSelection?.isSelecting && (
-                  <LocalCommandApprovals
-                    process={item.messages}
-                    messages={messages}
-                  />
-                )}
-            </Fragment>
+                )
+              }
+            </ProcessDetails>
           );
         }
 
@@ -545,6 +535,9 @@ export function Messages(props: IProps) {
           }
         );
       })}
+      {!chatOnly && !shareSelection?.isSelecting && (
+        <LocalCommandApprovals items={displayItems} messages={messages} />
+      )}
     </div>
   );
 }
