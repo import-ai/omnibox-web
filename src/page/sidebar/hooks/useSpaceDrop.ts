@@ -38,6 +38,8 @@ export function useSpaceDrop({
   >({
     accept: [NativeTypes.FILE, 'card'],
     canDrop: item => {
+      if ((item.id || item.ids) && useSidebarStore.getState().sortingSpace)
+        return false;
       if (!item.ids?.length) {
         return item.id ? nodes[item.id]?.parentId !== spaceId : true;
       }

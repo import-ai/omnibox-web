@@ -66,6 +66,7 @@ jest.mock('@/lib/request', () => ({
 }));
 
 jest.mock('@/page/sidebar/components/smart-folder', () => ({
+  getSmartFolderParentIdFromChildKey: () => undefined,
   getSmartFolderSourceParentId: () => undefined,
   getSmartFolderSourceResourceId: jest.fn(),
   isSmartFolderChildResource: jest.fn(),
@@ -77,6 +78,7 @@ jest.mock('@/page/sidebar/store', () => ({
     getState: () => ({
       create,
       move,
+      activeId: 'folder',
       nodes: { [node.id]: node },
       openCreateFolderDialog,
       openCreateLinkDialog,
@@ -232,22 +234,27 @@ describe('useNodeActions', () => {
     expect(openCreateLinkDialog).toHaveBeenCalledWith('folder');
 
     jest.mocked(navigateToResource).mockClear();
+    move.mockImplementationOnce(async () => {
+      node = { ...node, parentId: 'target' };
+    });
     await act(async () => current.handleMoveFinished(['folder'], 'target'));
-    expect(locateSidebarResource).toHaveBeenLastCalledWith('folder');
+    expect(fire).toHaveBeenCalledWith(
+      'scroll_to_resource',
+      'folder',
+      undefined,
+      'instant'
+    );
+    expect(locateSidebarResource).toHaveBeenCalledTimes(1);
     expect(navigateToResource).not.toHaveBeenCalled();
   });
 
-  it('opens the moved resource when the detail pane shows another resource', async () => {
+  it('leaves another open resource in place after moving a sibling', async () => {
     await act(async () => root.render(<Probe />));
 
     await act(async () => current.handleMoveFinished(['other'], 'target'));
 
-    expect(navigateToResource).toHaveBeenCalledWith(
-      navigate,
-      '/namespace/other',
-      { state: { fromSidebar: true } }
-    );
-    expect(locateSidebarResource).toHaveBeenLastCalledWith('other');
+    expect(navigateToResource).not.toHaveBeenCalled();
+    expect(locateSidebarResource).not.toHaveBeenCalled();
   });
 
   it('does not move or locate a resource when it targets itself', async () => {

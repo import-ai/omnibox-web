@@ -6,7 +6,7 @@ import {
   navigateToResource,
 } from '@/page/resource/resourceNavigation';
 import { getSmartFolderParentIdFromChildKey } from '@/page/sidebar/components/smart-folder';
-import { centerSidebarElement } from '@/page/sidebar/sidebarScroll';
+import { scrollSidebarResourceIntoView } from '@/page/sidebar/sidebarScroll';
 import { type TreeNode, useSidebarStore } from '@/page/sidebar/store';
 import type { ResourceSorts } from '@/page/sidebar/store/resourceSort';
 import {
@@ -32,6 +32,7 @@ export function useSidebarInit(props: IProps) {
   // An rss item is an ordinary resource now, so no rss-item route is special
   // cased here any more.
   const currentResourceId = previewResourceId || resourceId;
+  const searchKey = location.state?.fromSearch ? location.key : undefined;
 
   // Derive initialization state from rootIds.
   // setNamespaceId() clears rootIds when namespace switches, so this is reliable.
@@ -128,7 +129,7 @@ export function useSidebarInit(props: IProps) {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     const store = useSidebarStore.getState();
     const persistedActiveKey = location.state?.sidebarActiveKey;
     const smartFolderParentId =
@@ -144,21 +145,28 @@ export function useSidebarInit(props: IProps) {
         ? persistedActiveKey
         : currentResourceId;
 
-    store.expandPathTo(expandId, { expandTarget: true }).then(() => {
-      if (cancelled) {
-        return;
-      }
-      return centerSidebarElement(`[data-resource-id="${scrollTargetId}"]`, {
-        options: { shouldApply: () => !cancelled },
+    const { signal } = controller;
+    const shouldApply = () =>
+      useSidebarStore.getState().activeId === scrollTargetId;
+    void store
+      .expandPathTo(expandId, { expandTarget: true, signal })
+      .then(() => {
+        if (signal.aborted || !shouldApply()) return;
+        const current = useSidebarStore.getState();
+        const node = current.nodes[expandId];
+        if (node?.currentPermission === 'no_access') return;
+        if (node) current.toggleSpace(node.spaceType, true);
+        return scrollSidebarResourceIntoView(scrollTargetId, {
+          signal,
+          shouldApply,
+        });
       });
-    });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [
     initialized,
     currentResourceId,
+    searchKey,
     reservedWorkspacePage,
     location.pathname,
     navigate,

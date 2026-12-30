@@ -47,6 +47,10 @@ import BatchMoveDialog from './components/BatchMoveDialog';
 import { ManualSortConfirmDialog } from './components/ManualSortConfirmDialog';
 import ResourceTree from './components/resource-tree';
 import { Toolbar } from './components/toolbar';
+import {
+  applyManualDropAndSync,
+  waitForManualDrops,
+} from './hooks/batchMoveSync';
 import { useBatchOperations } from './hooks/useBatchOperations';
 import { useRssFolderQuotaExhausted } from './hooks/useRssFolderQuotaExhausted';
 import { useSidebarEvents } from './hooks/useSidebarEvents';
@@ -55,7 +59,9 @@ import {
   fetchChildrenForSidebarRefresh,
   getExpandedNodeIdsForSidebarRefresh,
 } from './sidebarBehavior';
+import { scrollSidebarResourceIntoView } from './sidebarScroll';
 import { TreeNode, useSidebarStore } from './store';
+import { isCurrentList } from './store/refreshSortedChildren';
 import { getBatchSelectionSummary, getNodeResourceSort } from './store/utils';
 import { locateSidebarResource } from './utils';
 
@@ -67,19 +73,8 @@ interface IProps {
   onSearchResources: () => void;
 }
 
-interface LocateSnapshot {
-  id: string;
-  smartFolderId?: string;
-  spaceType?: SpaceType;
-}
-
 function scrollToResource(resourceId: string) {
-  requestAnimationFrame(() => {
-    const element = document.querySelector(
-      `[data-resource-id="${resourceId}"]`
-    );
-    element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  });
+  void scrollSidebarResourceIntoView(resourceId, { behavior: 'smooth' });
 }
 
 function isTreeNode(node: TreeNode | undefined): node is TreeNode {
@@ -126,26 +121,6 @@ function getNodeDepth(nodes: Record<string, TreeNode>, id: string) {
   return depth;
 }
 
-function getLocateSnapshot(
-  nodes: Record<string, TreeNode>,
-  id: string | null
-): LocateSnapshot | null {
-  if (!id || id === 'chat') return null;
-
-  const node = nodes[id];
-  if (!node) return { id };
-
-  if (isSmartFolderChildResource(node)) {
-    return {
-      id,
-      smartFolderId: node.parentId || undefined,
-      spaceType: node.spaceType,
-    };
-  }
-
-  return { id, spaceType: node.spaceType };
-}
-
 export function BodyForSidebar(props: IProps) {
   const {
     currentNamespace,
@@ -168,7 +143,7 @@ export function BodyForSidebar(props: IProps) {
   const [rssFolderSpaceType, setRssFolderSpaceType] =
     useState<SpaceType>('private');
   const [refreshingResources, setRefreshingResources] = useState(false);
-  const [sortingSpace, setSortingSpace] = useState<SpaceType | null>(null);
+  const sortingSpace = useSidebarStore(s => s.sortingSpace);
   const batch = useBatchOperations({ namespaceId });
   const { data: entitlements } = useSmartFolderEntitlements({ namespaceId });
   const roots = useSidebarStore(state => state.rootIds);
@@ -237,6 +212,8 @@ export function BodyForSidebar(props: IProps) {
     [batch.selectedIds, nodes]
   );
   const locateResourceId = previewResourceId || activeId || resourceId;
+  const visibleResource = useRef(previewResourceId || resourceId);
+  visibleResource.current = previewResourceId || resourceId;
   const canLocateCurrentResource =
     !!locateResourceId && locateResourceId !== 'chat';
   const smartFolderQuotaExhausted = useMemo(() => {
@@ -289,74 +266,83 @@ export function BodyForSidebar(props: IProps) {
           attrs: node.attrs,
         })
       : targetId;
-    const sourceParentId = node
-      ? getSmartFolderSourceParentId({
-          id: node.id,
-          parent_id: node.parentId || '',
-          attrs: node.attrs,
-        })
-      : undefined;
+    const sourceParentId =
+      node && sourceResourceId !== targetId
+        ? getSmartFolderSourceParentId({
+            id: node.id,
+            parent_id: node.parentId || '',
+            attrs: node.attrs,
+          })
+        : undefined;
 
     app.fire('scroll_to_resource', sourceResourceId, sourceParentId);
   };
 
-  const refreshSpaceResources = async (
-    spaceType: SpaceType,
-    sort: ResourceSortOptions = useSidebarStore.getState().resourceSorts[
-      spaceType
-    ]
-  ) => {
+  const refreshSpaceResources = async (spaceType: SpaceType) => {
     const state = useSidebarStore.getState();
     const rootId = state.rootIds[spaceType];
-    if (!rootId) return;
-
+    if (!rootId || state.namespaceId !== namespaceId) return;
     const expandedIds = getExpandedNodeIdsForSidebarRefresh(
       state.nodes,
       state.ui,
       state.rootIds
     ).filter(id => state.nodes[id]?.spaceType === spaceType);
+    const selected = locateResourceId && state.nodes[locateResourceId];
+    if (
+      selected &&
+      isSmartFolderChildResource(selected) &&
+      selected.spaceType === spaceType &&
+      selected.parentId &&
+      !expandedIds.includes(selected.parentId)
+    )
+      expandedIds.push(selected.parentId);
     expandedIds.sort(
       (a, b) => getNodeDepth(state.nodes, a) - getNodeDepth(state.nodes, b)
     );
-    const store = useSidebarStore.getState();
-    const rootChildren = await fetchChildren(namespaceId, rootId, sort);
-    store.refreshChildren(rootId, rootChildren);
-
-    for (const id of expandedIds) {
-      const node = useSidebarStore.getState().nodes[id];
-      if (!node) continue;
-
+    for (const id of [rootId, ...expandedIds]) {
+      const before = useSidebarStore.getState();
+      if (before.rootIds !== state.rootIds) return;
+      if (!before.nodes[id]) continue;
       const children = await fetchChildrenForSidebarRefresh(
         namespaceId,
-        node,
-        sort
+        before.nodes[id],
+        before.resourceSorts[spaceType]
       );
-      store.refreshChildren(id, children);
+      if (isCurrentList(before, useSidebarStore.getState(), id))
+        before.refreshChildren(id, children);
     }
   };
 
+  const locateAfterRefresh = async () => {
+    const id = locateResourceId;
+    const current = () => {
+      const state = useSidebarStore.getState();
+      return (
+        state.rootIds === roots &&
+        visibleResource.current === (previewResourceId || resourceId) &&
+        (!state.activeId || state.activeId === id)
+      );
+    };
+    if (!id || id === 'chat' || !current()) return;
+    if (!useSidebarStore.getState().nodes[id]) {
+      if (resourceId && isSmartFolderChildResource(nodes[id]))
+        app.fire('scroll_to_resource', resourceId, undefined, 'instant');
+      return;
+    }
+    await locateSidebarResource(id, { shouldApply: current });
+  };
+
   const handleRefreshSidebarResources = async () => {
-    if (refreshingResources) return;
-
-    const state = useSidebarStore.getState();
-
-    const locateSnapshot = getLocateSnapshot(
-      state.nodes,
-      previewResourceId || state.activeId || resourceId
-    );
-
+    if (refreshingResources || sortingSpace) return;
     setRefreshingResources(true);
     try {
-      await Promise.all(
-        (['private', 'teamspace'] as SpaceType[]).map(spaceType =>
-          refreshSpaceResources(spaceType)
-        )
-      );
-
-      // Expand/activate first so collapsed folders recover.
-      if (locateSnapshot) {
-        await locateSidebarResource(locateSnapshot.id);
-      }
+      await waitForManualDrops();
+      if (useSidebarStore.getState().rootIds !== roots) return;
+      await Promise.all([
+        refreshSpaceResources('private'),
+        refreshSpaceResources('teamspace'),
+      ]);
+      await locateAfterRefresh();
     } catch {
       // request.ts handles backend error toasts.
     } finally {
@@ -366,82 +352,70 @@ export function BodyForSidebar(props: IProps) {
 
   const handleResourceSortChange = async (
     spaceType: SpaceType,
-    sort: ResourceSortOptions
+    sort: ResourceSortOptions,
+    confirmation?: {
+      drop: NonNullable<typeof pendingManualDrop>;
+      overwrite: boolean;
+    }
   ) => {
-    if (sortingSpace) return;
     const store = useSidebarStore.getState();
     const sourceSort = store.resourceSorts[spaceType];
     const rootId = store.rootIds[spaceType];
-    if (!rootId) return;
-    const locateSnapshot = getLocateSnapshot(
-      store.nodes,
-      previewResourceId || store.activeId || resourceId
-    );
-
-    store.setResourceSort(spaceType, sort);
-    setSortingSpace(spaceType);
+    if (!rootId || store.sortingSpace || refreshingResources) return;
+    const current = () => useSidebarStore.getState().rootIds === store.rootIds;
+    useSidebarStore.setState({ sortingSpace: spaceType });
     try {
-      if (sort.sort_by === 'manual') {
-        const result = await initializeManualSort(
-          namespaceId,
-          rootId,
-          sourceSort
-        );
-        store.patch(rootId, {
-          manualSortInitializedAt: result.initialized_at,
-        });
+      await waitForManualDrops();
+      if (!current()) return;
+      if (
+        sort.sort_by !== sourceSort.sort_by ||
+        sort.sort_order !== sourceSort.sort_order
+      ) {
+        if (sort.sort_by === 'manual') {
+          const result = await initializeManualSort(
+            namespaceId,
+            rootId,
+            sourceSort,
+            confirmation?.overwrite
+          );
+          if (!current()) return;
+          store.patch(rootId, {
+            manualSortInitializedAt: result.initialized_at,
+          });
+        }
+        await updateResourceSortPreference(namespaceId, spaceType, sort);
+        if (!current()) return;
+        store.setResourceSort(spaceType, sort);
       }
-      await updateResourceSortPreference(namespaceId, spaceType, sort);
-      await refreshSpaceResources(spaceType, sort);
-      if (locateSnapshot) {
-        await locateSidebarResource(locateSnapshot.id);
+      await refreshSpaceResources(spaceType);
+      if (!current()) return;
+      if (!confirmation) {
+        await locateAfterRefresh();
+      } else if (
+        useSidebarStore.getState().dialogs.pendingManualDrop ===
+        confirmation.drop
+      ) {
+        await applyManualDropAndSync(confirmation.drop, app, () => {
+          toast.error(t('sidebar.sort.sync_failed'), {
+            position: 'bottom-right',
+          });
+        });
+        if (current()) store.setPendingManualDrop(null);
       }
     } catch {
-      store.setResourceSort(spaceType, sourceSort);
-      // request.ts handles backend error toasts.
+      // Keep the saved preference so a retry only reloads the lists.
     } finally {
-      setSortingSpace(null);
+      if (current()) useSidebarStore.setState({ sortingSpace: null });
     }
   };
 
   const handleConfirmManualSort = async (overwrite = true) => {
-    const store = useSidebarStore.getState();
-    const pending = store.dialogs.pendingManualDrop;
-    if (!pending) return;
-
-    const targetNode = store.nodes[pending.targetId];
-    const spaceType = targetNode?.spaceType;
-    if (!spaceType) return;
-    const rootId = store.rootIds[spaceType];
-    const sourceSort = store.resourceSorts[spaceType];
-    if (!rootId) return;
-
-    setSortingSpace(spaceType);
-    try {
-      const result = await initializeManualSort(
-        namespaceId,
-        rootId,
-        sourceSort,
-        overwrite
-      );
-      store.patch(rootId, {
-        manualSortInitializedAt: result.initialized_at,
-      });
-      const manualSort = { sort_by: 'manual', sort_order: 'asc' } as const;
-      store.setResourceSort(spaceType, manualSort);
-      await updateResourceSortPreference(namespaceId, spaceType, manualSort);
-      await refreshSpaceResources(spaceType, manualSort);
-      await useSidebarStore.getState().applyManualDrop(pending, () => {
-        toast.error(t('sidebar.sort.sync_failed'), {
-          position: 'bottom-right',
-        });
-      });
-      useSidebarStore.getState().setPendingManualDrop(null);
-    } catch {
-      // request.ts handles backend error toasts.
-    } finally {
-      setSortingSpace(null);
-    }
+    if (!pendingManualDrop || !pendingManualSpace) return;
+    return handleResourceSortChange(
+      pendingManualSpace,
+      { sort_by: 'manual', sort_order: 'asc' },
+      { drop: pendingManualDrop, overwrite }
+    );
   };
 
   const handleConfirmCreateSmartFolder = (

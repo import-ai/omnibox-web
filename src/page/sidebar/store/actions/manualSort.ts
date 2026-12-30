@@ -4,7 +4,7 @@ import {
   updateManualSort,
 } from '@/service/resource';
 
-import { refreshSortedChildren } from '../refreshSortedChildren';
+import { isCurrentList, refreshSortedChildren } from '../refreshSortedChildren';
 import type {
   PendingManualDrop,
   SidebarGet,
@@ -14,6 +14,7 @@ import type {
 import {
   collapseEmptyNode,
   getNodeChildrenParams,
+  isDescendant,
   traverseDescendants,
 } from '../utils';
 
@@ -62,7 +63,13 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
           { sort_by: 'manual', sort_order: 'asc' },
           { params: getNodeChildrenParams(state, targetNode.id) }
         );
-        get().refreshChildren(targetNode.id, children);
+        if (
+          get().rootIds !== state.rootIds ||
+          state.resourceSorts !== get().resourceSorts
+        )
+          return;
+        if (isCurrentList(state, get(), targetNode.id))
+          get().refreshChildren(targetNode.id, children);
         state = get();
       }
 
@@ -82,6 +89,21 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
         : undefined;
       if (!sourceParent || !targetParent) return;
 
+      // Never submit an old display order or a partially resolved search path.
+      if (
+        !sourceParent.children.includes(drop.dragId) ||
+        (drop.position !== 'inside' &&
+          !targetParent.children.includes(drop.targetId)) ||
+        targetParent.id === drop.dragId ||
+        isDescendant(state.nodes, drop.dragId, targetParent.id) ||
+        state.resourceSorts[targetParent.spaceType].sort_by !== 'manual' ||
+        !state.ui[targetParent.id]?.loaded ||
+        (state.resourceSorts[sourceParent.spaceType].sort_by === 'manual' &&
+          !state.ui[sourceParent.id]?.loaded)
+      ) {
+        onSortSyncFailure?.();
+        return;
+      }
       const permission = targetParent.currentPermission || 'full_access';
       if (permission !== 'can_edit' && permission !== 'full_access') return;
 
@@ -147,6 +169,7 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
             : {}),
           orders,
         });
+        if (state.rootIds !== get().rootIds) return;
         commitMove();
       } else {
         await moveResource(
@@ -154,6 +177,7 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
           currentDragNode.id,
           targetParent.id
         );
+        if (state.rootIds !== get().rootIds) return;
         commitMove();
         const sortRequests: Promise<void>[] = [];
         const sourceIsManual =

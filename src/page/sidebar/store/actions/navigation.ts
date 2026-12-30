@@ -1,21 +1,14 @@
 import type { SpaceType } from '@/interface';
-import { withSmartFolderChildSidebarAttrs } from '@/page/sidebar/components/smart-folder';
-import {
-  fetchChildren,
-  fetchResource,
-  fetchResourcesByIds,
-  fetchSmartFolderChildren,
-} from '@/service/resource';
+import { fetchResource, fetchResourcesByIds } from '@/service/resource';
 
+import { fetchChildrenForSidebarRefresh } from '../../sidebarBehavior';
 import type { SidebarGet, SidebarSet } from '../types';
 import {
   collectParentIds,
   createNode,
   detectSpaceType,
   ensureUI,
-  getNodeChildrenParams,
   getNodeResourceSort,
-  patchNodeFromResource,
 } from '../utils';
 
 export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
@@ -28,110 +21,69 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
       });
     },
 
-    expand: async (id: string) => {
-      const existingPromise = expandPromises.get(id);
-      if (existingPromise) {
-        set(s => {
-          ensureUI(s, id).expanded = true;
-        });
-        return existingPromise;
-      }
-
+    expand: async (id: string, deferOpen = false) => {
+      const { rootIds, namespaceId } = get();
+      const order = getNodeResourceSort(get(), id);
       const node = get().nodes[id];
-      const nodeUI = get().ui[id];
       if (!node) return;
-      if (nodeUI?.loading) {
+      if (get().ui[id]?.loading) {
         set(s => {
-          ensureUI(s, id).expanded = true;
+          if (!deferOpen) ensureUI(s, id).expanded = true;
         });
-        return;
+        return expandPromises.get(id);
       }
 
-      const promise = (async () => {
+      const load = async () => {
         set(s => {
           const ui = ensureUI(s, id);
           ui.loading = true;
-          ui.expanded = true;
+          if (!deferOpen) ui.expanded = true;
         });
 
         try {
-          const rawChildren =
-            node.resourceType === 'smart_folder'
-              ? await fetchSmartFolderChildren(get().namespaceId, id)
-              : await fetchChildren(
-                  get().namespaceId,
-                  id,
-                  getNodeResourceSort(get(), id),
-                  { params: getNodeChildrenParams(get(), id) }
-                );
-          const children = rawChildren.map(child =>
-            node.resourceType === 'smart_folder'
-              ? withSmartFolderChildSidebarAttrs(child, id)
-              : child
+          const children = await fetchChildrenForSidebarRefresh(
+            namespaceId,
+            node,
+            order
           );
-
-          set(s => {
-            const ui = ensureUI(s, id);
-            ui.loading = false;
-            ui.loaded = true;
-
-            const n = s.nodes[id];
-            const backendIds = new Set(
-              children.map((c: { id: string }) => c.id)
-            );
-            const preserved = n.children.filter(
-              (cid: string) => !backendIds.has(cid) && cid in s.nodes
-            );
-            n.children = [
-              ...children.map((c: { id: string }) => c.id),
-              ...preserved,
-            ];
-
-            for (const child of children) {
-              if (!(child.id in s.nodes)) {
-                s.nodes[child.id] = createNode(child, id, n.spaceType);
-              } else {
-                const existing = s.nodes[child.id];
-                if (existing) {
-                  patchNodeFromResource(existing, child);
-                }
-              }
-            }
-            s.autoExpandedKeys[`${s.namespaceId}:${id}`] = true;
-          });
+          if (
+            get().rootIds !== rootIds ||
+            getNodeResourceSort(get(), id) !== order
+          )
+            return;
+          // A committed move or reorder owns the new list.
+          if (
+            get().nodes[id]?.children !== node.children &&
+            get().ui[id]?.loaded
+          )
+            return;
+          get().refreshChildren(id, children);
         } catch (err) {
+          if (
+            get().rootIds !== rootIds ||
+            getNodeResourceSort(get(), id) !== order
+          )
+            return;
           if (
             node.resourceType === 'smart_folder' &&
             (err as { response?: { status?: number } }).response?.status === 404
           ) {
-            set(s => {
-              const ui = ensureUI(s, id);
-              ui.loading = false;
-              ui.loaded = true;
-              ui.expanded = false;
-              const n = s.nodes[id];
-              if (n) {
-                for (const childId of n.children) {
-                  delete s.nodes[childId];
-                }
-                n.children = [];
-              }
-            });
+            get().refreshChildren(id, []);
+            get().collapse(id);
             return;
           }
           console.error('[sidebar] expand failed:', err);
-          set(s => {
-            const ui = s.ui[id];
-            if (ui) {
-              ui.loading = false;
-              ui.expanded = false;
-            }
-          });
+          get().collapse(id);
         } finally {
-          expandPromises.delete(id);
+          if (expandPromises.get(id) === promise) expandPromises.delete(id);
+          if (get().rootIds === rootIds) {
+            set(s => {
+              if (s.ui[id]) s.ui[id].loading = false;
+            });
+          }
         }
-      })();
-
+      };
+      const promise = load();
       expandPromises.set(id, promise);
       return promise;
     },
@@ -151,117 +103,84 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
 
     expandPathTo: async (
       targetId: string,
-      options?: { expandTarget?: boolean }
+      options?: { expandTarget?: boolean; signal?: AbortSignal }
     ) => {
-      const namespaceId = get().namespaceId;
-      const autoExpandKey = `${namespaceId}:${targetId}`;
+      const { namespaceId, rootIds, nodes } = get();
+      const signal = options?.signal;
+      const stale = () => signal?.aborted || get().rootIds !== rootIds;
+      if (stale()) return;
+      if (!nodes[targetId]) {
+        try {
+          const resource = await fetchResource(namespaceId, targetId, signal);
+          if (stale()) return;
+          if (!resource?.path?.length) return;
 
-      const nodes = get().nodes;
-      const target = nodes[targetId];
+          const spaceType =
+            (resource.space_type as SpaceType | undefined) ||
+            detectSpaceType(nodes, get().rootIds, resource.path[0].id);
+          if (!spaceType) return;
 
-      if (
-        target &&
-        get().ui[targetId]?.expanded &&
-        get().autoExpandedKeys[autoExpandKey]
-      ) {
-        return;
-      }
+          const ids = resource.path.map(item => item.id);
+          if (!ids.includes(targetId)) ids.push(targetId);
+          const missingIds = ids.filter(id => !nodes[id]);
 
-      if (target) {
-        const parentIds = collectParentIds(nodes, targetId);
-        await Promise.all(
-          parentIds.map(async pid => {
-            if (!get().ui[pid]?.expanded) {
-              await get().expand(pid);
-            }
-          })
-        );
-        if (
-          options?.expandTarget &&
-          target.hasChildren &&
-          !get().ui[targetId]?.expanded
-        ) {
-          await get().expand(targetId);
-        }
-        return;
-      }
+          if (missingIds.length > 0) {
+            const missingResources = await fetchResourcesByIds(
+              namespaceId,
+              missingIds,
+              { signal }
+            );
+            if (stale()) return;
 
-      try {
-        const resource = await fetchResource(get().namespaceId, targetId);
-        if (!resource?.path?.length) return;
-
-        const spaceType =
-          (resource.space_type as SpaceType | undefined) ||
-          detectSpaceType(nodes, get().rootIds, resource.path[0].id);
-        if (!spaceType) return;
-
-        const missingIds: string[] = [];
-        for (const item of resource.path) {
-          if (!(item.id in nodes)) missingIds.push(item.id);
-        }
-        if (!(targetId in nodes) && !missingIds.includes(targetId)) {
-          missingIds.push(targetId);
-        }
-
-        if (missingIds.length > 0) {
-          const missingResources = await fetchResourcesByIds(
-            get().namespaceId,
-            missingIds
-          );
-
-          set(s => {
-            for (const res of missingResources) {
-              if (!(res.id in s.nodes)) {
-                const parentId = res.parent_id || s.rootIds[spaceType];
-                s.nodes[res.id] = createNode(res, parentId, spaceType);
+            set(s => {
+              for (const res of missingResources) {
+                if (!(res.id in s.nodes)) {
+                  const parentId =
+                    res.parent_id ||
+                    ids[ids.indexOf(res.id) - 1] ||
+                    s.rootIds[spaceType];
+                  s.nodes[res.id] = createNode(
+                    res,
+                    parentId === res.id ? null : parentId,
+                    spaceType
+                  );
+                }
               }
-            }
-          });
+              for (const res of missingResources) {
+                const parentId = s.nodes[res.id]?.parentId;
+                const parent = parentId && s.nodes[parentId];
+                if (parent && !parent.children.includes(res.id)) {
+                  parent.children.push(res.id);
+                  parent.hasChildren = true;
+                  ensureUI(s, parent.id).loaded = false;
+                }
+              }
+            });
+          }
+        } catch (err) {
+          if (!stale()) console.error('[sidebar] expandPathTo failed:', err);
+          return;
         }
-
-        set(s => {
-          for (let i = 0; i < resource.path.length - 1; i++) {
-            const parent = s.nodes[resource.path[i].id];
-            const child = s.nodes[resource.path[i + 1].id];
-            if (parent && child && !parent.children.includes(child.id)) {
-              parent.children.push(child.id);
-              child.parentId = parent.id;
-            }
-          }
-          const targetNode = s.nodes[targetId];
-          const lastPathItem = resource.path[resource.path.length - 1];
-          if (targetNode && lastPathItem && targetNode.id !== lastPathItem.id) {
-            const lastParent = s.nodes[lastPathItem.id];
-            if (lastParent && !lastParent.children.includes(targetId)) {
-              lastParent.children.push(targetId);
-              targetNode.parentId = lastParent.id;
-            }
-          }
-
-          const parentIds = collectParentIds(s.nodes, targetId);
-          for (const pid of parentIds) {
-            const ui = ensureUI(s, pid);
-            ui.expanded = true;
-          }
-        });
-
-        set(s => {
-          s.autoExpandedKeys[autoExpandKey] = true;
-        });
-
-        const parentIds = collectParentIds(get().nodes, targetId);
-        await Promise.all(
-          [...parentIds, targetId].map(async pid => {
-            const ui = get().ui[pid];
-            const n = get().nodes[pid];
-            if (n && ui && !ui.loaded && n.hasChildren) {
-              await get().expand(pid);
-            }
-          })
-        );
-      } catch (err) {
-        console.error('[sidebar] expandPathTo failed:', err);
       }
+      if (stale() || !get().nodes[targetId]) return;
+      const path = collectParentIds(get().nodes, targetId);
+      if (options?.expandTarget && get().nodes[targetId].hasChildren)
+        path.push(targetId);
+
+      // Keep cold branches closed until this navigation can reveal the complete path.
+      const closed = path.filter(id => !get().ui[id]?.expanded);
+      await Promise.all(
+        path.map(id => {
+          const ui = get().ui[id];
+          if (ui?.loading || !ui?.loaded) return get().expand(id, true);
+        })
+      );
+      if (stale()) return;
+      set(s => {
+        for (const id of closed) {
+          if (s.nodes[id] && s.ui[id]?.loaded) s.ui[id].expanded = true;
+        }
+      });
     },
   };
 }

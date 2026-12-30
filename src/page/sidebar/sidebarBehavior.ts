@@ -22,7 +22,6 @@ export function getExpandedNodeIdsForSidebarRefresh(
         !!node &&
         !isSmartFolderChildResource(node) &&
         nodeUI.expanded &&
-        nodeUI.loaded &&
         (node.hasChildren ||
           node.resourceType === 'folder' ||
           node.resourceType === 'smart_folder' ||

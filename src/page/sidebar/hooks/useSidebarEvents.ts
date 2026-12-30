@@ -12,6 +12,7 @@ import {
 import { invalidateRssFolderLinkNames } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
 import { withSmartFolderChildSidebarAttrs } from '@/page/sidebar/components/smart-folder';
 import { useSidebarStore } from '@/page/sidebar/store';
+import { isCurrentList } from '@/page/sidebar/store/refreshSortedChildren';
 import {
   getNodeChildrenParams,
   getNodeResourceSort,
@@ -176,25 +177,38 @@ export function useSidebarEvents(namespaceId: string) {
     };
 
     const handleRefreshResourceChildren = async (resourceId: string) => {
+      const before = useSidebarStore.getState();
       const children = await fetchChildren(
         namespaceId,
         resourceId,
-        getNodeResourceSort(useSidebarStore.getState(), resourceId),
+        getNodeResourceSort(before, resourceId),
         {
-          params: getNodeChildrenParams(useSidebarStore.getState(), resourceId),
+          params: getNodeChildrenParams(before, resourceId),
         }
       );
-      useSidebarStore.getState().refreshChildren(resourceId, children);
+      if (isCurrentList(before, useSidebarStore.getState(), resourceId))
+        before.refreshChildren(resourceId, children);
     };
 
     const handleScrollToResource = async (
       targetId: string,
-      parentId?: string
+      parentId?: string,
+      behavior: ScrollBehavior = 'smooth'
     ) => {
+      const { rootIds, activeId } = useSidebarStore.getState();
+      const current = () => {
+        const state = useSidebarStore.getState();
+        return (
+          state.rootIds === rootIds &&
+          (state.activeId === activeId || state.activeId === targetId)
+        );
+      };
       if (parentId) {
         await handleRefreshResourceChildren(parentId);
       }
-      await locateSidebarResource(targetId, { behavior: 'smooth' });
+      await locateSidebarResource(targetId, { behavior, shouldApply: current });
+      if (!current() || useSidebarStore.getState().activeId !== targetId)
+        return;
 
       // Smart-folder children keep selection via location.state.sidebarActiveKey.
       // Locate switches to the source resource, so clear that key or the old
@@ -338,14 +352,20 @@ export function useSidebarEvents(namespaceId: string) {
       })
     );
     hooks.push(
-      app.on('scroll_to_resource', (targetId: string, parentId?: string) => {
-        handleScrollToResource(targetId, parentId);
-      })
+      app.on(
+        'scroll_to_resource',
+        (targetId: string, parentId?: string, behavior?: ScrollBehavior) => {
+          handleScrollToResource(targetId, parentId, behavior);
+        }
+      )
     );
     hooks.push(
-      app.on('update_resource', (delta: Resource | string) => {
-        handleUpdatedResource(delta);
-      })
+      app.on(
+        'update_resource',
+        (delta: Resource | string, options?: { sidebarSynced?: boolean }) => {
+          if (!options?.sidebarSynced) handleUpdatedResource(delta);
+        }
+      )
     );
     hooks.push(
       app.on('refresh_resource', (delta: Resource | string) => {

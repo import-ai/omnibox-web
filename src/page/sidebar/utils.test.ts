@@ -50,8 +50,7 @@ async function flushLocate(
   locating: Promise<void>,
   frames: FrameRequestCallback[]
 ) {
-  // expandPathTo resolves first. The virtual-row check settles before
-  // centerSidebarElement schedules its animation frames.
+  // Let the path and selection settle before measuring the row.
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
@@ -61,6 +60,9 @@ async function flushLocate(
 }
 
 describe('locateSidebarResource', () => {
+  beforeAll(() => {
+    Object.assign(window, { CSS: { escape: (id: string) => id } });
+  });
   afterEach(() => {
     document.body.replaceChildren();
     clearVirtualFolderSpans('space');
@@ -84,7 +86,7 @@ describe('locateSidebarResource', () => {
     Object.defineProperty(container, 'clientHeight', { value: 100 });
     container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
     const target = document.createElement('div');
-    target.dataset.resourceId = 'target';
+    target.dataset.resourceRowId = 'target';
     target.getBoundingClientRect = () => ({ top: 200, height: 20 }) as DOMRect;
     container.appendChild(target);
     document.body.appendChild(container);
@@ -111,7 +113,7 @@ describe('locateSidebarResource', () => {
     const scrollTo = jest.fn();
     container.scrollTo = scrollTo;
     const target = document.createElement('div');
-    target.dataset.resourceId = 'target';
+    target.dataset.resourceRowId = 'target';
     target.getBoundingClientRect = () => ({ top: 200, height: 20 }) as DOMRect;
     container.appendChild(target);
     document.body.appendChild(container);
@@ -156,7 +158,15 @@ describe('locateSidebarResource', () => {
 
   it('scrolls an unmounted virtual row by its published index', async () => {
     mockExpandPathTo.mockResolvedValue(undefined);
-    const index = 19;
+    const index = 119;
+    const detail = document.createElement('div');
+    detail.dataset.resourceId = 'target';
+    detail.scrollIntoView = jest.fn();
+    document.body.appendChild(detail);
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      callback(0);
+      return 1;
+    });
     setVirtualFolderLayout(
       'space',
       Array.from({ length: index + 1 }, (_, rowIndex) => ({
@@ -177,6 +187,7 @@ describe('locateSidebarResource', () => {
 
     await locateSidebarResource('target');
 
+    expect(detail.scrollIntoView).not.toHaveBeenCalled();
     expect(container.scrollTop).toBe(
       index * RESOURCE_ROW_HEIGHT - (100 - RESOURCE_ROW_HEIGHT) / 2
     );

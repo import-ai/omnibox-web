@@ -292,6 +292,13 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
         }
       }
 
+      const { rootIds, nodes } = get();
+      if (validIds.length && !nodes[targetId]) {
+        await get().expandPathTo(targetId);
+        if (get().rootIds !== rootIds || !get().nodes[targetId]) {
+          throw new Error('Move destination could not be loaded');
+        }
+      }
       const applyMove = (
         s: SidebarStore,
         moveIds: string[],
@@ -308,7 +315,7 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
           if (!node) continue;
           const oldParentId = node.parentId;
           if (optimistic && !snapshots.has(id)) {
-            const oldParent = oldParentId ? s.nodes[oldParentId] : null;
+            const oldParent = oldParentId ? nodes[oldParentId] : null;
             const descendantSpaceTypes: Record<string, SpaceType> = {};
             traverseDescendants(s.nodes, id, descendant => {
               descendantSpaceTypes[descendant.id] = descendant.spaceType;
@@ -388,10 +395,15 @@ export function buildBatchActions(set: SidebarSet, get: SidebarGet) {
         }
       }
 
+      if (get().rootIds !== rootIds) return { ...result, success: [] };
       set(s => {
         const successSet = new Set(result.success);
         const sourceParentIds = new Set<string>();
-        for (const item of result.failed) {
+        // Reinsert failed siblings at their original indexes in ascending order.
+        const index = (id: string) => snapshots.get(id)?.index ?? -1;
+        for (const item of [...result.failed].sort(
+          (a, b) => index(a.id) - index(b.id)
+        )) {
           const snapshot = snapshots.get(item.id);
           const node = s.nodes[item.id];
           if (!snapshot || !node) {

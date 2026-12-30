@@ -15,8 +15,22 @@ export async function refreshSortedChildren(
       getNodeResourceSort(state, parentId),
       { mute: true, params: getNodeChildrenParams(state, parentId) }
     );
-    get().refreshChildren(parentId, children);
+    if (isCurrentList(state, get(), parentId))
+      get().refreshChildren(parentId, children);
   } catch {
     // Keep the successful optimistic update when the follow-up refresh fails.
   }
+}
+
+/** Immutable child lists also change on local writes without a new request. */
+export function isCurrentList(
+  before: ReturnType<SidebarGet>,
+  after: ReturnType<SidebarGet>,
+  id: string
+) {
+  return (
+    before.rootIds === after.rootIds &&
+    before.nodes[id]?.children === after.nodes[id]?.children &&
+    getNodeResourceSort(before, id) === getNodeResourceSort(after, id)
+  );
 }

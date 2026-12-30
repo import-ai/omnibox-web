@@ -1,8 +1,10 @@
 import type { Resource } from '@/interface';
 import { isReservedWorkspaceSegment } from '@/page/resource/resourceNavigation';
+import { getSmartFolderParentIdFromChildKey } from '@/page/sidebar/components/smart-folder';
 
 import type { TreeNode } from '../store';
 import { useSidebarStore } from '../store';
+import type { PendingManualDrop } from '../store/types';
 import { buildNodePath, isDescendant } from '../store/utils';
 
 interface AppEventBus {
@@ -61,35 +63,53 @@ export function syncMoveResult(options: {
   }
   app.fire('refresh_loaded_smart_folders');
 
-  if (!currentResourceId) {
+  // A chat preview can be the active resource even without a resource route.
+  const activeId = store.activeId;
+  const selected = movedIds.find(
+    id =>
+      activeId &&
+      (activeId === id || getSmartFolderParentIdFromChildKey(activeId, id))
+  );
+  const visibleId = selected || currentResourceId;
+  if (!visibleId) {
     return;
   }
 
-  const currentNode = store.nodes[currentResourceId];
+  const currentNode = store.nodes[visibleId];
   if (!currentNode) {
     return;
   }
 
   const movedCurrentResource = movedIds.some(
-    id =>
-      id === currentResourceId ||
-      isDescendant(store.nodes, id, currentResourceId)
+    id => id === visibleId || isDescendant(store.nodes, id, visibleId)
   );
   if (!movedCurrentResource) {
     return;
   }
 
-  const path = buildNodePath(store.nodes, currentResourceId);
+  const path = buildNodePath(store.nodes, visibleId);
   if (!path) {
     return;
   }
 
-  app.fire('update_resource', {
-    id: currentResourceId,
-    parent_id: currentNode.parentId ?? '',
-    space_type: currentNode.spaceType,
-    path,
-  } as Resource);
+  app.fire(
+    'update_resource',
+    {
+      id: visibleId,
+      parent_id: currentNode.parentId ?? '',
+      space_type: currentNode.spaceType,
+      path,
+    } as Resource,
+    { sidebarSynced: true }
+  );
+
+  if (
+    selected &&
+    previousParentIds[selected] !== targetId &&
+    currentNode.parentId === targetId
+  ) {
+    app.fire('scroll_to_resource', selected, undefined, 'instant');
+  }
 }
 
 export function syncSingleMoveResult(options: {
@@ -110,4 +130,51 @@ export function syncSingleMoveResult(options: {
     movedIds: [movedId],
     targetId,
   });
+}
+
+// A sort must wait for all previously accepted manual drops, including their folder reads.
+const pendingDrops = new WeakMap<object, Promise<void>>();
+
+export function waitForManualDrops() {
+  return pendingDrops
+    .get(useSidebarStore.getState().rootIds)
+    ?.catch(() => undefined);
+}
+
+export function applyManualDropAndSync(
+  drop: PendingManualDrop,
+  app: AppEventBus,
+  onFailure: () => void
+) {
+  const { rootIds, activeId } = useSidebarStore.getState();
+  const apply = async () => {
+    const before = useSidebarStore.getState();
+    if (before.rootIds !== rootIds) return;
+    const previousParentId = before.nodes[drop.dragId]?.parentId;
+    await before.applyManualDrop(drop, onFailure);
+    const after = useSidebarStore.getState();
+    const targetId = after.nodes[drop.dragId]?.parentId;
+    if (
+      after.rootIds !== rootIds ||
+      !previousParentId ||
+      !targetId ||
+      previousParentId === targetId ||
+      after.activeId !== activeId
+    )
+      return;
+    syncSingleMoveResult({
+      app,
+      previousParentId,
+      movedId: drop.dragId,
+      targetId,
+    });
+  };
+  const previous = pendingDrops.get(rootIds);
+  const task = (previous ? previous.then(apply, apply) : apply()).finally(
+    () => {
+      if (pendingDrops.get(rootIds) === task) pendingDrops.delete(rootIds);
+    }
+  );
+  pendingDrops.set(rootIds, task);
+  return task;
 }

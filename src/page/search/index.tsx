@@ -138,7 +138,7 @@ export default function SearchMenu({ open, onOpenChange }: IProps) {
 
   const handleNavigate = useCallback(
     (path: string) => {
-      navigateToResource(navigate, path);
+      navigateToResource(navigate, path, { state: { fromSearch: true } });
       onOpenChange(false);
     },
     [navigate, onOpenChange]
