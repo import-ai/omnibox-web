@@ -2,6 +2,11 @@ import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import { openFilePicker } from '@/lib/openFilePicker';
 
 import {
+  captureSidebarLocation,
+  ensureResourcePathVisible,
+  sidebarLocationSignal,
+} from './sidebarLocation';
+import {
   scrollSidebarResourceIntoView,
   type SidebarScrollOptions,
 } from './sidebarScroll';
@@ -50,23 +55,21 @@ export async function locateSidebarResource(
   resourceId: string,
   options?: LocateSidebarResourceOptions
 ) {
-  const { activeId, namespaceId, expandPathTo } = useSidebarStore.getState();
-  await expandPathTo(resourceId, {
-    expandTarget: true,
-    signal: options?.signal,
-  });
-
-  const store = useSidebarStore.getState();
-  if (
-    options?.signal?.aborted ||
-    options?.shouldApply?.() === false ||
-    store.namespaceId !== namespaceId ||
-    (store.activeId !== activeId && store.activeId !== resourceId)
-  ) {
-    return;
-  }
-
-  await activateAndScrollSidebarResource(resourceId, options);
+  if (options?.signal?.aborted || options?.shouldApply?.() === false) return;
+  const { activeId } = useSidebarStore.getState();
+  const signal = sidebarLocationSignal(options?.signal);
+  return ensureResourcePathVisible(
+    resourceId,
+    signal,
+    () => {
+      const current = useSidebarStore.getState().activeId;
+      return (
+        (current === activeId || current === resourceId) &&
+        options?.shouldApply?.() !== false
+      );
+    },
+    () => selectAndScroll(resourceId, { ...options, signal })
+  );
 }
 
 /** For callers that have already expanded the path to the resource. */
@@ -76,12 +79,35 @@ export function activateAndScrollSidebarResource(
 ) {
   const store = useSidebarStore.getState();
   const node = store.nodes[resourceId];
-  if (node) store.toggleSpace(node.spaceType, true);
-  store.activate(resourceId);
+  if (
+    !node ||
+    node.currentPermission === 'no_access' ||
+    options?.signal?.aborted ||
+    options?.shouldApply?.() === false
+  )
+    return;
+  const signal = sidebarLocationSignal(options?.signal);
+  store.toggleSpace(node.spaceType, true);
+  return selectAndScroll(resourceId, { ...options, signal });
+}
+
+function selectAndScroll(
+  resourceId: string,
+  options: LocateSidebarResourceOptions
+) {
+  const isCurrent = captureSidebarLocation();
+  useSidebarStore.getState().activate(resourceId);
   return scrollSidebarResourceIntoView(resourceId, {
     ...options,
-    shouldApply: () =>
-      useSidebarStore.getState().activeId === resourceId &&
-      options?.shouldApply?.() !== false,
+    shouldApply: () => {
+      const state = useSidebarStore.getState();
+      return (
+        isCurrent() &&
+        !!state.nodes[resourceId] &&
+        state.nodes[resourceId].currentPermission !== 'no_access' &&
+        state.activeId === resourceId &&
+        options.shouldApply?.() !== false
+      );
+    },
   });
 }

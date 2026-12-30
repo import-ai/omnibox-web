@@ -45,7 +45,11 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
           const ui = s.ui[id];
           if (ui) {
             ui.loading = false;
-            ui.expanded = false;
+            // A new selection can already be visible in the partial path.
+            // Keep those rows visible, but allow an empty folder to retry.
+            if (!signal?.aborted || !s.nodes[id]?.children.length) {
+              ui.expanded = false;
+            }
           }
         });
       };
@@ -60,6 +64,7 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
         try {
           await refreshSortedChildren(get, id, { mute: false, signal });
         } catch (error) {
+          if (signal?.aborted) return;
           console.error('[sidebar] expand failed:', error);
           cancel();
         } finally {

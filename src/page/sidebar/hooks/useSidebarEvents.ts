@@ -10,6 +10,10 @@ import {
   navigateToResource,
 } from '@/page/resource/resourceNavigation';
 import { invalidateRssFolderLinkNames } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
+import {
+  beginSidebarLocation,
+  captureSidebarLocation,
+} from '@/page/sidebar/sidebarLocation';
 import { useSidebarStore } from '@/page/sidebar/store';
 import { refreshSortedChildren } from '@/page/sidebar/store/refreshSortedChildren';
 import {
@@ -106,7 +110,7 @@ export function useSidebarEvents(namespaceId: string) {
 
   useEffect(() => {
     const hooks: Array<() => void> = [];
-    const controller = new AbortController();
+    let reveal: AbortController | undefined;
     const handleGeneratedResource = async (
       resourceIdOrParentId: string,
       resource?: Resource | Resource[]
@@ -168,8 +172,13 @@ export function useSidebarEvents(namespaceId: string) {
 
     const handleScrollToResource = async (
       targetId: string,
-      parentId?: string
+      parentId?: string,
+      behavior: ScrollBehavior = 'smooth'
     ) => {
+      const request = beginSidebarLocation(behavior === 'instant');
+      reveal = request;
+      const { signal } = request;
+      const isCurrent = captureSidebarLocation();
       if (parentId) {
         const { activeId } = useSidebarStore.getState();
         const pathname = locationRef.current.pathname;
@@ -183,10 +192,13 @@ export function useSidebarEvents(namespaceId: string) {
           return;
         }
       }
-      const { signal } = controller;
-      if (signal.aborted) return;
-      await locateSidebarResource(targetId, { behavior: 'smooth', signal });
-      if (signal.aborted || useSidebarStore.getState().activeId !== targetId)
+      if (signal.aborted || !isCurrent()) return;
+      await locateSidebarResource(targetId, { behavior, signal });
+      if (
+        signal.aborted ||
+        !isCurrent() ||
+        useSidebarStore.getState().activeId !== targetId
+      )
         return;
 
       // Smart-folder children keep selection via location.state.sidebarActiveKey.
@@ -327,9 +339,18 @@ export function useSidebarEvents(namespaceId: string) {
       })
     );
     hooks.push(
-      app.on('scroll_to_resource', (targetId: string, parentId?: string) => {
-        handleScrollToResource(targetId, parentId);
-      })
+      app.on(
+        'scroll_to_resource',
+        (targetId: string, parentId?: string, behavior?: ScrollBehavior) => {
+          // Source lookups with a parent refresh are interactive by default.
+          // A move emits just the committed id and follows it immediately.
+          handleScrollToResource(
+            targetId,
+            parentId,
+            behavior ?? (parentId ? 'smooth' : 'instant')
+          );
+        }
+      )
     );
     hooks.push(
       app.on(
@@ -381,7 +402,7 @@ export function useSidebarEvents(namespaceId: string) {
     );
 
     return () => {
-      controller.abort();
+      reveal?.abort();
       hooks.forEach(unsub => unsub());
     };
   }, [app, namespaceId, navigate, t, location.key]);

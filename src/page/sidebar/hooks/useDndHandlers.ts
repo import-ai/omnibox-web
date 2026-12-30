@@ -11,8 +11,10 @@ import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
 
+import { captureSidebarLocation } from '../sidebarLocation';
 import type { TreeNode } from '../store';
 import { useSidebarStore } from '../store';
+import { runOrderChange } from '../store/orderActivity';
 import {
   getTopLevelSelectedIds,
   isDescendant,
@@ -199,9 +201,10 @@ export function useDndHandlers({
     }
 
     if (onNodeDrop) {
-      onNodeDrop(dragId, targetId);
+      return onNodeDrop(dragId, targetId);
     } else {
       const previousParentId = dragNode?.parentId ?? null;
+      const shouldLocate = captureSidebarLocation();
       const currentResourceId = getMoveResourceId(
         location.pathname,
         namespaceId
@@ -214,6 +217,7 @@ export function useDndHandlers({
             app,
             currentResourceId,
             movedId: dragId,
+            skipLocate: !shouldLocate(),
             previousParentId,
             targetId,
           });
@@ -236,6 +240,7 @@ export function useDndHandlers({
       return;
     }
 
+    const shouldLocate = captureSidebarLocation();
     return store
       .batchMove(topLevelIds, targetId)
       .then(result => {
@@ -276,6 +281,7 @@ export function useDndHandlers({
             currentResourceId,
             previousParentIds,
             movedIds: result.success,
+            skipLocate: !shouldLocate(),
             targetId,
           });
         }
@@ -302,10 +308,12 @@ export function useDndHandlers({
 
     if (itemType === NativeTypes.FILE && item.files) {
       handleFileUpload(item.files);
-    } else if (item.ids) {
-      handleBatchMove(item.ids, item.count ?? item.ids.length);
-    } else if (itemType === 'card' && item.id) {
-      handleNodeMove(item.id);
+    } else if (itemType === 'card') {
+      const { id, ids } = item;
+      void runOrderChange(namespaceId, 'drop', () => {
+        if (ids) return handleBatchMove(ids, item.count ?? ids.length);
+        if (id) return handleNodeMove(id);
+      });
     }
 
     setFileDragTarget(null);

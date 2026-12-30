@@ -34,20 +34,39 @@ export function buildManualOrder(
 // only after the previous drop commits, even if it was waiting for a folder.
 function serializeDrops(
   get: SidebarGet,
-  apply: SidebarActions['applyManualDrop']
+  apply: (
+    drop: PendingManualDrop,
+    isLive: () => boolean,
+    onSortSyncFailure?: () => void
+  ) => Promise<string | undefined>
 ): SidebarActions['applyManualDrop'] {
   const pending = new Map<string, Promise<void>>();
-  return (...args) => {
-    const { namespaceId } = get();
+  return (drop, onSortSyncFailure, onSettled) => {
+    const { namespaceId, rootIds, resourceSorts } = get();
+    // A reset or sort switch replaces these immutable objects. Never write
+    // a freshly sorted list as the manual order of an earlier tree.
+    const isLive = () => {
+      const current = get();
+      return (
+        current.namespaceId === namespaceId &&
+        current.rootIds === rootIds &&
+        current.resourceSorts === resourceSorts
+      );
+    };
     const run = async () => {
-      if (get().namespaceId === namespaceId) await apply(...args);
+      const source = isLive()
+        ? await apply(drop, isLive, onSortSyncFailure)
+        : undefined;
+      onSettled?.(isLive() ? source : undefined);
     };
     const previous = pending.get(namespaceId);
-    const task = previous ? previous.then(run, run) : run();
-    pending.set(namespaceId, task);
-    return task.finally(() => {
+    // Queue the same promise returned to the caller so it can observe the
+    // committed parent before the next drop moves the same document again.
+    const task = (previous ? previous.then(run, run) : run()).finally(() => {
       if (pending.get(namespaceId) === task) pending.delete(namespaceId);
     });
+    pending.set(namespaceId, task);
+    return task;
   };
 }
 
@@ -59,13 +78,12 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
       });
     },
 
-    applyManualDrop: serializeDrops(get, async (drop, onSortSyncFailure) => {
+    applyManualDrop: serializeDrops(get, async (drop, isLive, onError) => {
       if (drop.dragId === drop.targetId) {
         return;
       }
 
       let state = get();
-      const { namespaceId } = state;
       // A newer read may supersede a snapshot, never the user's drop. Wait
       // for its result without expanding the folder or changing selection.
       while (drop.position === 'inside' && !state.ui[drop.targetId]?.loaded) {
@@ -77,7 +95,7 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
             mute: false,
           }));
         state = get();
-        if (state.namespaceId !== namespaceId) return;
+        if (!isLive()) return;
         if (children) break;
       }
 
@@ -129,7 +147,10 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
           ? [{ parent_id: sourceParent.id, resource_ids: nextTargetChildren }]
           : [
               { parent_id: sourceParent.id, resource_ids: sourceChildren },
-              { parent_id: targetParent.id, resource_ids: nextTargetChildren },
+              {
+                parent_id: targetParent.id,
+                resource_ids: nextTargetChildren,
+              },
             ];
 
       const commitMove = () => {
@@ -163,6 +184,7 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
             : {}),
           orders,
         });
+        if (!isLive()) return;
         commitMove();
       } else {
         await moveResource(
@@ -170,6 +192,7 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
           currentDragNode.id,
           targetParent.id
         );
+        if (!isLive()) return;
         commitMove();
         const sortRequests: Promise<void>[] = [];
         const sourceIsManual =
@@ -204,13 +227,17 @@ export function buildManualSortActions(set: SidebarSet, get: SidebarGet) {
           );
         }
         const sortResults = await Promise.allSettled(sortRequests);
+        if (!isLive()) return;
         if (sortResults.some(result => result.status === 'rejected')) {
           await Promise.all([
             refreshSortedChildren(get, sourceParent.id),
             refreshSortedChildren(get, targetParent.id),
           ]);
-          onSortSyncFailure?.();
+          if (isLive()) onError?.();
         }
+      }
+      if (get().nodes[drop.dragId]?.parentId === targetParent.id) {
+        return sourceParent.id;
       }
     }),
   };

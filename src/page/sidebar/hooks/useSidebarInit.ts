@@ -16,6 +16,13 @@ import {
 import { fetchRootResources } from '@/service/resource';
 import { fetchResourceSortPreferences } from '@/service/resourceSortPreference';
 
+import {
+  beginSidebarLocation,
+  cancelSidebarLocation,
+  captureSidebarLocation,
+  ensureResourcePathVisible,
+} from '../sidebarLocation';
+
 interface IProps {
   previewResourceId: string | null;
   resourceId: string;
@@ -108,23 +115,16 @@ export function useSidebarInit(props: IProps) {
 
   // Auto-expand path when the visible resource changes (only after roots load).
   useEffect(() => {
-    if (!initialized || !currentResourceId) return;
-    if (reservedWorkspacePage && !previewResourceId) return;
-
-    if (previewResourceId) {
-      const controller = new AbortController();
-      const targetId = previewResourceId;
-      void locateSidebarResource(targetId, {
-        signal: controller.signal,
-        shouldApply: () => !controller.signal.aborted,
-      });
-      return () => {
-        controller.abort();
-      };
+    if (
+      !initialized ||
+      !currentResourceId ||
+      (reservedWorkspacePage && !previewResourceId)
+    ) {
+      cancelSidebarLocation();
+      return;
     }
 
-    const isFromSidebar = location.state?.fromSidebar === true;
-    if (isFromSidebar) {
+    if (!previewResourceId && location.state?.fromSidebar === true) {
       navigate(location.pathname, {
         replace: true,
         state: { ...location.state, fromSidebar: undefined },
@@ -132,9 +132,17 @@ export function useSidebarInit(props: IProps) {
       return;
     }
 
-    const controller = new AbortController();
+    const controller = beginSidebarLocation();
     const { signal } = controller;
-    const store = useSidebarStore.getState();
+    const isCurrent = captureSidebarLocation();
+    if (previewResourceId) {
+      void locateSidebarResource(previewResourceId, {
+        signal,
+        shouldApply: () => !signal.aborted && isCurrent(),
+      });
+      return () => controller.abort();
+    }
+
     const expandId =
       (sidebarActiveKey &&
         getSmartFolderParentIdFromChildKey(
@@ -144,16 +152,13 @@ export function useSidebarInit(props: IProps) {
       currentResourceId;
     const scrollTargetId = sidebarActiveKey || currentResourceId;
 
-    store.expandPathTo(expandId, { expandTarget: true, signal }).then(() => {
-      const shouldApply = () =>
-        !signal.aborted &&
-        useSidebarStore.getState().activeId === scrollTargetId;
-      if (!shouldApply()) return;
-      const state = useSidebarStore.getState();
-      const node = state.nodes[expandId];
-      if (node) state.toggleSpace(node.spaceType, true);
-      return scrollSidebarResourceIntoView(scrollTargetId, { shouldApply });
-    });
+    const shouldApply = () =>
+      !signal.aborted &&
+      isCurrent() &&
+      useSidebarStore.getState().activeId === scrollTargetId;
+    void ensureResourcePathVisible(expandId, signal, shouldApply, () =>
+      scrollSidebarResourceIntoView(scrollTargetId, { signal, shouldApply })
+    );
 
     return () => {
       controller.abort();

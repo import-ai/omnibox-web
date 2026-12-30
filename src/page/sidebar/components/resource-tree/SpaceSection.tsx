@@ -7,6 +7,7 @@ import {
   useRootId,
   useSidebarStore,
 } from '@/page/sidebar/store';
+import { useOrderActivity } from '@/page/sidebar/store/orderActivity';
 import type { ResourceSortOptions } from '@/service/resource';
 
 import { SpaceSectionContent } from './SpaceSectionContent';
@@ -47,6 +48,7 @@ export default function SpaceSection({
   sortingSpace,
   onResourceSortChange,
 }: SpaceSectionProps) {
+  const { drops } = useOrderActivity(namespaceId);
   const rootId = useRootId(spaceType);
   const rootNode = useNode(rootId);
   const isOpen = useIsSpaceExpanded(spaceType);
@@ -74,7 +76,7 @@ export default function SpaceSection({
       smartFolderQuotaExhausted={smartFolderQuotaExhausted}
       rssFolderQuotaExhausted={rssFolderQuotaExhausted}
       resourceSort={resourceSort}
-      sorting={sortingSpace !== null}
+      sorting={sortingSpace !== null || drops > 0}
       onResourceSortChange={sort => onResourceSortChange(spaceType, sort)}
     />
   );

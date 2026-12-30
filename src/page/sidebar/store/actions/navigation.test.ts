@@ -159,6 +159,48 @@ describe('sidebar navigation actions', () => {
     ]);
   });
 
+  it('keeps a clicked folder visible when its pending search path is cancelled', async () => {
+    // Search has published the path, but both ancestor lists are incomplete.
+    const parent = { ...folderNode(), resourceType: 'folder' as const };
+    const folder = { ...parent, id: 'folder-2', parentId: parent.id };
+    const doc = {
+      ...parent,
+      id: 'doc',
+      parentId: folder.id,
+      resourceType: 'doc' as const,
+      hasChildren: false,
+    };
+    useSidebarStore.setState({
+      activeId: doc.id,
+      nodes: {
+        [parent.id]: { ...parent, children: [folder.id] },
+        [folder.id]: { ...folder, children: [doc.id] },
+        [doc.id]: doc,
+      },
+    });
+    let finish!: (items: Resource[]) => void;
+    mockFetchChildren.mockReturnValue(
+      new Promise<Resource[]>(resolve => {
+        finish = resolve;
+      })
+    );
+    const controller = new AbortController();
+    const store = useSidebarStore.getState();
+    const search = store.expandPathTo(doc.id, { signal: controller.signal });
+    expect(mockFetchChildren).toHaveBeenCalledTimes(2);
+
+    store.activate(folder.id);
+    controller.abort();
+    finish([]);
+    await search;
+
+    const { activeId, ui, nodes } = useSidebarStore.getState();
+    expect(activeId).toBe(folder.id);
+    expect(nodes[parent.id].children).toEqual([folder.id]);
+    expect(ui[parent.id]).toMatchObject({ expanded: true, loading: false });
+    expect(ui[folder.id]).toMatchObject({ expanded: true, loading: false });
+  });
+
   it('drops filtered-out virtual children on reopening a smart folder', async () => {
     const folder = {
       ...folderNode(),

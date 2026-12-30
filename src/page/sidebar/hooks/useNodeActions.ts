@@ -29,6 +29,7 @@ import {
   triggerGlobalFileUpload,
 } from '@/page/sidebar/utils';
 
+import { captureSidebarLocation } from '../sidebarLocation';
 import { getCurrentResourceId, syncSingleMoveResult } from './batchMoveSync';
 import { useExpiredNamespaceGate } from './useExpiredNamespaceGate';
 
@@ -244,7 +245,7 @@ export function useNodeActions(
 
   const handleLocateSource = () => {
     if (!sourceResourceId) return;
-    app.fire('scroll_to_resource', sourceResourceId, sourceParentId);
+    app.fire('scroll_to_resource', sourceResourceId, sourceParentId, 'smooth');
   };
 
   const addToContext = (type: 'resource' | 'folder') => {
@@ -316,6 +317,7 @@ export function useNodeActions(
 
     const before = useSidebarStore.getState();
     const previousParentId = before.nodes[resourceId]?.parentId ?? null;
+    const shouldLocate = captureSidebarLocation();
     await before
       .move(resourceId, targetId)
       .then(async () => {
@@ -333,7 +335,7 @@ export function useNodeActions(
           targetId,
           skipLocate: true,
         });
-        if (before.activeId !== after.activeId) return;
+        if (!shouldLocate() || before.activeId !== after.activeId) return;
         // Locate selects the moved resource. Open it when the detail pane is
         // still showing a different resource.
         if (currentResourceId !== resourceId) {

@@ -7,6 +7,7 @@ import useApp from '@/hooks/useApp';
 import { openCopilotForChatContext } from '@/lib/chatBridge';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 
+import { captureSidebarLocation } from '../sidebarLocation';
 import { useSelectedCount, useSelectionState, useSidebarStore } from '../store';
 import { getTopLevelSelectedIds } from '../store/utils';
 import {
@@ -183,6 +184,7 @@ export function useBatchOperations({ namespaceId }: UseBatchOperationsOptions) {
         location.pathname,
         namespaceId
       );
+      const shouldLocate = captureSidebarLocation();
       const result = await useSidebarStore
         .getState()
         .batchMove(topLevelSelectedIds, targetId);
@@ -226,6 +228,7 @@ export function useBatchOperations({ namespaceId }: UseBatchOperationsOptions) {
           currentResourceId,
           previousParentIds,
           movedIds: result.success,
+          skipLocate: !shouldLocate(),
           targetId,
         });
       }

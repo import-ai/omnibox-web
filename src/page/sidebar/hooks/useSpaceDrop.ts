@@ -3,6 +3,7 @@ import { useDrop } from 'react-dnd';
 import { NativeTypes } from 'react-dnd-html5-backend';
 
 import { useSidebarStore } from '../store';
+import { isSorting } from '../store/orderActivity';
 import { getTopLevelSelectedIds } from '../store/utils';
 import { DndItem, useDndHandlers } from './useDndHandlers';
 
@@ -38,6 +39,7 @@ export function useSpaceDrop({
   >({
     accept: [NativeTypes.FILE, 'card'],
     canDrop: item => {
+      if ((item.id || item.ids) && isSorting(namespaceId)) return false;
       if (!item.ids?.length) {
         return item.id ? nodes[item.id]?.parentId !== spaceId : true;
       }

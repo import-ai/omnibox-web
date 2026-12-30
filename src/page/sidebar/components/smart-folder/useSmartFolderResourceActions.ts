@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import useApp from '@/hooks/useApp';
 import { IResourceData, SpaceType } from '@/interface';
 import { http } from '@/lib/request';
+import { captureSidebarLocation } from '@/page/sidebar/sidebarLocation';
 import { useSidebarStore } from '@/page/sidebar/store';
 
 import {
@@ -76,7 +77,7 @@ export function useSmartFolderResourceActions(
     const sourceResourceId = getSmartFolderSourceResourceId(data);
     const sourceParentId = getSmartFolderSourceParentId(data);
     if (!sourceResourceId) return;
-    app.fire('scroll_to_resource', sourceResourceId, sourceParentId);
+    app.fire('scroll_to_resource', sourceResourceId, sourceParentId, 'smooth');
     closeMenu?.();
   };
 
@@ -116,6 +117,7 @@ export function useSmartFolderResourceActions(
   const handleUpdateSmartFolder = (payload: CreateSmartFolderRequest) => {
     if (!namespaceId) return Promise.reject();
 
+    const shouldLocate = captureSidebarLocation(data.id);
     return http
       .patch(
         `/namespaces/${namespaceId}/smart-folders/${data.id}/config`,
@@ -132,7 +134,8 @@ export function useSmartFolderResourceActions(
           response,
         });
         if (movedParentId) {
-          app.fire('scroll_to_resource', data.id, movedParentId);
+          if (shouldLocate())
+            app.fire('scroll_to_resource', data.id, movedParentId, 'instant');
         } else {
           onActiveKey(data.id);
         }

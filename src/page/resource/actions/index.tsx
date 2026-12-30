@@ -74,6 +74,7 @@ import { CreateSmartFolderDialog } from '@/page/sidebar/components/smart-folder/
 import { SmartFolderTrashConfirmDialog } from '@/page/sidebar/components/smart-folder/SmartFolderTrashConfirmDialog';
 import { syncSmartFolderUpdate } from '@/page/sidebar/components/smart-folder/smartFolderUpdate';
 import { syncSingleMoveResult } from '@/page/sidebar/hooks/batchMoveSync';
+import { captureSidebarLocation } from '@/page/sidebar/sidebarLocation';
 import { useSidebarStore } from '@/page/sidebar/store';
 import { renameResource } from '@/service/resource';
 
@@ -276,6 +277,7 @@ export default function Actions(props: IActionProps) {
   const handleUpdateSmartFolder = (payload: CreateSmartFolderRequest) => {
     if (!resource) return Promise.reject();
 
+    const shouldLocate = captureSidebarLocation(resource.id);
     return http
       .patch(
         `/namespaces/${namespaceId}/smart-folders/${resource.id}/config`,
@@ -292,7 +294,13 @@ export default function Actions(props: IActionProps) {
           response,
         });
         if (movedParentId) {
-          app.fire('scroll_to_resource', resource.id, movedParentId);
+          if (shouldLocate())
+            app.fire(
+              'scroll_to_resource',
+              resource.id,
+              movedParentId,
+              'instant'
+            );
         }
         toast.success(t('smart_folder.edit.success'));
       });
@@ -594,10 +602,12 @@ export default function Actions(props: IActionProps) {
       resource?.id === resourceId
         ? resource.parent_id || null
         : (useSidebarStore.getState().nodes[resourceId]?.parentId ?? null);
+    const shouldLocate = captureSidebarLocation();
     await useSidebarStore.getState().move(resourceId, targetId);
     syncSingleMoveResult({
       app,
       currentResourceId: resource?.id,
+      skipLocate: !shouldLocate(),
       movedId: resourceId,
       previousParentId,
       targetId,

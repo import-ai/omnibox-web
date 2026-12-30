@@ -50,8 +50,11 @@ import {
   getExpandedNodeIdsForSidebarRefresh,
   isMissingSmartFolderChild,
 } from './sidebarBehavior';
+import { captureSidebarLocation } from './sidebarLocation';
 import { TreeNode, useSidebarStore } from './store';
+import { runOrderChange, useOrderActivity } from './store/orderActivity';
 import { refreshSortedChildren } from './store/refreshSortedChildren';
+import type { PendingManualDrop } from './store/types';
 import { getBatchSelectionSummary } from './store/utils';
 import {
   activateAndScrollSidebarResource,
@@ -136,7 +139,7 @@ export function BodyForSidebar(props: IProps) {
   const [rssFolderSpaceType, setRssFolderSpaceType] =
     useState<SpaceType>('private');
   const [refreshingResources, setRefreshingResources] = useState(false);
-  const [sortingSpace, setSortingSpace] = useState<SpaceType | null>(null);
+  const { sorting: sortingSpace, drops } = useOrderActivity(namespaceId);
   const batch = useBatchOperations({ namespaceId });
   const { data: entitlements } = useSmartFolderEntitlements({ namespaceId });
   const roots = useSidebarStore(state => state.rootIds);
@@ -270,7 +273,7 @@ export function BodyForSidebar(props: IProps) {
           })
         : undefined;
 
-    app.fire('scroll_to_resource', sourceResourceId, sourceParentId);
+    app.fire('scroll_to_resource', sourceResourceId, sourceParentId, 'smooth');
   };
 
   const refreshSpaceResources = async (spaceType: SpaceType) => {
@@ -289,7 +292,11 @@ export function BodyForSidebar(props: IProps) {
     );
     for (const id of [rootId, ...expandedIds]) {
       const current = useSidebarStore.getState();
-      if (current.namespaceId !== namespaceId) return;
+      if (
+        current.namespaceId !== namespaceId ||
+        current.rootIds !== state.rootIds
+      )
+        return;
       if (current.nodes[id])
         await refreshSortedChildren(useSidebarStore.getState, id, {
           mute: false,
@@ -322,7 +329,8 @@ export function BodyForSidebar(props: IProps) {
   };
 
   const handleRefreshSidebarResources = async () => {
-    if (refreshingResources) return;
+    if (refreshingResources || sortingSpace || drops) return;
+    const shouldLocate = captureSidebarLocation();
 
     const previousActiveId = useSidebarStore.getState().activeId;
 
@@ -334,7 +342,7 @@ export function BodyForSidebar(props: IProps) {
         )
       );
 
-      await locateAfterRefresh(previousActiveId);
+      if (shouldLocate()) await locateAfterRefresh(previousActiveId);
     } catch {
       // request.ts handles backend error toasts.
     } finally {
@@ -342,78 +350,77 @@ export function BodyForSidebar(props: IProps) {
     }
   };
 
-  const handleResourceSortChange = async (
+  const handleResourceSortChange = (
     spaceType: SpaceType,
-    sort: ResourceSortOptions
-  ) => {
-    if (sortingSpace) return;
-    const store = useSidebarStore.getState();
-    const sourceSort = store.resourceSorts[spaceType];
-    const rootId = store.rootIds[spaceType];
-    if (!rootId) return;
-
-    store.setResourceSort(spaceType, sort);
-    setSortingSpace(spaceType);
-    try {
-      if (sort.sort_by === 'manual') {
-        const result = await initializeManualSort(
-          namespaceId,
-          rootId,
-          sourceSort
+    sort: ResourceSortOptions,
+    confirmation?: { drop: PendingManualDrop; overwrite: boolean }
+  ) =>
+    runOrderChange(namespaceId, spaceType, async () => {
+      const store = useSidebarStore.getState();
+      const rootId = store.rootIds[spaceType];
+      const sourceSort = store.resourceSorts[spaceType];
+      const isCurrent = () => {
+        const state = useSidebarStore.getState();
+        return (
+          state.namespaceId === namespaceId &&
+          state.rootIds === store.rootIds &&
+          (!confirmation ||
+            state.dialogs.pendingManualDrop === confirmation.drop)
         );
-        store.patch(rootId, {
-          manualSortInitializedAt: result.initialized_at,
-        });
+      };
+      if (!rootId || !isCurrent()) return;
+      const shouldLocate = captureSidebarLocation();
+      try {
+        if (sort.sort_by === 'manual') {
+          const result = await initializeManualSort(
+            namespaceId,
+            rootId,
+            sourceSort,
+            confirmation?.overwrite
+          );
+          if (!isCurrent()) return;
+          store.patch(rootId, {
+            manualSortInitializedAt: result.initialized_at,
+          });
+        }
+        await updateResourceSortPreference(namespaceId, spaceType, sort);
+        if (!isCurrent()) return;
+        store.setResourceSort(spaceType, sort);
+        await refreshSpaceResources(spaceType);
+        if (!isCurrent()) return;
+        if (!confirmation) {
+          if (shouldLocate()) await locateAfterRefresh(store.activeId);
+          return;
+        }
+        // The initiating drop belongs to this sort operation; do not enqueue it
+        // behind its own lock or allow another sort to interleave.
+        await applyManualDropAndLocate(
+          confirmation.drop,
+          app,
+          () => {
+            toast.error(t('sidebar.sort.sync_failed'), {
+              position: 'bottom-right',
+            });
+          },
+          shouldLocate
+        );
+        if (isCurrent()) store.setPendingManualDrop(null);
+      } catch {
+        // request.ts handles backend error toasts.
       }
-      await updateResourceSortPreference(namespaceId, spaceType, sort);
-      await refreshSpaceResources(spaceType);
-      await locateAfterRefresh(store.activeId);
-    } catch {
-      store.setResourceSort(spaceType, sourceSort);
-      // request.ts handles backend error toasts.
-    } finally {
-      setSortingSpace(null);
-    }
-  };
+    });
 
   const handleConfirmManualSort = async (overwrite = true) => {
     const store = useSidebarStore.getState();
-    const pending = store.dialogs.pendingManualDrop;
-    if (!pending) return;
-
-    const targetNode = store.nodes[pending.targetId];
-    const spaceType = targetNode?.spaceType;
-    if (!spaceType) return;
-    const rootId = store.rootIds[spaceType];
-    const sourceSort = store.resourceSorts[spaceType];
-    if (!rootId) return;
-
-    setSortingSpace(spaceType);
-    try {
-      const result = await initializeManualSort(
-        namespaceId,
-        rootId,
-        sourceSort,
-        overwrite
-      );
-      store.patch(rootId, {
-        manualSortInitializedAt: result.initialized_at,
-      });
-      const manualSort = { sort_by: 'manual', sort_order: 'asc' } as const;
-      store.setResourceSort(spaceType, manualSort);
-      await updateResourceSortPreference(namespaceId, spaceType, manualSort);
-      await refreshSpaceResources(spaceType);
-      await applyManualDropAndLocate(pending, app, () => {
-        toast.error(t('sidebar.sort.sync_failed'), {
-          position: 'bottom-right',
-        });
-      });
-      useSidebarStore.getState().setPendingManualDrop(null);
-    } catch {
-      // request.ts handles backend error toasts.
-    } finally {
-      setSortingSpace(null);
-    }
+    const drop = store.dialogs.pendingManualDrop;
+    if (!drop) return;
+    const target = store.nodes[drop.targetId];
+    if (!target) return;
+    return handleResourceSortChange(
+      target.spaceType,
+      { sort_by: 'manual', sort_order: 'asc' },
+      { drop, overwrite }
+    );
   };
 
   const handleConfirmCreateSmartFolder = (
@@ -519,6 +526,7 @@ export function BodyForSidebar(props: IProps) {
       return Promise.reject();
     }
 
+    const shouldLocate = captureSidebarLocation(nodeId);
     return http
       .patch(
         `/namespaces/${namespaceId}/smart-folders/${nodeId}/config`,
@@ -542,7 +550,9 @@ export function BodyForSidebar(props: IProps) {
 
         return refreshSortedChildren(useSidebarStore.getState, movedParentId, {
           mute: false,
-        }).then(() => locateSidebarResource(nodeId, { behavior: 'smooth' }));
+        }).then(() => {
+          if (shouldLocate()) return locateSidebarResource(nodeId);
+        });
       });
   };
 
@@ -631,7 +641,7 @@ export function BodyForSidebar(props: IProps) {
         onLocateResource={handleLocateResource}
         locateResourceDisabled={!canLocateCurrentResource}
         onRefreshResources={handleRefreshSidebarResources}
-        refreshingResources={refreshingResources || !!sortingSpace}
+        refreshingResources={refreshingResources || !!sortingSpace || drops > 0}
         onSearchResources={onSearchResources}
       />
       <ResourceTree
@@ -651,7 +661,7 @@ export function BodyForSidebar(props: IProps) {
       />
       <ManualSortConfirmDialog
         open={!!pendingManualDrop}
-        loading={!!sortingSpace}
+        loading={!!sortingSpace || drops > 0}
         hasExistingManualSort={pendingManualRecordExists}
         onCancel={() => useSidebarStore.getState().setPendingManualDrop(null)}
         onConfirm={() => handleConfirmManualSort(pendingManualRecordExists)}

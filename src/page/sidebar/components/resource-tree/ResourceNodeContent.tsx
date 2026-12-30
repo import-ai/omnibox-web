@@ -37,6 +37,7 @@ import {
   RESOURCE_TREE_ICON_OFFSET,
   RESOURCE_TREE_INDENT,
 } from '@/page/sidebar/manualDropIndicator';
+import { cancelSidebarLocation } from '@/page/sidebar/sidebarLocation';
 import {
   useIsSelected,
   useNodeIsDimmedBySelection,
@@ -223,6 +224,7 @@ export function ResourceNodeContent({
   };
 
   const handleActive = () => {
+    cancelSidebarLocation();
     const targetId = sourceResourceId || nodeId;
     if (node.hasChildren) {
       if (isActive) {

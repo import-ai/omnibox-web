@@ -8,6 +8,7 @@ import useApp from '@/hooks/useApp';
 import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-folder';
 
 import { useSidebarStore } from '../store';
+import { isSorting, runOrderChange } from '../store/orderActivity';
 import type { TreeNode } from '../store/types';
 import {
   calculateSelectedCount,
@@ -90,6 +91,7 @@ export function useResourceNodeDnd(
     return Array.from(ids);
   }, [batchIds, nodes]);
   const canDropItem = (item: DndItem) => {
+    if ((item.id || item.ids) && isSorting(namespaceId)) return false;
     const targetNode = nodes[nodeId];
     if (isSmartFolderChildResource(targetNode)) {
       return false;
@@ -161,6 +163,7 @@ export function useResourceNodeDnd(
         };
       },
       canDrag: () =>
+        !isSorting(namespaceId) &&
         !isEditing &&
         (!selectionMode || isSelected) &&
         !node.readOnly &&
@@ -174,6 +177,7 @@ export function useResourceNodeDnd(
       batchIds,
       disabledBatchTargetIds,
       isEditing,
+      namespaceId,
       isSelected,
       node,
       nodeId,
@@ -253,11 +257,13 @@ export function useResourceNodeDnd(
           position: dropState.target.position,
         };
         if (store.resourceSorts[node.spaceType].sort_by === 'manual') {
-          applyManualDropAndLocate(pendingDrop, app, () => {
-            toast.error(t('sidebar.sort.sync_failed'), {
-              position: 'bottom-right',
-            });
-          }).catch(() => {
+          runOrderChange(namespaceId, 'drop', () =>
+            applyManualDropAndLocate(pendingDrop, app, () => {
+              toast.error(t('sidebar.sort.sync_failed'), {
+                position: 'bottom-right',
+              });
+            })
+          ).catch(() => {
             // request.ts handles backend error toasts.
           });
         } else {

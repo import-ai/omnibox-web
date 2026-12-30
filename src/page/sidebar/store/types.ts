@@ -122,7 +122,8 @@ export interface SidebarActions {
   setManualDropIndicator: (indicator: ManualDropIndicator | null) => void;
   applyManualDrop: (
     drop: PendingManualDrop,
-    onSortSyncFailure?: () => void
+    onSortSyncFailure?: () => void,
+    onSettled?: (previousParentId?: string) => void
   ) => Promise<void>;
   init: (roots: Record<string, RootResource>) => void;
   expand: (id: string, signal?: AbortSignal) => Promise<void>;
