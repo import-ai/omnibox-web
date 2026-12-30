@@ -239,6 +239,23 @@ it.each(['timeout', 'conflict'])(
   }
 );
 
+it('retries a failed reopen even when an older write finishes afterwards', async () => {
+  const finish = holdWrite();
+  get.mockRejectedValueOnce(timeout).mockResolvedValueOnce(details(dislike));
+  await show();
+  await click(0);
+  await show([answer], false);
+  await show();
+  await finish();
+  expect(pressed()).toEqual([]);
+
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(pressed()).toEqual([false, true]);
+  expect(put).toHaveBeenCalledTimes(1);
+});
+
 it('discards an earlier refresh and retries a failed reopen when online', async () => {
   let resolve!: (value: unknown) => void;
   get

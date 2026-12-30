@@ -78,6 +78,11 @@ function createSession(
     }
   }
 
+  function resolveWrite(id: string) {
+    // A late receipt must not cancel a failed panel refresh waiting for reconnect.
+    if (store.state(id) !== undefined) uncertain.delete(id);
+  }
+
   const save: SaveFeedback = async (id, target, superseded, operation) => {
     if (!current()) throw new Error('Feedback scope changed');
     writes++;
@@ -104,7 +109,7 @@ function createSession(
           traceScopeValid: current,
         }
       );
-      uncertain.delete(id);
+      resolveWrite(id);
       return feedback;
     } catch (error) {
       if (!current()) throw error;
@@ -112,7 +117,7 @@ function createSession(
       const conflict = response?.data?.feedback;
       if (response?.status === 409 && conflict) {
         store.receive(id, conflict, 'receipt');
-        uncertain.delete(id);
+        resolveWrite(id);
         throw error;
       }
       if (response && ![408, 502, 503, 504].includes(response.status ?? 0))
@@ -135,7 +140,7 @@ function createSession(
         if (!current()) throw error;
         const latest = store.confirmed(id)!;
         if (latest.revision > revision) {
-          uncertain.delete(id);
+          resolveWrite(id);
           if (latest.state === target) return latest;
           throw error;
         }
