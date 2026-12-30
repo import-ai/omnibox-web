@@ -44,6 +44,7 @@ export function createAnswerFeedbackStore(
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   const denied = new Set<string>();
+  const stale = new Set<string>();
   // A pending write can outlive the screen or branch where the tap occurred.
   const pendingNotices = new Set<string>();
   const dismissNotices = () => pendingNotices.clear();
@@ -64,8 +65,15 @@ export function createAnswerFeedbackStore(
     return true;
   }
 
+  // A hidden panel keeps its messages mounted. Keep revisions and pending
+  // writes, but don't let a cached message enable a vote on reopen.
+  function invalidate() {
+    for (const id of entries.keys()) stale.add(id);
+  }
+
   function receive(id: string, feedback: AnswerFeedback) {
-    if (update(id, feedback)) notify();
+    const refreshed = stale.delete(id);
+    if (update(id, feedback) || refreshed) notify();
   }
 
   // Keep acknowledgements for other branches, but remove the controls as soon
@@ -141,7 +149,7 @@ export function createAnswerFeedbackStore(
   }
 
   function state(id: string) {
-    if (visible && !visible.has(id)) return undefined;
+    if (stale.has(id) || (visible && !visible.has(id))) return undefined;
     const entry = entries.get(id);
     return entry?.queue.at(-1)?.target ?? entry?.confirmed.state;
   }
@@ -174,6 +182,7 @@ export function createAnswerFeedbackStore(
   const confirmed = (id: string) => entries.get(id)?.confirmed;
   return {
     receive,
+    invalidate,
     sync,
     state,
     confirmed,

@@ -5,6 +5,8 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import type { AxiosAdapter } from 'axios';
 import posthog from 'posthog-js';
 
+import { removeGlobalCredential } from '@/page/user/util';
+
 import request, { http } from './request';
 import { requestErrorEventId } from './requestErrorEvent';
 import { createStreamTransport } from './streamTransport';
@@ -96,6 +98,34 @@ it('records write requests with their route, status and parent click', async () 
   ]);
   expect(typeof ended()[0].duration_ms).toBe('number');
 });
+
+it.each([201, 401])(
+  'ignores a late feedback response (%i) after an account switch',
+  async status => {
+    let user = 'A';
+    const result = http.put(
+      '/namespaces/n/conversations/c/messages/m/feedback',
+      { state: 'like' },
+      {
+        mute: true,
+        traceScopeValid: () => user === 'A',
+        adapter: async config => {
+          user = 'B';
+          if (status === 401) {
+            return Promise.reject({
+              config,
+              response: { status, data: { code: 'invalid_token' } },
+            });
+          }
+          return ok(config);
+        },
+      }
+    );
+    await expect(result).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+    expect(removeGlobalCredential).not.toHaveBeenCalled();
+    expect(ended()).toHaveLength(0);
+  }
+);
 
 it('records stream requests once they end', async () => {
   const encoder = new TextEncoder();

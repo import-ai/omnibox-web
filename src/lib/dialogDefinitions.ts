@@ -4,6 +4,16 @@ export interface DialogDefinition {
   params: string[];
   buttons: Record<string, [name: string, signals: string[], params: string[]]>;
 }
+
+const feedbackFields = [
+  'chat_id',
+  'message_id',
+  'operation_id',
+  'exposure_id',
+  'previous_state',
+  'target_state',
+];
+
 export const dialogDefinitions: Record<string, DialogDefinition> = {
   auth_agreement_dialog: {
     name: '同意用户协议弹窗',
@@ -910,6 +920,8 @@ export const dialogDefinitions: Record<string, DialogDefinition> = {
       ],
       send: ['对话侧栏浮窗_发送消息', [], ['has_value', 'image_count']],
       stop: ['对话侧栏浮窗_停止回复', [], []],
+      like: ['对话侧栏浮窗_喜欢', [], feedbackFields],
+      dislike: ['对话侧栏浮窗_不喜欢', [], feedbackFields],
       open_thinking: ['对话侧栏浮窗_打开思考设置', ['thinking_level'], []],
       open_resource_picker: [
         '对话侧栏浮窗_打开资源选择',

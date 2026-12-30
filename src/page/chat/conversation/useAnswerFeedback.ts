@@ -167,12 +167,15 @@ function createSession(
     }
   );
 
+  let reads: AbortController | undefined;
   function refresh(ids: string[]) {
-    if (!current()) return;
+    if (!ids.length || !current()) return;
+    const { signal } = (reads ??= new AbortController());
     for (let offset = 0; offset < ids.length; offset += 50) {
       const batch = ids.slice(offset, offset + 50);
-      void read(batch).catch((error: Failure) => {
-        if (!current()) return;
+      batch.forEach(id => uncertain.delete(id));
+      void read(batch, signal).catch((error: Failure) => {
+        if (signal.aborted || !current()) return;
         if (error.response?.status === 403) {
           if (store.revokeAccess()) failure(null, true);
         } else if (error.response?.status !== 404) {
@@ -186,12 +189,16 @@ function createSession(
     store,
     refresh,
     requested: new Set<string>(),
+    suspend() {
+      reads?.abort();
+      reads = undefined;
+      session.requested.clear();
+      store.invalidate();
+    },
     report: undefined as Report | undefined,
     reconcile() {
       if (!uncertain.size || document.visibilityState === 'hidden') return;
-      const ids = [...uncertain];
-      uncertain.clear();
-      refresh(ids);
+      refresh([...uncertain]);
     },
   };
   return session;
@@ -217,7 +224,9 @@ export function useAnswerFeedback(
   }, [userId, namespaceId, conversationId]);
 
   useLayoutEffect(() => {
-    if (active && session) return session.store.dismissNotices;
+    if (!session) return;
+    if (!active) return session.suspend();
+    return session.store.dismissNotices;
   }, [session, active]);
 
   useLayoutEffect(() => {
@@ -234,8 +243,8 @@ export function useAnswerFeedback(
       if (result === 'denied') onUnavailable();
     };
     const missing: string[] = [];
-    for (const { id, feedback } of answers) {
-      if (feedback || store.state(id) || requested.has(id)) continue;
+    for (const { id } of answers) {
+      if (store.state(id) || requested.has(id)) continue;
       requested.add(id);
       missing.push(id);
     }

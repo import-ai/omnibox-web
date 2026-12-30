@@ -8,6 +8,7 @@ import { installButtonTracking } from '@/lib/buttonInteraction';
 import { capturePageView } from '@/lib/pageViews';
 import { resolveProductButton } from '@/lib/productButtons';
 import { http } from '@/lib/request';
+import { getCopilotPanelLayout } from '@/page/copilot/useCopilotPanelLayout';
 
 import { MessageStatus, OpenAIMessageRole } from '../core/types/chatResponse';
 import type { AnswerFeedback, MessageDetail } from '../core/types/conversation';
@@ -107,10 +108,26 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  delete host.dataset.productPanel;
+  delete host.dataset.productSurface;
+  delete host.dataset.productDialog;
   jest.useRealTimers();
 });
 
-it('links three clicks to three writes, announces both choices and silently undoes', async () => {
+it.each([undefined, 1440, 900, 390])(
+  'links three clicks to three writes and silently undoes (panel width %s)',
+  checkFeedback
+);
+
+async function checkFeedback(width?: number) {
+  const modal = width && getCopilotPanelLayout(width).mode !== 'split';
+  const surface = modal ? 'copilot_overlay_dialog' : 'chat_detail_page';
+  if (width) {
+    capturePageView('resource_detail_page', {}, location.pathname);
+    host.dataset.productPanel = '';
+    host.dataset.productSurface = 'chat_detail_page';
+    if (modal) host.dataset.productDialog = surface;
+  }
   await show();
   host.querySelector<HTMLElement>(
     '[data-feedback-message]'
@@ -153,9 +170,11 @@ it('links three clicks to three writes, announces both choices and silently undo
       message_id: 'a',
       exposure_id: 'visible',
       operation_id: body.operation_id,
-      button_id: index
-        ? 'chat_detail_page_dislike_button'
-        : 'chat_detail_page_like_button',
+      page_id: width ? 'resource_detail_page' : 'chat_detail_page',
+      ...(modal
+        ? { dialog_id: surface }
+        : { placement: width ? 'copilot_panel' : 'page_main' }),
+      button_id: `${surface}_${index ? 'dislike' : 'like'}_button`,
       previous_state: ['none', 'like', 'dislike'][index],
       target_state: body.state,
     });
@@ -163,6 +182,56 @@ it('links three clicks to three writes, announces both choices and silently undo
       'Private reply'
     );
   }
+}
+
+it('refreshes a reopened panel before accepting a vote on the previous revision', async () => {
+  await show();
+  expect(get).not.toHaveBeenCalled();
+  await show([answer], false);
+  let resolve!: (value: unknown) => void;
+  get.mockReturnValueOnce(
+    new Promise(done => {
+      resolve = done;
+    })
+  );
+  await show();
+  await show();
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(pressed()).toEqual([]);
+  await act(async () => resolve(details(like)));
+  expect(pressed()).toEqual([true, false]);
+  expect(put).not.toHaveBeenCalled();
+  expect(capture).not.toHaveBeenCalled();
+  put.mockResolvedValueOnce({ feedback: { ...none, revision: 2 } });
+  await click(0);
+  expect(put.mock.calls[0][1].state).toBe('none');
+  expect(put.mock.calls[0][2]?.params.expected_revision).toBe(1);
+});
+
+it('discards an earlier refresh and retries a failed reopen when online', async () => {
+  let resolve!: (value: unknown) => void;
+  get
+    .mockReturnValueOnce(
+      new Promise(done => {
+        resolve = done;
+      })
+    )
+    .mockRejectedValueOnce(timeout)
+    .mockResolvedValueOnce(details(none));
+  await show();
+  await show([answer], false);
+  await show();
+  await show([answer], false);
+  await show();
+  await act(async () => resolve(details(like)));
+  expect(pressed()).toEqual([]);
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(pressed()).toEqual([false, false]);
+  expect(get).toHaveBeenCalledTimes(3);
+  expect(put).not.toHaveBeenCalled();
+  expect(capture).not.toHaveBeenCalled();
 });
 
 it('serializes rapid switches and rolls back a rejected undo to the last receipt', async () => {

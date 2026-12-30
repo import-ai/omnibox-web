@@ -108,8 +108,15 @@ window.addEventListener('unhandledrejection', event => {
   }
 });
 
+function assertTraceScope(config?: RequestConfig) {
+  if (config?.traceScopeValid?.() === false) {
+    throw new axios.CanceledError('Trace scope changed');
+  }
+}
+
 request.interceptors.request.use(
   config => {
+    assertTraceScope(config);
     // Axios has normalized the header names and merged per-request overrides.
     const url = config.url ?? '';
     const external =
@@ -155,9 +162,6 @@ request.interceptors.request.use(
     if (!config.headers['Content-Type']) {
       config.headers['Content-Type'] = 'application/json';
     }
-    if ((config as RequestConfig).traceScopeValid?.() === false) {
-      throw new axios.CanceledError('Trace scope changed');
-    }
     const write = resourceWrite(
       (config.method ?? 'get').toUpperCase(),
       config.url ?? '',
@@ -200,6 +204,7 @@ function handleTokenError(redirect: boolean) {
 
 request.interceptors.response.use(
   (response: AxiosResponse) => {
+    assertTraceScope(response.config);
     const history =
       response.config.method === 'get' &&
       /^\/(?:namespaces|shares)\/[^/]+\/conversations\/([^/]+)\/messages$/.exec(
@@ -216,6 +221,7 @@ request.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError) => {
+    assertTraceScope(error.config ?? error.response?.config);
     endAtomicRequest(
       error.config,
       axios.isCancel(error)
