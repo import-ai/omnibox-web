@@ -1,0 +1,325 @@
+/** @jest-environment jsdom */
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
+
+import { TooltipProvider } from '@/components/tooltip';
+import { installButtonTracking } from '@/lib/buttonInteraction';
+import { capturePageView } from '@/lib/pageViews';
+import { resolveProductButton } from '@/lib/productButtons';
+import { http } from '@/lib/request';
+
+import { MessageStatus, OpenAIMessageRole } from '../core/types/chatResponse';
+import type { AnswerFeedback, MessageDetail } from '../core/types/conversation';
+import { AnswerFeedbackButtons } from '../messages/AnswerFeedbackButtons';
+import { AnswerFeedbackContext } from './answerFeedback';
+import { useAnswerFeedback } from './useAnswerFeedback';
+
+jest.mock('@/const', () => ({ WEB_BUILD_VERSION: '41f6ac210' }));
+jest.mock('@/lib/request', () => ({
+  http: { get: jest.fn(), put: jest.fn() },
+}));
+jest.mock('./conversationCache', () => ({
+  getCurrentUserId: () => localStorage.getItem('uid'),
+}));
+jest.mock('sonner', () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+jest.mock('posthog-js', () => ({ __loaded: true, capture: jest.fn() }));
+
+const get = jest.mocked(http.get);
+const put = jest.mocked(http.put);
+const unavailable = jest.fn();
+const capture = jest.fn();
+const none: AnswerFeedback = { state: 'none', revision: 0 };
+const like: AnswerFeedback = { state: 'like', revision: 1 };
+const dislike: AnswerFeedback = { state: 'dislike', revision: 2 };
+const answer: MessageDetail = {
+  id: 'a',
+  parent_id: 'q',
+  children: [],
+  clientKey: 1,
+  message: { role: OpenAIMessageRole.ASSISTANT, content: 'Private reply' },
+  status: MessageStatus.SUCCESS,
+  feedback: none,
+};
+const timeout = { response: { status: 504 } };
+const details = (feedback: AnswerFeedback) => ({
+  mapping: { a: { feedback } },
+});
+const host = document.createElement('div');
+let root: Root;
+function Chat({ rows, active }: { rows: MessageDetail[]; active: boolean }) {
+  const store = useAnswerFeedback(
+    'ns',
+    'chat',
+    rows,
+    false,
+    active,
+    unavailable
+  );
+  return (
+    <AnswerFeedbackContext.Provider value={store}>
+      <TooltipProvider>
+        <AnswerFeedbackButtons messageId={rows.at(-1)!.id} />
+      </TooltipProvider>
+    </AnswerFeedbackContext.Provider>
+  );
+}
+async function show(rows = [answer], active = true) {
+  await act(async () => root.render(<Chat rows={rows} active={active} />));
+}
+const button = (index: number) => host.querySelectorAll('button')[index];
+const click = async (index: number) => act(async () => button(index).click());
+const pressed = () =>
+  Array.from(
+    host.querySelectorAll('button'),
+    b => b.getAttribute('aria-pressed') === 'true'
+  );
+const advance = (ms: number) =>
+  act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+function holdWrite() {
+  let finish!: (value: unknown) => void;
+  put.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    })
+  );
+  return () => act(async () => finish({ feedback: like }));
+}
+
+beforeAll(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  installButtonTracking(resolveProductButton, capture);
+  document.body.append(host);
+});
+beforeEach(() => {
+  jest.resetAllMocks();
+  capture.mockImplementation(() => `event-${capture.mock.calls.length}`);
+  capturePageView('chat_detail_page', {}, location.pathname);
+  localStorage.setItem('uid', 'user');
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  jest.useRealTimers();
+});
+
+it('links three clicks to three writes, announces both choices and silently undoes', async () => {
+  await show();
+  host.querySelector<HTMLElement>(
+    '[data-feedback-message]'
+  )!.dataset.exposureId = 'visible';
+  put
+    .mockResolvedValueOnce({ feedback: like })
+    .mockResolvedValueOnce({ feedback: dislike })
+    .mockResolvedValueOnce({ feedback: { ...none, revision: 3 } });
+  expect(pressed()).toEqual([false, false]);
+  await click(0);
+  expect(pressed()).toEqual([true, false]);
+  expect(button(0).getAttribute('aria-label')).toMatch(/undo_like$/);
+  expect(button(0).querySelector('svg')?.getAttribute('fill')).toBe(
+    'currentColor'
+  );
+  await click(1);
+  expect(pressed()).toEqual([false, true]);
+  await click(1);
+  expect(pressed()).toEqual([false, false]);
+  expect(toast.success).toHaveBeenCalledTimes(2);
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(capture).toHaveBeenCalledTimes(3);
+  expect(put).toHaveBeenCalledTimes(3);
+  expect(
+    new Set(put.mock.calls.map(([, body]) => body.operation_id)).size
+  ).toBe(3);
+  for (const [index, [url, body, config]] of put.mock.calls.entries()) {
+    expect(url).toBe('/namespaces/ns/conversations/chat/messages/a/feedback');
+    expect(config).toMatchObject({
+      mute: true,
+      params: { expected_revision: index },
+      posthogEventId: `event-${index + 1}`,
+      headers: {
+        'X-Client-Version': '41f6ac210',
+        'X-PostHog-Exposure-Id': 'visible',
+      },
+    });
+    expect(capture.mock.calls[index][0]).toMatchObject({
+      chat_id: 'chat',
+      message_id: 'a',
+      exposure_id: 'visible',
+      operation_id: body.operation_id,
+      button_id: index
+        ? 'chat_detail_page_dislike_button'
+        : 'chat_detail_page_like_button',
+      previous_state: ['none', 'like', 'dislike'][index],
+      target_state: body.state,
+    });
+    expect(JSON.stringify(capture.mock.calls[index])).not.toContain(
+      'Private reply'
+    );
+  }
+});
+
+it('serializes rapid switches and rolls back a rejected undo to the last receipt', async () => {
+  const finish = holdWrite();
+  put
+    .mockResolvedValueOnce({ feedback: dislike })
+    .mockRejectedValueOnce({ response: { status: 400 } });
+  await show();
+  await click(0);
+  await click(1);
+  await click(1);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(pressed()).toEqual([false, false]);
+  await finish();
+  expect(pressed()).toEqual([false, true]);
+  expect(put.mock.calls.map(([, , config]) => config?.posthogEventId)).toEqual([
+    'event-1',
+    'event-2',
+    'event-3',
+  ]);
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledTimes(1);
+});
+
+it('waits for a late commit after a stale first timeout read without replaying the write', async () => {
+  jest.useFakeTimers();
+  put.mockRejectedValueOnce(timeout);
+  get.mockResolvedValueOnce(details(none)).mockResolvedValueOnce(details(like));
+  await show();
+  await click(0);
+  expect(pressed()).toEqual([true, false]);
+  expect(toast.success).not.toHaveBeenCalled();
+  await advance(1000);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it('does not block a later cancellation behind read backoff', async () => {
+  jest.useFakeTimers();
+  put
+    .mockRejectedValueOnce(timeout)
+    .mockResolvedValueOnce({ feedback: { ...none, revision: 1 } });
+  get.mockResolvedValue(details(none));
+  await show();
+  await click(0);
+  await click(0);
+  await advance(10000);
+  expect(put.mock.calls.map(([, body]) => body.state)).toEqual([
+    'like',
+    'none',
+  ]);
+  expect(get).toHaveBeenCalledTimes(1);
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it('reconciles on reconnect without another click, write or success notice', async () => {
+  jest.useFakeTimers();
+  put.mockRejectedValueOnce(timeout);
+  get.mockResolvedValue(details(none));
+  await show();
+  await click(0);
+  await advance(9100);
+  expect(pressed()).toEqual([false, false]);
+  get.mockResolvedValueOnce(details(like));
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(pressed()).toEqual([true, false]);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it('uses the server conflict state and ignores later stale snapshots', async () => {
+  put.mockRejectedValueOnce({
+    response: { status: 409, data: { feedback: dislike } },
+  });
+  await show();
+  await click(0);
+  await show([{ ...answer, feedback: like }]);
+  expect(pressed()).toEqual([false, true]);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledTimes(1);
+});
+
+it('hides actions in selection mode and batches cached and streamed rows without feedback', async () => {
+  const rows = Array.from({ length: 51 }, (_, index) => [
+    {
+      ...answer,
+      id: 'q' + index,
+      message: { role: OpenAIMessageRole.USER, content: 'Question' },
+    },
+    {
+      ...answer,
+      id: 'a' + index,
+      details_loaded: true,
+      feedback: undefined,
+      localRevision: index === 50 ? 2 : undefined,
+    },
+  ]).flat();
+  get.mockResolvedValue({ mapping: { a50: { feedback: like } } });
+  await show(rows, false);
+  expect(pressed()).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+  await show(rows);
+  await show([...rows]);
+  expect(
+    get.mock.calls.map(([, config]) => config?.params.ids.split(',').length)
+  ).toEqual([50, 1]);
+  expect(pressed()).toEqual([true, false]);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it('isolates answer versions and dismisses notices on a branch change', async () => {
+  const finish = holdWrite();
+  await show();
+  await click(0);
+  await show([{ ...answer, id: 'b', feedback: dislike }]);
+  await finish();
+  expect(pressed()).toEqual([false, true]);
+  expect(toast.success).not.toHaveBeenCalled();
+  await show();
+  expect(pressed()).toEqual([true, false]);
+});
+
+it('does not dispatch queued writes after switching accounts', async () => {
+  const finish = holdWrite();
+  await show();
+  await click(0);
+  await click(1);
+  localStorage.setItem('uid', 'other');
+  expect(put.mock.calls[0][2]?.traceScopeValid?.()).toBe(false);
+  await show();
+  await finish();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(pressed()).toEqual([false, false]);
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it.each([403, 404])(
+  'revokes controls on %i without reviving them from stale data',
+  async status => {
+    put.mockRejectedValueOnce({ response: { status } });
+    await show();
+    await click(0);
+    await show();
+    expect(pressed()).toEqual([]);
+    expect(unavailable).toHaveBeenCalledTimes(status === 403 ? 1 : 0);
+  }
+);
+
+it('requires a private provider even for a known answer ID', async () => {
+  await act(async () => root.render(<AnswerFeedbackButtons messageId="a" />));
+  expect(pressed()).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+});

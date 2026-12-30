@@ -140,6 +140,16 @@ export function resolveProductButton(
       : `${pageNames[panelPage]}_${definition.name}`,
     placement: inPanel ? 'copilot_panel' : sidebar ? 'sidebar' : 'page_main',
   };
+  if (action === 'like' || action === 'dislike') {
+    Object.assign(properties, {
+      chat_id: props.chat_id,
+      message_id: props.message_id,
+      operation_id: props.operation_id,
+      exposure_id: props.exposure_id,
+      previous_state: props.previous_state,
+      target_state: props.target_state,
+    });
+  }
   if (action === 'task') {
     const task = target.closest<HTMLElement>(
       '[data-business-target="referral_task"]'

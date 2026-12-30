@@ -374,3 +374,20 @@ test('does not merge raced timing from another conversation', () => {
     previous
   );
 });
+
+test('merges feedback independently of local content and detail versions', () => {
+  const latest = { state: 'dislike' as const, revision: 2 };
+  const cached = message('a', {
+    localRevision: 4,
+    details_loaded: true,
+    feedback: { state: 'like', revision: 1 },
+  });
+  const previous = page({ a: cached }, { current_node: 'a' });
+  const fresh = page({ a: message('a', { feedback: latest }) });
+  for (const revisions of [{ a: 3 }, { a: 4 }]) {
+    const next = mergeHistoryPage(previous, fresh, false, revisions);
+    expect(next.mapping.a.feedback).toEqual(latest);
+    expect(next.mapping.a.message).toBe(cached.message);
+    expect(mergeHistoryPage(next, previous).mapping.a.feedback).toEqual(latest);
+  }
+});

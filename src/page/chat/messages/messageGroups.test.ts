@@ -3,6 +3,7 @@ import type { MessageDetail } from '../core/types/conversation';
 import {
   buildMessageDisplayItems,
   buildMessageIndexItems,
+  completedFeedbackAnswers,
   getLegacyProcessDurationMs,
   isConversationGenerating,
   isLatestTurnGenerating,
@@ -18,6 +19,7 @@ function buildMessage(
     status: MessageStatus.SUCCESS,
     parent_id: 'parent',
     children: [],
+    clientKey: 1,
     ...overrides,
   };
 }
@@ -1921,5 +1923,60 @@ describe('isConversationGenerating', () => {
         messages: [phasedUser(), pending],
       })
     ).toBe(false);
+  });
+});
+
+describe('completedFeedbackAnswers', () => {
+  const a = buildMessage({
+    id: 'a',
+    message: { role: OpenAIMessageRole.ASSISTANT, content: 'reply' },
+    attrs: { answer_phase: 'answer' },
+  });
+  it('waits for the stream to settle and only enables the final answer', () => {
+    const process = {
+      ...a,
+      id: 'process',
+      attrs: { answer_phase: 'process' as const },
+    };
+    expect(completedFeedbackAnswers([process], false)).toEqual([]);
+    expect(completedFeedbackAnswers([process, a], true)).toEqual([]);
+    expect(completedFeedbackAnswers([process, a], false)).toEqual([a]);
+    expect(
+      completedFeedbackAnswers(
+        [a, { ...process, status: MessageStatus.FAILED }],
+        false
+      )
+    ).toEqual([]);
+  });
+
+  it.each([
+    MessageStatus.FAILED,
+    MessageStatus.STOPPED,
+    MessageStatus.INTERRUPTED,
+    MessageStatus.PENDING,
+    MessageStatus.STREAMING,
+  ])('excludes %s rows even with feedback', status => {
+    expect(
+      completedFeedbackAnswers(
+        [{ ...a, status, feedback: { state: 'like', revision: 1 } }],
+        false
+      )
+    ).toEqual([]);
+  });
+  it('excludes local drafts, stopped, empty and failed replies', () => {
+    for (const attrs of [
+      { client_request_id: 'a' },
+      { turn_status: 'stopped' as const },
+      { error_message: 'failed' },
+      { stopped_before_output: true },
+    ]) {
+      expect(completedFeedbackAnswers([{ ...a, attrs }], false)).toEqual([]);
+    }
+    expect(
+      completedFeedbackAnswers(
+        [{ ...a, message: { ...a.message, content: ' ' } }],
+        false
+      )
+    ).toEqual([]);
   });
 });

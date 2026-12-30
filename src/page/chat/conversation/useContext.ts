@@ -213,10 +213,8 @@ export default function useContext() {
       Boolean(window.sessionStorage.getItem(CHAT_CREATE_PAYLOAD_KEY))
   );
   const { selectedResources, setSelectedResources } = useGlobalContext();
-  const [conversation, setConversation] = useScopedConversationState(
-    cacheScope,
-    conversationId
-  );
+  const [conversation, setConversation, awaitingHistory] =
+    useScopedConversationState(cacheScope, conversationId);
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
   const channel = AgentRequestChannel.WEB;
@@ -278,6 +276,12 @@ export default function useContext() {
     void refreshSiblingPage().catch(() => undefined);
   }, [currentAnswer, messageOperator, refreshSiblingPage]);
 
+  const onUnavailable = useCallback(() => {
+    clearCachedConversation(cacheScope, conversationId);
+    setConversation({ id: conversationId, mapping: {} });
+    setAccessDenied(true);
+  }, [cacheScope, conversationId, setConversation]);
+
   const recovery = useChatStreamRecovery({
     conversationId,
     scopeKey: `${userId}:${namespaceId}`,
@@ -286,11 +290,7 @@ export default function useContext() {
     messageOperator,
     askAbortRef,
     detachStreamRef,
-    onUnavailable: () => {
-      clearCachedConversation(cacheScope, conversationId);
-      setConversation({ id: conversationId, mapping: {} });
-      setAccessDenied(true);
-    },
+    onUnavailable,
     loadSnapshot: query =>
       http.get(
         `/namespaces/${namespaceId}/conversations/${conversationId}/messages`,
@@ -1383,6 +1383,8 @@ export default function useContext() {
         ? sendMessage
         : undefined,
     accessDenied,
+    awaitingHistory,
+    onUnavailable,
     waitingForAssistantDelta,
     regeneratingParentId,
     sendMessage,

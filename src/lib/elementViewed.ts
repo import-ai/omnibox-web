@@ -16,6 +16,7 @@ const elements = {
   paywall: ['付费墙', 'dialog'],
   referral_task: ['邀请有礼任务', 'button'],
   referral_entry: ['邀请有礼入口', 'entry'],
+  answer_feedback_entry: ['AI 回答反馈入口', 'entry'],
   assistant_surface: ['助手管理界面', 'surface'],
   citation_hover_card: ['引用来源悬浮卡', 'hover_card'],
   mention_hover_card: ['提及资源悬浮卡', 'hover_card'],

@@ -229,6 +229,8 @@ export const buttonDefinitions: Record<string, Definition> = {
   delete: { name: '删除对话', pages: chatWithHistoryPages, params: 'chat_id' },
   retry: { name: '重试加载列表', pages: chatHistoryPages },
   chat_detail_page_more: { name: '打开对话菜单', pages: chatDetailPages },
+  like: { name: '喜欢', pages: chatDetailPages },
+  dislike: { name: '不喜欢', pages: chatDetailPages },
   share: { name: '进入消息分享选择', pages: chatDetailPages },
   share_select: {
     name: '选中分享消息',

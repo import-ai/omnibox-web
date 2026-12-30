@@ -117,7 +117,15 @@ export interface MessageAttrs {
   stream_event_id?: string;
 }
 
+export type FeedbackState = 'none' | 'like' | 'dislike';
+
+export interface AnswerFeedback {
+  state: FeedbackState;
+  revision: number;
+}
+
 export interface MessageDetail extends IBase {
+  feedback?: AnswerFeedback;
   id: string;
   localRevision?: number;
   details_loaded?: boolean;

@@ -12,7 +12,17 @@ import type {
   MessageDetail,
 } from '@/page/chat/core/types/conversation';
 
-// Timing advances independently of content revisions; never replay other fields.
+// Feedback has its own server revision, independent of streaming and content updates.
+export function mergeFeedback(
+  existing: MessageDetail | undefined,
+  incoming: MessageDetail
+) {
+  const previous = existing?.feedback;
+  return previous && previous.revision > (incoming.feedback?.revision ?? -1)
+    ? previous
+    : incoming.feedback;
+}
+
 export function mergeMessageTiming(
   existing: MessageDetail,
   incoming: MessageDetail
@@ -22,8 +32,17 @@ export function mergeMessageTiming(
     existing.attrs?.answer_timing,
     incoming.attrs?.answer_timing
   );
-  if (timing === existing.attrs?.answer_timing) return existing;
-  return { ...existing, attrs: { ...existing.attrs, answer_timing: timing } };
+  const feedback = mergeFeedback(existing, incoming);
+  if (timing === existing.attrs?.answer_timing) {
+    return feedback === existing.feedback
+      ? existing
+      : { ...existing, feedback };
+  }
+  return {
+    ...existing,
+    feedback,
+    attrs: { ...existing.attrs, answer_timing: timing },
+  };
 }
 
 export function mergeHistoryPage(
@@ -110,6 +129,9 @@ export function mergeHistoryPage(
       )
     ) {
       mapping[id].status = existing.status;
+    }
+    if (existing?.feedback || message.feedback) {
+      mapping[id].feedback = mergeFeedback(existing, message);
     }
     if (existing?.attrs?.answer_timing || message.attrs?.answer_timing) {
       mapping[id].attrs = {

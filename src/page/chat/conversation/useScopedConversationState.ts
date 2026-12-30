@@ -34,14 +34,19 @@ function getStateKey(scope: ConversationCacheScope, conversationId: string) {
 export default function useScopedConversationState(
   scope: ConversationCacheScope,
   conversationId: string
-): [ConversationDetail, Dispatch<SetStateAction<ConversationDetail>>] {
+): [ConversationDetail, Dispatch<SetStateAction<ConversationDetail>>, boolean] {
   const stateKey = getStateKey(scope, conversationId);
-  const scopedFallback = useMemo(
-    () =>
-      getCachedConversation(scope, conversationId) ??
-      createEmptyConversation(conversationId),
-    [conversationId, scope]
-  );
+  const scopedFallback = useMemo(() => {
+    const cached = getCachedConversation(scope, conversationId);
+    if (!cached) return createEmptyConversation(conversationId);
+    // Warm content can outlive a vote on another device. Revalidate the
+    // visible branch, including rows outside the next history page.
+    const mapping = { ...cached.mapping };
+    for (const [id, row] of Object.entries(mapping)) {
+      if (row.feedback) mapping[id] = { ...row, feedback: undefined };
+    }
+    return { ...cached, mapping };
+  }, [conversationId, scope]);
   const [state, setState] = useState<ScopedConversationState>(() => ({
     key: stateKey,
     conversation: scopedFallback,
@@ -89,5 +94,6 @@ export default function useScopedConversationState(
     [scopedFallback, stateKey]
   );
 
-  return [conversation, setConversation];
+  // Wait for the first history page before batching the remaining warm rows.
+  return [conversation, setConversation, conversation === scopedFallback];
 }

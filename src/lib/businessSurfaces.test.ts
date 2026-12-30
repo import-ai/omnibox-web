@@ -265,6 +265,34 @@ test('uses the SDK observer for all fourteen controls and links clicks to the vi
     task.dataset.taskModule = 'tasks';
     await rescan();
     expect(exposures().at(-1)?.properties.task_module).toBe('tasks');
+
+    const toolbar = document.createElement('div');
+    toolbar.dataset.businessConversation = 'chat';
+    toolbar.style.opacity = '0';
+    const pair = document.createElement('div');
+    pair.dataset.businessTarget = 'answer_feedback_entry';
+    pair.dataset.feedbackMessage = 'answer';
+    toolbar.append(pair);
+    document.body.append(toolbar);
+    hit = pair;
+    await rescan();
+    expect(pair.dataset.exposureId).toBeUndefined();
+    toolbar.style.opacity = '1';
+    toolbar.dispatchEvent(
+      Object.assign(new Event('transitionend'), { propertyName: 'opacity' })
+    );
+    expect(pair.dataset.exposureId).toBeTruthy();
+    pair.click();
+    pair.click();
+    const feedback = sent.filter(
+      e => e.properties.element_id === 'answer_feedback_entry'
+    );
+    expect(feedback).toHaveLength(1);
+    expect(feedback[0].properties).toMatchObject({
+      exposure_id: pair.dataset.exposureId,
+      chat_id: 'chat',
+      message_id: 'answer',
+    });
   } finally {
     await act(async () => stop?.());
     act(() => roots.forEach(root => root.unmount()));

@@ -1087,6 +1087,12 @@
       "context_compacting": "正在压缩上下文……",
       "context_compacted": "上下文已自动压缩",
       "actions": {
+        "like": "喜欢",
+        "dislike": "不喜欢",
+        "undo_like": "取消喜欢",
+        "undo_dislike": "取消不喜欢",
+        "feedback_saved": "反馈成功",
+        "feedback_failed": "反馈未保存，请重试",
         "regenerate": "重新生成",
         "save": "将当前回复保存至个人空间",
         "copy": "复制 Markdown",

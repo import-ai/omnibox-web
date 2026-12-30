@@ -11,10 +11,12 @@ import {
 } from '@/page/copilot/copilotStore';
 import { ConversationExecutionsProvider } from '@/page/localRuntime/ConversationExecutions';
 
+import { AnswerFeedbackContext } from './answerFeedback';
 import {
   ConversationFooter,
   ConversationMessageList,
 } from './ConversationContent';
+import { useAnswerFeedback } from './useAnswerFeedback';
 
 export default function ChatConversationPage() {
   const { config } = useConfig();
@@ -37,6 +39,18 @@ export default function ChatConversationPage() {
   });
   useConversationShareEvents(context.conversation.id, conversationShare);
 
+  const feedback = useAnswerFeedback(
+    context.namespaceId,
+    context.conversation.id,
+    context.messages,
+    context.loading,
+    !context.accessDenied &&
+      !context.awaitingHistory &&
+      !conversationShare.isSelecting &&
+      (!compact || copilotOpen),
+    context.onUnavailable
+  );
+
   if (context.accessDenied) {
     return <UnauthorizedPage />;
   }
@@ -49,11 +63,13 @@ export default function ChatConversationPage() {
       className="flex min-h-0 max-h-full min-w-0 flex-1 flex-col overflow-hidden"
     >
       <ConversationExecutionsProvider conversationId={context.conversation.id}>
-        <ConversationMessageList
-          compact={compact}
-          context={context}
-          share={conversationShare}
-        />
+        <AnswerFeedbackContext.Provider value={feedback}>
+          <ConversationMessageList
+            compact={compact}
+            context={context}
+            share={conversationShare}
+          />
+        </AnswerFeedbackContext.Provider>
       </ConversationExecutionsProvider>
       <ConversationFooter
         compact={compact}
