@@ -50,6 +50,14 @@ export function buildBaseActions(set: SidebarSet) {
       resourceSort: ResourceSortOptions
     ) => {
       set(s => {
+        // A saved preference says nothing about lists still shown in the old order.
+        for (const [id, ui] of Object.entries(s.ui)) {
+          if (
+            s.nodes[id]?.spaceType === spaceType &&
+            !isManagedChildrenNode(s.nodes[id])
+          )
+            ui.loaded = false;
+        }
         s.resourceSorts[spaceType] = resourceSort;
         if (s.namespaceId) {
           localStorage.setItem(
@@ -84,11 +92,11 @@ export function buildBaseActions(set: SidebarSet) {
         s.nodes = {};
         s.ui = {};
         s.rootIds = { private: '', teamspace: '' };
+        s.sortingSpace = null;
         s.activeId = null;
         s.renamingId = null;
         s.manualDropIndicator = null;
         s.dialogs = { ...initialDialogsState };
-        s.autoExpandedKeys = {};
         resetTransientState(s);
       });
     },
@@ -145,11 +153,11 @@ export function buildBaseActions(set: SidebarSet) {
         s.nodes = {};
         s.ui = {};
         s.rootIds = { private: '', teamspace: '' };
+        s.sortingSpace = null;
         s.activeId = null;
         s.renamingId = null;
         s.manualDropIndicator = null;
         s.dialogs = { ...initialDialogsState };
-        s.autoExpandedKeys = {};
         resetTransientState(s);
       });
     },
@@ -189,7 +197,9 @@ export function buildBaseActions(set: SidebarSet) {
         if (!parent) return;
         const newIds = new Set(resources.map(r => (r as { id: string }).id));
         const deletedIds = new Set<string>();
-        const preserveMissing = s.ui[parentId]?.loading === true;
+        const preserveMissing =
+          parent.resourceType !== 'smart_folder' &&
+          s.ui[parentId]?.loading === true;
 
         for (const cid of parent.children) {
           if (!newIds.has(cid) && s.nodes[cid]?.parentId === parentId) {
@@ -248,7 +258,8 @@ export function buildBaseActions(set: SidebarSet) {
           listedIds.length > 0 ||
           preservedIds.length > 0;
         const pui = ensureUI(s, parentId);
-        pui.loaded = true;
+        // Children retained during an in-flight read have no confirmed sort position.
+        pui.loaded = preservedIds.length === 0;
         if (isSmartFolderChildResource(parent)) pui.expanded = false;
 
         if (s.activeId && deletedIds.has(s.activeId)) {

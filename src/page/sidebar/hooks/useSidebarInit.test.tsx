@@ -8,14 +8,20 @@ import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { fetchRootResources } from '@/service/resource';
 import { fetchResourceSortPreferences } from '@/service/resourceSortPreference';
 
+import type { LocateSidebarResourceOptions } from '../utils';
 import { useSidebarInit } from './useSidebarInit';
 
+beforeAll(() => {
+  Object.assign(window, { CSS: { escape: (id: string) => id } });
+});
 const navigate = jest.fn();
 const activate = jest.fn((id: string | null) => {
   mockSidebarState.activeId = id;
 });
 const expandPathTo = jest.fn().mockResolvedValue(undefined);
-const locateSidebarResource = jest.fn(() => Promise.resolve(undefined));
+const locateSidebarResource = jest
+  .fn<Promise<void>, [string, LocateSidebarResourceOptions?]>()
+  .mockResolvedValue(undefined);
 const setNamespaceId = jest.fn();
 const setResourceSorts = jest.fn();
 const init = jest.fn();
@@ -30,7 +36,11 @@ const mockSidebarState = {
   setNamespaceId,
   setResourceSorts,
 };
-let location = {
+let location: {
+  pathname: string;
+  key?: string;
+  state: Record<string, unknown> | null;
+} = {
   pathname: '/namespace/chat/conversation',
   state: null as Record<string, unknown> | null,
 };
@@ -58,7 +68,8 @@ jest.mock('@/page/sidebar/store', () => ({
 }));
 
 jest.mock('@/page/sidebar/utils', () => ({
-  locateSidebarResource: (...args: unknown[]) => locateSidebarResource(...args),
+  locateSidebarResource: (...args: Parameters<typeof locateSidebarResource>) =>
+    locateSidebarResource(...args),
   clearSidebarActiveKeyFromState: (state: Record<string, unknown> | null) => {
     if (!state || !('sidebarActiveKey' in state)) {
       return { changed: false, nextState: state };
@@ -226,6 +237,7 @@ describe('useSidebarInit Copilot resource sync', () => {
 
     expect(expandPathTo).toHaveBeenLastCalledWith('route-resource', {
       expandTarget: true,
+      signal: expect.any(AbortSignal),
     });
     expect(activate).toHaveBeenLastCalledWith('route-resource');
   });
@@ -346,7 +358,6 @@ describe('useSidebarInit direct open scroll', () => {
   let root: Root;
   let resourceElement: HTMLDivElement;
   let scrollIntoView: jest.Mock;
-
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
@@ -360,7 +371,12 @@ describe('useSidebarInit direct open scroll', () => {
     resourceElement = document.createElement('div');
     resourceElement.dataset.resourceId = 'resource-1';
     document.body.appendChild(resourceElement);
-    root = createRoot(container);
+    container.dataset.sidebar = 'content';
+    const row = document.createElement('div');
+    row.dataset.resourceRowId = 'resource-1';
+    row.getBoundingClientRect = () => ({ top: 170, height: 20 }) as DOMRect;
+    container.appendChild(row);
+    root = createRoot(document.createElement('div'));
     scrollIntoView = jest.fn();
     Object.defineProperty(resourceElement, 'scrollIntoView', {
       configurable: true,
@@ -392,11 +408,20 @@ describe('useSidebarInit direct open scroll', () => {
 
     expect(expandPathTo).toHaveBeenCalledWith('resource-1', {
       expandTarget: true,
+      signal: expect.any(AbortSignal),
     });
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      behavior: 'auto',
-      block: 'center',
-    });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(container.scrollTop).toBe(180);
+  });
+
+  it('reveals a second search for the same resource after scrolling away', async () => {
+    for (const key of ['first', 'second']) {
+      location = { ...location, key, state: { fromSearch: true } };
+      container.scrollTop = 0;
+      await act(async () => root.render(<Probe resourceId="resource-1" />));
+      expect(container.scrollTop).toBe(180);
+    }
+    expect(expandPathTo).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the current scroll position for sidebar navigation', async () => {

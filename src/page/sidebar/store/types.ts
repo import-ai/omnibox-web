@@ -99,13 +99,13 @@ export interface SidebarState {
   renamingId: string | null;
   dialogs: DialogsState;
   spaceExpanded: Record<SpaceType, boolean>;
-  autoExpandedKeys: Record<string, boolean>;
   selectedIds: Record<string, boolean>;
   selectionMode: boolean;
   lastSelectedId: string | null;
   batchDragging: boolean;
   smartFolderEntitlementsVersion: number;
   rssFolderLimitsVersion: number;
+  sortingSpace: SpaceType | null;
   resourceSorts: ResourceSorts;
   manualDropIndicator: ManualDropIndicator | null;
 }
@@ -126,7 +126,7 @@ export interface SidebarActions {
     onSortSyncFailure?: () => void
   ) => Promise<void>;
   init: (roots: Record<string, RootResource>) => void;
-  expand: (id: string) => Promise<void>;
+  expand: (id: string, deferOpen?: boolean) => Promise<void>;
   collapse: (id: string) => void;
   toggleSpace: (spaceType: SpaceType, open?: boolean) => void;
 
@@ -170,7 +170,7 @@ export interface SidebarActions {
 
   expandPathTo: (
     targetId: string,
-    options?: { expandTarget?: boolean }
+    options?: { expandTarget?: boolean; signal?: AbortSignal }
   ) => Promise<void>;
   patch: (
     id: string,
@@ -242,13 +242,13 @@ export const initialState: SidebarState = {
   renamingId: null,
   dialogs: initialDialogsState,
   spaceExpanded: { private: true, teamspace: true },
-  autoExpandedKeys: {},
   selectedIds: {},
   selectionMode: false,
   lastSelectedId: null,
   batchDragging: false,
   smartFolderEntitlementsVersion: 0,
   rssFolderLimitsVersion: 0,
+  sortingSpace: null,
   resourceSorts: {
     private: { sort_by: 'updated_at', sort_order: 'desc' },
     teamspace: { sort_by: 'updated_at', sort_order: 'desc' },

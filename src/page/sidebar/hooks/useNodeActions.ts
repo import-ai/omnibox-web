@@ -321,7 +321,7 @@ export function useNodeActions(
     await useSidebarStore
       .getState()
       .move(resourceId, targetId)
-      .then(async () => {
+      .then(() => {
         const currentResourceId = getCurrentResourceId(
           loc.pathname,
           namespaceId
@@ -333,15 +333,6 @@ export function useNodeActions(
           previousParentId,
           targetId,
         });
-        // Locate selects the moved resource. Open it when the detail pane is
-        // still showing a different resource.
-        if (currentResourceId !== resourceId) {
-          navigateToResource(navigate, `/${namespaceId}/${resourceId}`, {
-            state: { fromSidebar: true },
-          });
-          if (isMobile) setOpenMobile(false);
-        }
-        await locateSidebarResource(resourceId);
       })
       .catch(() => {
         // request.ts handles backend error toasts.

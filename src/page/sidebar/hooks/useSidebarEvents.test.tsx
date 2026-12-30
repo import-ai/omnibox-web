@@ -293,6 +293,7 @@ describe('useSidebarEvents delete undo restores the detail page', () => {
     );
     expect(locateSidebarResource).toHaveBeenCalledWith('doc-1', {
       behavior: 'smooth',
+      shouldApply: expect.any(Function),
     });
   });
 
@@ -315,6 +316,7 @@ describe('useSidebarEvents delete undo restores the detail page', () => {
     );
     expect(locateSidebarResource).toHaveBeenCalledWith('doc-1', {
       behavior: 'smooth',
+      shouldApply: expect.any(Function),
     });
   });
 
@@ -337,6 +339,7 @@ describe('useSidebarEvents delete undo restores the detail page', () => {
     );
     expect(locateSidebarResource).toHaveBeenCalledWith('doc-1', {
       behavior: 'smooth',
+      shouldApply: expect.any(Function),
     });
   });
 });

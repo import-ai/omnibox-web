@@ -1,10 +1,7 @@
 import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import { openFilePicker } from '@/lib/openFilePicker';
 
-import {
-  centerSidebarElement,
-  scrollVirtualResourceIntoView,
-} from './sidebarScroll';
+import { scrollSidebarResourceIntoView } from './sidebarScroll';
 import { useSidebarStore } from './store';
 
 export { centerSidebarElementOnce } from './sidebarScroll';
@@ -61,14 +58,16 @@ async function expandAndActivateSidebarNode(
   nodeId: string,
   options?: LocateSidebarResourceOptions
 ) {
-  await useSidebarStore.getState().expandPathTo(nodeId, { expandTarget: true });
+  if (!canApplyLocate(options)) return false;
+  await useSidebarStore
+    .getState()
+    .expandPathTo(nodeId, { expandTarget: true, signal: options?.signal });
   if (!canApplyLocate(options)) return false;
 
   const store = useSidebarStore.getState();
   const node = store.nodes[nodeId];
-  if (node) {
-    store.toggleSpace(node.spaceType, true);
-  }
+  if (!node || node.currentPermission === 'no_access') return false;
+  store.toggleSpace(node.spaceType, true);
   store.activate(nodeId);
   return true;
 }
@@ -79,11 +78,5 @@ export async function locateSidebarResource(
 ) {
   const applied = await expandAndActivateSidebarNode(resourceId, options);
   if (!applied) return;
-  // Unmounted virtual rows have no element to center. Scroll by row index, and
-  // keep the measured-rect path for rows that are already mounted.
-  const scrolled = await scrollVirtualResourceIntoView(resourceId, { options });
-  if (scrolled) return;
-  await centerSidebarElement(`[data-resource-id="${resourceId}"]`, {
-    options,
-  });
+  await scrollSidebarResourceIntoView(resourceId, options);
 }

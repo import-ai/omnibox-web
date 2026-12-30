@@ -44,9 +44,11 @@ export async function centerSidebarElement(
   selector: string,
   {
     attempts = 60,
+    virtualId,
     options,
   }: {
     attempts?: number;
+    virtualId?: string;
     options?: {
       signal?: AbortSignal;
       shouldApply?: () => boolean;
@@ -74,6 +76,14 @@ export async function centerSidebarElement(
           return;
         }
       }
+      if (
+        !element &&
+        virtualId &&
+        scrollVirtualResourceOnce(virtualId, options?.behavior)
+      ) {
+        resolve();
+        return;
+      }
       remainingAttempts -= 1;
       if (remainingAttempts > 0) {
         requestAnimationFrame(scroll);
@@ -92,7 +102,7 @@ function scrollVirtualResourceOnce(
   const placement = findVirtualResourcePlacement(resourceId);
   if (!placement) return false;
   const list = document.querySelector(
-    `[data-virtual-resource-list="${placement.listId}"]`
+    `[data-sidebar="content"] [data-virtual-resource-list="${CSS.escape(placement.listId)}"]`
   );
   const scroller =
     list instanceof HTMLElement
@@ -119,58 +129,15 @@ function scrollVirtualResourceOnce(
   return true;
 }
 
-/**
- * Scroll a virtualized row that is not mounted. Mounted rows return false so
- * the caller can center them from their measured rect.
- */
-export async function scrollVirtualResourceIntoView(
-  resourceId: string,
-  {
-    attempts = 60,
-    options,
-  }: {
-    attempts?: number;
-    options?: {
-      signal?: AbortSignal;
-      shouldApply?: () => boolean;
-      behavior?: ScrollBehavior;
-    };
-  } = {}
-): Promise<boolean> {
-  const selector = `[data-resource-id="${resourceId}"]`;
-  const attempt = () => {
-    if (options?.signal?.aborted || options?.shouldApply?.() === false) {
-      return 'cancelled' as const;
-    }
-    if (document.querySelector(selector)) return 'mounted' as const;
-    return scrollVirtualResourceOnce(resourceId, options?.behavior)
-      ? ('scrolled' as const)
-      : ('pending' as const);
-  };
-
-  const first = attempt();
-  if (first === 'scrolled') return true;
-  if (first !== 'pending') return false;
-
-  return new Promise(resolve => {
-    let remainingAttempts = attempts;
-    const scroll = () => {
-      const result = attempt();
-      if (result === 'scrolled') {
-        resolve(true);
-        return;
-      }
-      if (result !== 'pending') {
-        resolve(false);
-        return;
-      }
-      remainingAttempts -= 1;
-      if (remainingAttempts > 0) {
-        requestAnimationFrame(scroll);
-      } else {
-        resolve(false);
-      }
-    };
-    requestAnimationFrame(scroll);
-  });
+/** The detail pane also has a resource ID. Only sidebar rows are scroll targets. */
+export function scrollSidebarResourceIntoView(
+  id: string,
+  options?: {
+    signal?: AbortSignal;
+    shouldApply?: () => boolean;
+    behavior?: ScrollBehavior;
+  }
+) {
+  const row = `[data-sidebar="content"] [data-resource-row-id="${CSS.escape(id)}"]`;
+  return centerSidebarElement(row, { options, virtualId: id });
 }

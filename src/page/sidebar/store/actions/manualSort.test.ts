@@ -106,6 +106,7 @@ it('keeps a successful cross-space move when manual sort syncing fails', async (
       existing: node('existing', 'target', 'teamspace', [], 'doc'),
     },
     ui: {
+      source: { expanded: true, loading: false, loaded: true },
       target: { expanded: true, loading: false, loaded: true },
     },
     rootIds: { private: 'private', teamspace: 'teamspace' },
@@ -166,6 +167,7 @@ it('does not overwrite historical source order when its current sort is automati
       existing: node('existing', 'target', 'teamspace', [], 'doc'),
     },
     ui: {
+      source: { expanded: true, loading: false, loaded: true },
       target: { expanded: true, loading: false, loaded: true },
     },
     rootIds: { private: 'private', teamspace: 'teamspace' },
