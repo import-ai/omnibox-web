@@ -71,8 +71,13 @@ export function createAnswerFeedbackStore(
     for (const id of entries.keys()) stale.add(id);
   }
 
-  function receive(id: string, feedback: AnswerFeedback) {
-    const refreshed = stale.delete(id);
+  function receive(
+    id: string,
+    feedback: AnswerFeedback,
+    source: 'refresh' | 'receipt'
+  ) {
+    // Late write receipts can advance the revision, but cannot validate a reopened panel.
+    const refreshed = source === 'refresh' && stale.delete(id);
     if (update(id, feedback) || refreshed) notify();
   }
 

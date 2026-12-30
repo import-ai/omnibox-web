@@ -185,7 +185,10 @@ request.interceptors.request.use(
   }
 );
 
-function handleTokenError(redirect: boolean) {
+function handleTokenError(redirect: boolean, config: RequestConfig) {
+  // Another tab may have signed in again, even as the same user.
+  const token = localStorage.getItem('token');
+  if (token && config.headers?.Authorization !== `Bearer ${token}`) return;
   const returnTo = window.location.href;
   const preserveRedirect =
     redirect ||
@@ -241,7 +244,7 @@ request.interceptors.response.use(
     ) {
       return Promise.reject(error);
     }
-    const config = (err.config as RequestConfig) || {};
+    const config = (err.config ?? err.response?.config ?? {}) as RequestConfig;
     const skipAuthRedirect = config.skipAuthRedirect === true;
     // @ts-ignore
     const errorCode: string = (err.response?.data?.code || '').toLowerCase();
@@ -295,15 +298,15 @@ request.interceptors.response.use(
         !skipAuthRedirect &&
         !isOnboardingAuthPath(window.location.pathname)
       ) {
-        handleTokenError(false);
+        handleTokenError(false, config);
       }
       toast.error(errorMessage, { position: 'bottom-right' });
     }
     if (!skipAuthRedirect) {
       if (errorCode === 'token_expired') {
-        handleTokenError(true);
+        handleTokenError(true, config);
       } else if (errorCode === 'invalid_token') {
-        handleTokenError(false);
+        handleTokenError(false, config);
       }
     }
     return Promise.reject(error);

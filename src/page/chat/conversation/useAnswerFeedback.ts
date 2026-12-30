@@ -57,7 +57,11 @@ function createSession(
     session.report?.(id, denied ? 'denied' : 'failed');
   }
 
-  async function read(ids: string[], signal?: AbortSignal) {
+  async function read(
+    ids: string[],
+    source: 'refresh' | 'receipt',
+    signal?: AbortSignal
+  ) {
     const { mapping }: { mapping: Record<string, MessageDetail> } =
       await http.get(`${base}/details`, {
         params: { ids: ids.join(',') },
@@ -70,7 +74,7 @@ function createSession(
     if (!current() || signal?.aborted) return;
     for (const id of ids) {
       const feedback = mapping[id]?.feedback;
-      if (feedback) store.receive(id, feedback);
+      if (feedback) store.receive(id, feedback, source);
     }
   }
 
@@ -107,7 +111,7 @@ function createSession(
       const response = (error as Failure).response;
       const conflict = response?.data?.feedback;
       if (response?.status === 409 && conflict) {
-        store.receive(id, conflict);
+        store.receive(id, conflict, 'receipt');
         uncertain.delete(id);
         throw error;
       }
@@ -123,7 +127,7 @@ function createSession(
           if (superseded.aborted || !current()) break;
         }
         try {
-          await read([id], delay ? superseded : undefined);
+          await read([id], 'receipt', delay ? superseded : undefined);
         } catch (readError) {
           const status = (readError as Failure).response?.status;
           if (status === 403 || status === 404) throw readError;
@@ -174,7 +178,7 @@ function createSession(
     for (let offset = 0; offset < ids.length; offset += 50) {
       const batch = ids.slice(offset, offset + 50);
       batch.forEach(id => uncertain.delete(id));
-      void read(batch, signal).catch((error: Failure) => {
+      void read(batch, 'refresh', signal).catch((error: Failure) => {
         if (signal.aborted || !current()) return;
         if (error.response?.status === 403) {
           if (store.revokeAccess()) failure(null, true);

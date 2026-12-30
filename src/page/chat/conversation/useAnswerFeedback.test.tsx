@@ -208,6 +208,37 @@ it('refreshes a reopened panel before accepting a vote on the previous revision'
   expect(put.mock.calls[0][2]?.params.expected_revision).toBe(1);
 });
 
+it.each(['timeout', 'conflict'])(
+  'still refreshes on reopen after a late %s receipt',
+  async scenario => {
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    if (scenario === 'timeout') {
+      put.mockRejectedValueOnce(timeout);
+      get.mockReturnValueOnce(pending.then(() => details(like)));
+    } else {
+      put.mockImplementationOnce(async () => {
+        await pending;
+        throw { response: { status: 409, data: { feedback: like } } };
+      });
+    }
+    await show();
+    await click(0);
+    await show([answer], false);
+    await act(async () => release());
+
+    get.mockResolvedValueOnce(details(dislike));
+    await show();
+    expect(pressed()).toEqual([false, true]);
+    put.mockResolvedValueOnce({ feedback: { ...none, revision: 3 } });
+    await click(1);
+    expect(put.mock.calls[1][2]?.params.expected_revision).toBe(2);
+    expect(toast.error).not.toHaveBeenCalled();
+  }
+);
+
 it('discards an earlier refresh and retries a failed reopen when online', async () => {
   let resolve!: (value: unknown) => void;
   get
