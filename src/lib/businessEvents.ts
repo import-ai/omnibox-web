@@ -2,7 +2,7 @@ import posthog from 'posthog-js';
 import { v4 as uuid } from 'uuid';
 
 import { elementViewedName } from './elementViewed';
-import { currentProductPage, pageNames } from './pageViews';
+import { currentProductPage, type PageId, pageNames } from './pageViews';
 
 type Props = Record<string, string | number | boolean | undefined>;
 
@@ -101,7 +101,11 @@ export function failAction(finish: FinishAction, error: unknown) {
 }
 
 export function captureRegistration(
-  session: { id: string; is_new_user?: boolean },
+  session: {
+    id: string;
+    is_new_user?: boolean;
+    registrationPage?: PageId | null;
+  },
   method: string
 ) {
   if (!posthog.__loaded || !session.is_new_user || !session.id) return;
@@ -112,6 +116,12 @@ export function captureRegistration(
     {
       distinct_id: session.id,
       signup_method: method,
+      ...(session.registrationPage !== undefined && {
+        page_id: session.registrationPage ?? undefined,
+        page_name: session.registrationPage
+          ? pageNames[session.registrationPage]
+          : undefined,
+      }),
     },
     true
   );

@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Spinner } from '@/components/ui/Spinner';
 import useApp from '@/hooks/useApp';
 import { http } from '@/lib/request';
-import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
+import { beginOAuthRegistration } from '@/page/inviteReferral/oauthRegistration';
 
 import WrapperPage from '../WrapperPage';
 
@@ -23,14 +23,17 @@ export default function AuthConfirmPage() {
     if (!code || !state) {
       return;
     }
+    const attempt = beginOAuthRegistration('google');
     http
       .post(`/google/callback`, {
+        registration_attempt_id: attempt.id,
         code,
         state,
         lang: i18n.language,
       })
       .then(async res => {
         if (res.isBinding) {
+          attempt.discard();
           toast.success(t('setting.third_party_account.bound'), {
             position: 'bottom-right',
           });
@@ -51,11 +54,11 @@ export default function AuthConfirmPage() {
             }, 2000);
           }
         } else {
-          await completeAuthRedirect(
+          const result = await attempt.complete(
             res,
-            res.redirectUrl || redirect,
-            'google'
+            res.redirectUrl || redirect
           );
+          if (result === 'already-recovered') navigate('/', { replace: true });
         }
       })
       .catch(() => {

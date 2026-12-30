@@ -13,7 +13,7 @@ import {
   captureAuthButton,
 } from '@/lib/productAnalytics';
 import { http } from '@/lib/request';
-import { completeAuthRedirect } from '@/page/inviteReferral/completeAuth';
+import { beginOAuthRegistration } from '@/page/inviteReferral/oauthRegistration';
 
 import { useAgreementConsent } from '../AgreementConsent';
 import { createAuthPageReturnNotifier } from '../authPageReturn';
@@ -143,10 +143,12 @@ export default function Apple(props: IProps) {
     const handleSuccess = (event: CustomEvent) => {
       returnedRef.current?.();
       const data = event.detail as AppleAuthResponse;
+      const attempt = beginOAuthRegistration('apple');
       http
         .post(
           '/apple/callback',
           {
+            registration_attempt_id: attempt.id,
             code: data.authorization.code,
             id_token: data.authorization.id_token,
             state: data.authorization.state,
@@ -155,9 +157,7 @@ export default function Apple(props: IProps) {
           },
           { headers: traceHeadersRef.current }
         )
-        .then(async res => {
-          await completeAuthRedirect(res, redirect, 'apple');
-        });
+        .then(res => attempt.complete(res, redirect));
     };
     const handleFailure = (event: CustomEvent) => {
       const errorCode = event.detail.error;
