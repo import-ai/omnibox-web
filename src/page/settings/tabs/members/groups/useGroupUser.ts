@@ -1,7 +1,7 @@
 import axios from 'axios';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { Role } from '@/interface';
+import { Member, Role } from '@/interface';
 import { http } from '@/lib/request';
 
 import { orderMembers } from '../memberOrder';
@@ -23,7 +23,24 @@ export default function useGroupUser(props: UseGroupUser) {
   const { group_id, namespace_id } = props;
   const [groupUserData, onData] = useState<GroupUser[] | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const groupUserRefetch = () => {
+  const latestRequest = useRef(0);
+  const groupUserRefetch = (added: Member[] = []) => {
+    const request = ++latestRequest.current;
+    // Exclude confirmed additions from the picker before the refresh completes.
+    if (added.length) {
+      onData(current => {
+        const ids = new Set(current?.map(user => user.id));
+        const users = added
+          .filter(member => !ids.has(member.user_id))
+          .map(({ user_id, username, email, role }) => ({
+            id: user_id,
+            username,
+            email,
+            role,
+          }));
+        return [...(current ?? []), ...users];
+      });
+    }
     setLoadError(false);
     const source = axios.CancelToken.source();
     http
@@ -33,11 +50,14 @@ export default function useGroupUser(props: UseGroupUser) {
           cancelToken: source.token,
         }
       )
-      .then((users: GroupUser[]) =>
-        onData(orderMembers(users, localStorage.getItem('uid')))
-      )
+      .then((users: GroupUser[]) => {
+        if (request === latestRequest.current) {
+          onData(orderMembers(users, localStorage.getItem('uid')));
+        }
+      })
       .catch(error => {
-        if (!axios.isCancel(error)) setLoadError(true);
+        if (request === latestRequest.current && !axios.isCancel(error))
+          setLoadError(true);
       });
     return () => {
       source.cancel();
@@ -46,7 +66,7 @@ export default function useGroupUser(props: UseGroupUser) {
   const onRemove = (userId: string) => {
     http
       .delete(`/namespaces/${namespace_id}/groups/${group_id}/users/${userId}`)
-      .then(groupUserRefetch);
+      .then(() => groupUserRefetch());
   };
 
   useEffect(groupUserRefetch, []);
