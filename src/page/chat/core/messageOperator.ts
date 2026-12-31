@@ -217,6 +217,16 @@ export function createMessageOperator(
         }
         if (delta.attrs) {
           message.attrs = mergeAnswerTimingAttrs(message.attrs, delta.attrs);
+          // A steer can close the message before the tool sends its final delta.
+          if (
+            previous.attrs?.tool_call?.in_streaming &&
+            delta.attrs.tool_call
+          ) {
+            message.attrs = {
+              ...message.attrs,
+              tool_call: { ...delta.attrs.tool_call, in_streaming: true },
+            };
+          }
         }
 
         const newMapping = { ...prev.mapping, [message.id]: message };

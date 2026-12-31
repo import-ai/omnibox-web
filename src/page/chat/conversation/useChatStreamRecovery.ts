@@ -251,7 +251,20 @@ export default function useChatStreamRecovery(
         );
         for (let i = 0; i < ids.length; i += 50) {
           const batch = ids.slice(i, i + 50);
-          const details = await loadToolDetails(batch).catch(() => undefined);
+          const details = await loadToolDetails(batch).catch(async error => {
+            const { code, status } = chatErrorDetails(error);
+            // Retry only this batch once, before its summary becomes history.
+            if (
+              isChatCancellation(error) ||
+              (!isTransientChatError(error) &&
+                code !== 'ECONNABORTED' &&
+                (status ?? 0) < 500)
+            )
+              return;
+            await delay(200);
+            if (stale() || ownsDraft?.() === false) return;
+            return loadToolDetails(batch).catch(() => undefined);
+          });
           if (stale()) return;
           // Missing tool details must not prevent recovery of the answer itself.
           if (!details) break;

@@ -261,9 +261,32 @@ describe('useContext conversation cache failures', () => {
     expect(mockResumeStart).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])(
-    'recovers the answer after an offline edit with details available: %s',
-    async available => {
+  it.each([
+    { scenario: 'first success', failures: [], available: true },
+    {
+      scenario: 'timeout then success',
+      failures: [{ code: 'ECONNABORTED' }],
+      available: true,
+    },
+    {
+      scenario: 'repeated failure',
+      failures: [{ status: 503 }, { status: 503 }],
+      available: false,
+    },
+    {
+      scenario: 'cancelled request',
+      failures: [{ name: 'AbortError' }],
+      available: false,
+    },
+    {
+      scenario: 'unmounted during retry delay',
+      failures: [{ code: 'ERR_NETWORK' }],
+      available: false,
+      unmount: true,
+    },
+  ])(
+    'recovers an offline edit with tool details: $scenario',
+    async ({ failures, available, unmount }) => {
       const before = cachedConversation();
       const step = {
         id: 'step',
@@ -301,9 +324,8 @@ describe('useContext conversation cache failures', () => {
       };
       mockResumeStart.mockRejectedValueOnce({ code: 'STREAM_READ_FAILED' });
       mockGet.mockResolvedValueOnce(before).mockResolvedValueOnce(snapshot);
-      if (!available)
-        mockGet.mockRejectedValueOnce(new Error('Details unavailable'));
-      else
+      for (const error of failures) mockGet.mockRejectedValueOnce(error);
+      if (available)
         mockGet.mockResolvedValueOnce({
           mapping: {
             result,
@@ -325,15 +347,29 @@ describe('useContext conversation cache failures', () => {
             },
           },
         });
-      const context = await renderContext();
-      expect(context().conversation.current_node).toBe('answer');
-      if (available)
-        expect(mockFire).toHaveBeenCalledWith('update_resource', 'doc');
-      else expect(mockFire).not.toHaveBeenCalledWith('update_resource', 'doc');
-      expect(mockGet).toHaveBeenCalledWith(
-        '/namespaces/namespace-a/conversations/conversation-a/messages/details',
-        expect.objectContaining({ params: { ids: 'result,step' } })
-      );
+      jest.useFakeTimers();
+      try {
+        const context = await renderContext();
+        if (unmount) await act(async () => root.render(null));
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1000);
+        });
+        if (!unmount)
+          expect(context().conversation.current_node).toBe('answer');
+        expect(
+          mockFire.mock.calls.filter(([name]) => name === 'update_resource')
+        ).toEqual(available ? [['update_resource', 'doc']] : []);
+        const requests = mockGet.mock.calls.filter(
+          ([url]) =>
+            url ===
+            '/namespaces/namespace-a/conversations/conversation-a/messages/details'
+        );
+        expect(requests.map(([, options]) => options.params.ids)).toEqual(
+          Array(failures.length + Number(available)).fill('result,step')
+        );
+      } finally {
+        jest.useRealTimers();
+      }
     }
   );
 
@@ -2158,6 +2194,78 @@ describe('useContext conversation cache failures', () => {
     return conversation;
   }
 
+  function spyOnMessageOperator() {
+    const path = '@/page/chat/core/messageOperator.ts';
+    const real =
+      jest.requireActual<typeof import('../core/messageOperator')>(path);
+    return jest
+      .spyOn(jest.requireMock<typeof real>(path), 'createMessageOperator')
+      .mockImplementation(real.createMessageOperator);
+  }
+
+  it.each([false, true])(
+    'refreshes a move completed after steering, remount=%s',
+    async remount => {
+      const factory = spyOnMessageOperator();
+      try {
+        mockGet.mockResolvedValueOnce(cachedConversation());
+        let context = await renderContext();
+        const operator = context().messageOperator;
+        await act(async () => {
+          operator.add({
+            response_type: 'bos',
+            id: 'move',
+            parentId: 'message-a',
+            role: OpenAIMessageRole.TOOL,
+            attrs: { tool_call: { status: 'running' } },
+          });
+          operator.done('move');
+          operator.add({
+            response_type: 'bos',
+            id: 'steer',
+            parentId: 'move',
+            role: OpenAIMessageRole.USER,
+          });
+        });
+        const refreshes = () =>
+          mockFire.mock.calls.filter(
+            ([name]) => name === 'refresh_resource_children'
+          );
+        expect(refreshes()).toEqual([]);
+        if (remount) {
+          mockGet.mockReturnValue(deferred<ConversationDetail>().promise);
+          context = await renderContext();
+        }
+        const complete = () =>
+          context().messageOperator.update(
+            {
+              response_type: 'delta',
+              message: { tool_call_id: 'move-call' },
+              attrs: {
+                tool_call: {
+                  status: 'success',
+                  operations: ['from', 'to'].map(resource_id => ({
+                    name: 'refresh_resource_children',
+                    args: { resource_id },
+                  })),
+                },
+              },
+            },
+            'move'
+          );
+        await act(async () => complete());
+        await act(async () => complete());
+        const options = { refreshingParents: new Set(['from', 'to']) };
+        expect(refreshes()).toEqual([
+          ['refresh_resource_children', 'from', options],
+          ['refresh_resource_children', 'to', options],
+        ]);
+      } finally {
+        factory.mockRestore();
+      }
+    }
+  );
+
   it('refreshes an approved edit without rendering messages and skips replay on a warm remount', async () => {
     const conversation = decisionLeaf();
     const interrupt = conversation.mapping.interrupt;
@@ -2177,12 +2285,7 @@ describe('useContext conversation cache failures', () => {
       },
     };
     mockGet.mockResolvedValue(conversation);
-    const path = '@/page/chat/core/messageOperator.ts';
-    const real =
-      jest.requireActual<typeof import('../core/messageOperator')>(path);
-    const factory = jest
-      .spyOn(jest.requireMock<typeof real>(path), 'createMessageOperator')
-      .mockImplementation(real.createMessageOperator);
+    const factory = spyOnMessageOperator();
     try {
       const context = await renderContext();
       const operator = context().messageOperator;

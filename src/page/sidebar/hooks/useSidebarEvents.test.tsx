@@ -4,12 +4,15 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { createRoot } from 'react-dom/client';
 
+import type { Resource } from '@/interface';
 import { http } from '@/lib/request';
 import { RssItemFeedBadge } from '@/page/sidebar/components/rss-folder/RssItemFeedBadge';
 import {
   clearRssFolderLinkNamesCache,
   useRssItemFeedName,
 } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
+import type { SidebarStore } from '@/page/sidebar/store';
+import { buildBaseActions } from '@/page/sidebar/store/actions/base';
 import { fetchChildren, fetchResource } from '@/service/resource';
 
 import { useSidebarEvents } from './useSidebarEvents';
@@ -72,6 +75,7 @@ jest.mock('@/page/resource/resourceNavigation', () => ({
     segment === 'chat' || segment === 'invite-referral',
 }));
 jest.mock('@/page/sidebar/components/smart-folder', () => ({
+  isSmartFolderChildResource: () => false,
   withSmartFolderChildSidebarAttrs: (resource: unknown) => resource,
 }));
 jest.mock('@/page/sidebar/store', () => ({
@@ -82,6 +86,7 @@ jest.mock('@/page/sidebar/store', () => ({
   ),
 }));
 jest.mock('@/page/sidebar/store/utils', () => ({
+  ...jest.requireActual('@/page/sidebar/store/utils'),
   getNodeChildrenParams: () => ({}),
   getNodeResourceSort: () => undefined,
 }));
@@ -139,6 +144,7 @@ describe('useSidebarEvents resource updates', () => {
     mockSidebarState.nodes = {};
     mockSidebarState.ui = {};
     mockSidebarState.patch.mockClear();
+    mockSidebarState.refreshChildren.mockReset();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -166,6 +172,92 @@ describe('useSidebarEvents resource updates', () => {
     });
   }
 
+  function refreshMove(...otherParents: string[]) {
+    const options = {
+      refreshingParents: new Set(['from', 'to', ...otherParents]),
+    };
+    for (const id of options.refreshingParents) {
+      app.fire('refresh_resource_children', id, options);
+    }
+  }
+
+  async function renderExpandedFolder() {
+    const state = mockSidebarState as unknown as SidebarStore;
+    const { refreshChildren } = buildBaseActions(update => update(state));
+    mockSidebarState.refreshChildren.mockImplementation(refreshChildren);
+    mockSidebarState.nodes = {
+      from: { id: 'from', children: ['folder'] },
+      to: { id: 'to', children: [] },
+      folder: { id: 'folder', parentId: 'from', children: ['doc'] },
+      doc: { id: 'doc', parentId: 'folder', children: [] },
+    };
+    state.activeId = 'doc';
+    state.ui.folder = { loaded: true, expanded: true, loading: false };
+    await act(async () => root.render(<EventsProbe />));
+    return state;
+  }
+
+  const moved = {
+    id: 'folder',
+    parent_id: 'to',
+    resource_type: 'folder',
+    has_children: true,
+  } as Resource;
+
+  it.each(['from', 'to'])(
+    'keeps the active descendant when %s responds first during a folder move',
+    async first => {
+      const state = await renderExpandedFolder();
+      let finish!: () => void;
+      const pending = new Promise<void>(resolve => {
+        finish = resolve;
+      });
+      const load = async (_namespace: string, id: string) => {
+        if (id !== first) await pending;
+        return id === 'to' ? [moved] : [];
+      };
+      jest
+        .mocked(fetchChildren)
+        .mockImplementationOnce(load)
+        .mockImplementationOnce(load);
+      await act(async () => refreshMove());
+      expect(state.activeId).toBe('doc');
+      await act(async () => finish());
+      expect(state.nodes.from.children).toEqual([]);
+      expect(state.nodes.to.children).toEqual(['folder']);
+      expect(state.nodes.folder.children).toEqual(['doc']);
+      expect(state.nodes.doc.parentId).toBe('folder');
+      expect(state.ui.folder.expanded).toBe(true);
+      expect(state.activeId).toBe('doc');
+    }
+  );
+
+  it('preserves the loaded subtree if the destination is absent from the tree', async () => {
+    const state = await renderExpandedFolder();
+    delete state.nodes.to;
+    jest
+      .mocked(fetchChildren)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([moved]);
+    await act(async () => refreshMove());
+    expect(state.nodes.folder.children).toEqual(['doc']);
+    expect(state.activeId).toBe('doc');
+  });
+
+  it('keeps the subtree but applies unrelated additions if the destination fails', async () => {
+    const state = await renderExpandedFolder();
+    mockSidebarState.nodes.other = { id: 'other', children: [] };
+    jest
+      .mocked(fetchChildren)
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ id: 'new', parent_id: 'other' } as Resource]);
+    await act(async () => refreshMove('other'));
+    expect(state.nodes.other.children).toEqual(['new']);
+    expect(state.nodes.folder.children).toEqual(['doc']);
+    expect(state.activeId).toBe('doc');
+  });
+
   it('reloads each parent once when the same move also updates the resource', async () => {
     jest.mocked(fetchChildren).mockClear();
     jest.mocked(fetchResource).mockResolvedValue({
@@ -175,8 +267,7 @@ describe('useSidebarEvents resource updates', () => {
     } as Awaited<ReturnType<typeof fetchResource>>);
     await act(async () => root.render(<EventsProbe />));
     await act(async () => {
-      app.fire('refresh_resource_children', 'from');
-      app.fire('refresh_resource_children', 'to');
+      refreshMove();
       app.fire('update_resource', 'doc', {
         refreshingParents: new Set(['from', 'to']),
       });

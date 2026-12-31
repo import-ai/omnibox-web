@@ -4,6 +4,7 @@ import useApp from '@/hooks/useApp';
 
 import { MessageStatus, OpenAIMessageRole } from '../core/types/chatResponse';
 import type { MessageDetail } from '../core/types/conversation';
+import { ToolCallStatus } from '../core/types/toolCall';
 import { collectStreamingToolCallOperations } from '../messages/role/toolCallOperations';
 import {
   type ConversationCacheScope,
@@ -25,7 +26,8 @@ export default function useToolCallOperations(
     for (const row of Object.values(cached?.mapping ?? {})) {
       if (
         row.message.role === OpenAIMessageRole.TOOL &&
-        row.status === MessageStatus.SUCCESS
+        row.status === MessageStatus.SUCCESS &&
+        row.attrs?.tool_call?.status === ToolCallStatus.SUCCESS
       )
         ids.add(row.id);
     }
@@ -42,7 +44,10 @@ export default function useToolCallOperations(
         refreshingParents.add(args.resource_id);
     }
     for (const { name, args } of operations) {
-      if (name === 'update_resource' && refreshingParents.size) {
+      if (
+        (name === 'update_resource' && refreshingParents.size) ||
+        (name === 'refresh_resource_children' && refreshingParents.size > 1)
+      ) {
         app.fire(name, args?.resource_id, { refreshingParents });
       } else {
         app.fire(name, args?.resource_id);

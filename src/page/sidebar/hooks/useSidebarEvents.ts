@@ -187,8 +187,8 @@ export function useSidebarEvents(namespaceId: string) {
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const handleRefreshResourceChildren = async (resourceId: string) => {
-      const children = await fetchChildren(
+    const loadChildren = (resourceId: string) =>
+      fetchChildren(
         namespaceId,
         resourceId,
         getNodeResourceSort(useSidebarStore.getState(), resourceId),
@@ -196,7 +196,46 @@ export function useSidebarEvents(namespaceId: string) {
           params: getNodeChildrenParams(useSidebarStore.getState(), resourceId),
         }
       );
+
+    const handleRefreshResourceChildren = async (resourceId: string) => {
+      const children = await loadChildren(resourceId);
       useSidebarStore.getState().refreshChildren(resourceId, children);
+    };
+
+    const refreshParents = async (parents: ReadonlySet<string>) => {
+      const lists = await Promise.all(
+        [...parents].map(async id => ({
+          id,
+          children: await loadChildren(id).catch(() => undefined),
+        }))
+      );
+      const store = useSidebarStore.getState();
+      if (store.namespaceId !== namespaceId) return;
+
+      // Let destinations reparent loaded subtrees before a source prunes them.
+      const sources = new Set<string>();
+      for (const { id, children } of lists) {
+        for (const child of children ?? []) {
+          const source = store.nodes[child.id]?.parentId;
+          if (source && source !== id) sources.add(source);
+        }
+      }
+      lists.sort(
+        (a, b) => Number(sources.has(a.id)) - Number(sources.has(b.id))
+      );
+      const incomplete = lists.some(
+        ({ id, children }) => !children || !store.nodes[id]
+      );
+      for (const { id, children } of lists) {
+        const parent = useSidebarStore.getState().nodes[id];
+        if (!parent || !children) continue;
+        // An unavailable destination may still own a missing child.
+        if (incomplete) {
+          const ids = new Set(children.map(child => child.id));
+          if (parent.children.some(child => !ids.has(child))) continue;
+        }
+        store.refreshChildren(id, children);
+      }
     };
 
     const handleScrollToResource = async (
@@ -245,9 +284,15 @@ export function useSidebarEvents(namespaceId: string) {
       )
     );
     hooks.push(
-      app.on('refresh_resource_children', (resourceId: string) => {
-        handleRefreshResourceChildren(resourceId);
-      })
+      app.on(
+        'refresh_resource_children',
+        (resourceId: string, options?: ResourceUpdateOptions) => {
+          const parents = options?.refreshingParents;
+          if (!parents?.size) handleRefreshResourceChildren(resourceId);
+          else if (resourceId === parents.values().next().value)
+            refreshParents(parents);
+        }
+      )
     );
 
     hooks.push(
