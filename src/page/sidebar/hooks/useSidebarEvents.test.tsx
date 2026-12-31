@@ -10,6 +10,7 @@ import {
   clearRssFolderLinkNamesCache,
   useRssItemFeedName,
 } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
+import { fetchChildren, fetchResource } from '@/service/resource';
 
 import { useSidebarEvents } from './useSidebarEvents';
 
@@ -128,7 +129,7 @@ function EventsProbe() {
   return null;
 }
 
-describe('useSidebarEvents rss folder updates', () => {
+describe('useSidebarEvents resource updates', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -164,6 +165,32 @@ describe('useSidebarEvents rss folder updates', () => {
       );
     });
   }
+
+  it('reloads each parent once when the same move also updates the resource', async () => {
+    jest.mocked(fetchChildren).mockClear();
+    jest.mocked(fetchResource).mockResolvedValue({
+      id: 'doc',
+      parent_id: 'to',
+      name: 'Moved',
+    } as Awaited<ReturnType<typeof fetchResource>>);
+    await act(async () => root.render(<EventsProbe />));
+    await act(async () => {
+      app.fire('refresh_resource_children', 'from');
+      app.fire('refresh_resource_children', 'to');
+      app.fire('update_resource', 'doc', {
+        refreshingParents: new Set(['from', 'to']),
+      });
+    });
+    const parents = () =>
+      jest.mocked(fetchChildren).mock.calls.map(args => args[1]);
+    expect(parents()).toEqual(['from', 'to']);
+    expect(mockSidebarState.patch).toHaveBeenCalledWith(
+      'doc',
+      expect.objectContaining({ name: 'Moved' })
+    );
+    await act(async () => app.fire('update_resource', 'doc'));
+    expect(parents()).toEqual(['from', 'to', 'to']);
+  });
 
   // Wizard's `update_rss_folder_config` renames a feed and reports it as a
   // `refresh_resource`, so this path — not the config dialog — is what "rename

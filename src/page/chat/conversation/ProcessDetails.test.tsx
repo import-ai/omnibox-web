@@ -16,7 +16,11 @@ import { MessageDetailsContext } from './MessageDetailsContext';
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-jest.mock('@/hooks/useApp', () => ({ __esModule: true, default: jest.fn() }));
+const mockFire = jest.fn();
+jest.mock('@/hooks/useApp', () => ({
+  __esModule: true,
+  default: () => ({ fire: mockFire }),
+}));
 jest.mock('@/page/chat/components/ToolCallArgs', () => ({
   ToolCallArgs: () => null,
 }));
@@ -141,7 +145,7 @@ test('an expanded history process opens both detail panels and resets them on re
   }
 });
 
-describe('local command approvals in a collapsed turn', () => {
+describe('tool calls in a collapsed turn', () => {
   const pending: LocalExecution = {
     id: 'exec',
     tool_call_id: 'call',
@@ -262,6 +266,51 @@ describe('local command approvals in a collapsed turn', () => {
     status: MessageStatus.SUCCESS,
     message: { role: OpenAIMessageRole.USER, content: 'One more thing' },
   };
+
+  it('does not dispatch resource events when opening or reopening a tool result', async () => {
+    const step: MessageDetail = {
+      ...assistant,
+      message: {
+        role: OpenAIMessageRole.ASSISTANT,
+        tool_calls: [
+          {
+            id: 'call',
+            type: 'function',
+            function: { name: 'mkdir', arguments: '{}' },
+          },
+        ],
+      },
+    };
+    await render(step, 'chat', [
+      {
+        ...backgroundTool,
+        attrs: {
+          tool_call: {
+            status: 'success',
+            in_streaming: true,
+            operations: [
+              {
+                name: 'refresh_resource_children',
+                args: { resource_id: 'parent' },
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const details = container.querySelector('details')!;
+    for (const open of [true, false, true]) {
+      await act(async () => {
+        details.open = open;
+        details.dispatchEvent(new Event('toggle'));
+      });
+    }
+    expect(details.textContent).toContain('mkdir');
+    expect(mockFire).not.toHaveBeenCalledWith(
+      'refresh_resource_children',
+      'parent'
+    );
+  });
 
   it.each(['approve', 'reject'])(
     'keeps a single %s action across tool EOS, steering and toggling details',

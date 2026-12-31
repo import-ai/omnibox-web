@@ -26,6 +26,8 @@ import {
   isLocalUserRequestMessage,
   isReplyComplete,
   mergeRecoverySnapshot,
+  missingToolDetails,
+  recoveryAnchor,
   resumeStreamCursor,
   type SnapshotQuery,
   snapshotQuery,
@@ -57,6 +59,9 @@ interface ChatStreamRecoveryOptions {
   detachStreamRef: MutableRefObject<(() => void) | null>;
   onUnavailable?: () => void;
   loadSnapshot: (query: SnapshotQuery) => Promise<ConversationDetail>;
+  loadToolDetails?: (
+    ids: string[]
+  ) => Promise<{ mapping: ConversationDetail['mapping'] }>;
   createResumeStream: (
     lastEventId?: string,
     onOpen?: () => void,
@@ -229,20 +234,49 @@ export default function useChatStreamRecovery(
   );
 
   const mergeSnapshot = useCallback(
-    (
+    async (
       snapshot: ConversationDetail,
       revisions: Record<string, number>,
+      anchor: ReturnType<typeof recoveryAnchor>,
       requestId?: string,
       stale: () => boolean = () => false,
       ownsDraft?: () => boolean
     ) => {
+      const { loadToolDetails, conversationRef } = optionsRef.current;
+      if (loadToolDetails && ownsDraft?.() !== false) {
+        const ids = missingToolDetails(
+          conversationRef.current,
+          snapshot,
+          anchor
+        );
+        for (let i = 0; i < ids.length; i += 50) {
+          const batch = ids.slice(i, i + 50);
+          const details = await loadToolDetails(batch).catch(() => undefined);
+          if (stale()) return;
+          // Missing tool details must not prevent recovery of the answer itself.
+          if (!details) break;
+          const mapping = { ...snapshot.mapping };
+          for (const id of batch) {
+            const full = details.mapping[id];
+            if (full)
+              mapping[id] = { ...mapping[id], ...full, details_loaded: true };
+          }
+          snapshot = { ...snapshot, mapping };
+        }
+      }
       optionsRef.current.setConversation(previous => {
         if (stale() || previous.id !== snapshot.id) return previous;
-        const merged = mergeRecoverySnapshot(previous, snapshot, revisions);
+        const ownsBranch = ownsDraft?.() !== false;
+        const merged = mergeRecoverySnapshot(
+          previous,
+          snapshot,
+          revisions,
+          ownsBranch ? anchor : null
+        );
         const reconciled = requestId
           ? adoptAcceptedRequest(merged, requestId)
           : merged;
-        if (ownsDraft?.() !== false) return reconciled;
+        if (ownsBranch) return reconciled;
         // Reconcile the delivery without replacing the branch hosting a newer draft.
         return {
           ...previous,
@@ -321,6 +355,7 @@ export default function useChatStreamRecovery(
       }
 
       const generation = ++generationRef.current;
+      const anchor = recoveryAnchor(local, params.pendingRequestId);
       const scope = optionsRef.current.scopeKey;
       const conversationId = optionsRef.current.conversationId;
       const stale = () =>
@@ -386,13 +421,15 @@ export default function useChatStreamRecovery(
               isReplyComplete(snapshot) &&
               (!localRequest || acceptedBefore)
             ) {
-              mergeSnapshot(
+              await mergeSnapshot(
                 snapshot,
                 revisions,
+                anchor,
                 requestId,
                 stale,
                 edit?.ownsDraft
               );
+              if (stale()) return;
               cursorRef.current = undefined;
               updateState('connected');
               return;
@@ -463,13 +500,15 @@ export default function useChatStreamRecovery(
               markUndelivered(requestId);
               return;
             }
-            mergeSnapshot(
+            await mergeSnapshot(
               after,
               afterRevisions,
+              anchor,
               requestId,
               stale,
               edit?.ownsDraft
             );
+            if (stale()) return;
             if (!terminal && activeLeaf(after) && !isReplyComplete(after)) {
               if (edit?.ownsDraft?.() === false) updateState('interrupted');
               else markInterrupted(undefined, after);

@@ -95,6 +95,7 @@ import useConversationSubmissions, {
   failedReceiptOutcome,
 } from './useConversationSubmissions';
 import useScopedConversationState from './useScopedConversationState';
+import useToolCallOperations from './useToolCallOperations';
 
 // A message the server never accepted keeps its client request ID as its ID.
 function isLocalMessage(message: MessageDetail | undefined) {
@@ -232,6 +233,7 @@ export default function useContext() {
     }
     return result;
   }, [conversation, conversationId]);
+  useToolCallOperations(cacheScope, conversationId, messages);
   const history = useConversationHistory(
     namespaceId,
     userId,
@@ -291,6 +293,11 @@ export default function useContext() {
     askAbortRef,
     detachStreamRef,
     onUnavailable,
+    loadToolDetails: ids =>
+      http.get(
+        `/namespaces/${namespaceId}/conversations/${conversationId}/messages/details`,
+        { params: { ids: ids.join(',') }, mute: true, timeout: 4000 }
+      ),
     loadSnapshot: query =>
       http.get(
         `/namespaces/${namespaceId}/conversations/${conversationId}/messages`,

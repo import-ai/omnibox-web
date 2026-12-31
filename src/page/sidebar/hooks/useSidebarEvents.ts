@@ -26,6 +26,10 @@ import {
   fetchSmartFolderChildren,
 } from '@/service/resource';
 
+interface ResourceUpdateOptions {
+  refreshingParents: ReadonlySet<string>;
+}
+
 function extractResourceId(
   pathname: string,
   namespaceId: string
@@ -149,7 +153,10 @@ export function useSidebarEvents(namespaceId: string) {
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const handleUpdatedResource = async (delta: Resource | string) => {
+    const handleUpdatedResource = async (
+      delta: Resource | string,
+      options?: ResourceUpdateOptions
+    ) => {
       const resource =
         typeof delta === 'string'
           ? await fetchResource(namespaceId, delta)
@@ -169,7 +176,12 @@ export function useSidebarEvents(namespaceId: string) {
       }
       const store = useSidebarStore.getState();
       const parentId = resource.parent_id || store.nodes[resource.id]?.parentId;
-      if (parentId && store.nodes[parentId]?.resourceType !== 'smart_folder') {
+      // A move can explicitly refresh both folders alongside the resource update.
+      if (
+        parentId &&
+        !options?.refreshingParents?.has(parentId) &&
+        store.nodes[parentId]?.resourceType !== 'smart_folder'
+      ) {
         await handleRefreshResourceChildren(parentId);
       }
       refreshLoadedSmartFolders(namespaceId, app);
@@ -343,9 +355,12 @@ export function useSidebarEvents(namespaceId: string) {
       })
     );
     hooks.push(
-      app.on('update_resource', (delta: Resource | string) => {
-        handleUpdatedResource(delta);
-      })
+      app.on(
+        'update_resource',
+        (delta: Resource | string, options?: ResourceUpdateOptions) => {
+          handleUpdatedResource(delta, options);
+        }
+      )
     );
     hooks.push(
       app.on('refresh_resource', (delta: Resource | string) => {
