@@ -16,10 +16,6 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@/assets/icons/ChatIcon', () => ({
-  ChatIcon: () => null,
-}));
-
 jest.mock('@/components/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipProvider: ({ children }: { children: React.ReactNode }) => (
@@ -79,6 +75,20 @@ describe('CopilotToggleButton', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+
+  it('shows the conversation icon to open Copilot and the panel icon to collapse it', async () => {
+    await act(async () =>
+      root.render(<CopilotToggleButton namespaceId="namespace-a" />)
+    );
+
+    const button = container.querySelector('button')!;
+    expect(
+      button.querySelector('svg.lucide-message-circle.size-4')
+    ).not.toBeNull();
+
+    act(() => button.click());
+    expect(button.querySelector('svg.lucide-panel-right')).not.toBeNull();
   });
 
   it('opens Copilot home instead of restoring resource history', async () => {
