@@ -1,7 +1,6 @@
-import { PanelRight } from 'lucide-react';
+import { MessageCircle, PanelRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { ChatIcon } from '@/assets/icons/ChatIcon';
 import { IconButton } from '@/components/omnibox/IconButton';
 import { useResourceCommentsPanel } from '@/page/resource/comments/ResourceCommentsContext';
 
@@ -70,7 +69,7 @@ export default function CopilotToggleButton({
       {collapseOnly || copilotActive ? (
         <PanelRight className="size-4" />
       ) : (
-        <ChatIcon className="size-4" />
+        <MessageCircle className="size-4" />
       )}
     </IconButton>
   );
