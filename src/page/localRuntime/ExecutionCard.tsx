@@ -90,18 +90,44 @@ export default function ExecutionCard({
   deviceName,
   refresh,
   bordered = true,
+  approvalOnly = false,
+  deciding = false,
+  onDecision,
 }: {
   execution: LocalExecution;
   deviceName: string;
   refresh: () => void;
   bordered?: boolean;
+  approvalOnly?: boolean;
+  deciding?: boolean;
+  onDecision?: (decision: 'approve' | 'reject') => Promise<void>;
 }) {
   const { t } = useTranslation();
   const currentDeviceId = useCurrentDeviceId();
   const [events, setEvents] = useState<ExecutionEvent[]>([]);
-  const [open, setOpen] = useState(!terminal.has(e.status));
+  const [open, setOpen] = useState(!approvalOnly && !terminal.has(e.status));
+  const expiresAt =
+    e.status === 'awaiting_approval'
+      ? Date.parse(e.approval_expires_at ?? '')
+      : undefined;
+  const [elapsedDeadline, setElapsedDeadline] = useState<number>();
+  useEffect(() => {
+    if (expiresAt === undefined || !Number.isFinite(expiresAt)) return;
+    const timer = setTimeout(
+      () => setElapsedDeadline(expiresAt),
+      Math.max(0, expiresAt - Date.now())
+    );
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  // Check again on click in case a background window delayed the timer.
+  const expired = () =>
+    expiresAt !== undefined &&
+    (!Number.isFinite(expiresAt) ||
+      elapsedDeadline === expiresAt ||
+      Date.now() >= expiresAt);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const busy = submitting || deciding;
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -131,18 +157,23 @@ export default function ExecutionCard({
     };
   }, [e.id, e.status, open]);
   const action = async (operation: () => Promise<unknown>) => {
-    setBusy(true);
+    if (busy || expired()) return;
+    setError('');
+    setSubmitting(true);
     try {
       await operation();
       refresh();
     } catch (err) {
       setError(String(err));
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
-  const expired =
-    !!e.approval_expires_at && Date.parse(e.approval_expires_at) <= Date.now();
+  const decide = (decision: 'approve' | 'reject') =>
+    action(() =>
+      onDecision ? onDecision(decision) : runtimeApi.decide(e.id, decision)
+    );
+  if (approvalOnly && expired()) return null;
   const output = events
     .filter(v => v.kind !== 'artifact' && v.kind !== 'status')
     .map(v => v.data)
@@ -161,6 +192,11 @@ export default function ExecutionCard({
         bordered && 'rounded-md border border-border p-4'
       )}
     >
+      {approvalOnly && (
+        <span className="text-sm font-semibold">
+          {t('chat.messages.tool_calls.function_name.execute_local_command')}
+        </span>
+      )}
       <div className="flex items-center justify-between gap-3">
         <span className="min-w-0 truncate font-semibold text-foreground">
           {deviceName}
@@ -176,14 +212,18 @@ export default function ExecutionCard({
         {e.command}
       </pre>
       <div className="flex flex-wrap gap-x-8 gap-y-2">
-        <Field label={t('local_runtime.device_id')}>{e.device_id}</Field>
+        {!approvalOnly && (
+          <Field label={t('local_runtime.device_id')}>{e.device_id}</Field>
+        )}
         <Field label={t('local_runtime.cwd')}>{e.cwd}</Field>
         <Field label={t('local_runtime.timeout')} nowrap>
           {t('local_runtime.timeout_value', { count: e.timeout_seconds })}
         </Field>
-        <Field label={t('local_runtime.created_at')} nowrap>
-          {time(e.created_at)}
-        </Field>
+        {!approvalOnly && (
+          <Field label={t('local_runtime.created_at')} nowrap>
+            {time(e.created_at)}
+          </Field>
+        )}
         {e.exit_code !== null && (
           <Field label={t('local_runtime.exit_code')} nowrap>
             {e.exit_code}
@@ -246,29 +286,33 @@ export default function ExecutionCard({
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-          aria-expanded={open}
-          onClick={event => {
-            trackButtonClick('local_runtime_execution_toggle');
-            const handleClick = () => setOpen(!open);
-            if (typeof handleClick === 'function') {
-              (handleClick as (value?: typeof event) => void)(event);
-            }
-          }}
-        >
-          {t(open ? 'local_runtime.hide_output' : 'local_runtime.show_output')}
-          <ChevronDown
-            className={cn(
-              'size-3.5 transition-transform',
-              open && 'rotate-180'
+        {!approvalOnly && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            aria-expanded={open}
+            onClick={event => {
+              trackButtonClick('local_runtime_execution_toggle');
+              const handleClick = () => setOpen(!open);
+              if (typeof handleClick === 'function') {
+                (handleClick as (value?: typeof event) => void)(event);
+              }
+            }}
+          >
+            {t(
+              open ? 'local_runtime.hide_output' : 'local_runtime.show_output'
             )}
-          />
-        </button>
-        <div className="flex flex-wrap items-center gap-2">
+            <ChevronDown
+              className={cn(
+                'size-3.5 transition-transform',
+                open && 'rotate-180'
+              )}
+            />
+          </button>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {e.status === 'awaiting_approval' &&
-            (expired ? (
+            (expired() ? (
               <span className="text-xs text-muted-foreground">
                 {t('local_runtime.expired')}
               </span>
@@ -279,9 +323,7 @@ export default function ExecutionCard({
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  onClick={() =>
-                    void action(() => runtimeApi.decide(e.id, 'reject'))
-                  }
+                  onClick={() => void decide('reject')}
                 >
                   {t('local_runtime.reject')}
                 </Button>
@@ -289,9 +331,7 @@ export default function ExecutionCard({
                   trackName="local_runtime_execution_confirm"
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
-                    void action(() => runtimeApi.decide(e.id, 'approve'))
-                  }
+                  onClick={() => void decide('approve')}
                 >
                   {t('local_runtime.approve')}
                 </Button>

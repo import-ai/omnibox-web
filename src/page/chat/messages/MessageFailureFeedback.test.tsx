@@ -25,6 +25,9 @@ jest.mock('react-router-dom', () => ({ useParams: () => ({}) }));
 jest.mock('@/page/share/ShareChatOnlyContext', () => ({
   useShareChatOnly: () => false,
 }));
+jest.mock('@/page/localRuntime/ConversationExecutions', () => ({
+  ToolCallExecution: () => null,
+}));
 jest.mock('./role/AssistantMessage', () => ({
   AssistantMessage: () => null,
 }));

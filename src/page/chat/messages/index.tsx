@@ -29,6 +29,7 @@ import { hasToolCalls } from '../conversation/conversationHistory';
 import { ProcessDetails } from '../conversation/ProcessDetails';
 import { formatAnswerDuration } from './answerTiming';
 import { resolveDecisionTurn } from './decisionTurn';
+import { LocalCommandApprovals } from './LocalCommandApprovals';
 import { buildMessageDisplayItems, isStoppedMessage } from './messageGroups';
 
 export interface DecisionBusy {
@@ -534,6 +535,9 @@ export function Messages(props: IProps) {
           }
         );
       })}
+      {!chatOnly && !shareSelection?.isSelecting && (
+        <LocalCommandApprovals items={displayItems} messages={messages} />
+      )}
     </div>
   );
 }
