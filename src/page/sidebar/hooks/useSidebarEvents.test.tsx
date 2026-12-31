@@ -13,7 +13,12 @@ import {
 } from '@/page/sidebar/components/rss-folder/useRssFolderLinkNames';
 import type { SidebarStore } from '@/page/sidebar/store';
 import { buildBaseActions } from '@/page/sidebar/store/actions/base';
-import { fetchChildren, fetchResource } from '@/service/resource';
+import { buildNavigationActions } from '@/page/sidebar/store/actions/navigation';
+import {
+  fetchChildren,
+  fetchResource,
+  fetchResourcesByIds,
+} from '@/service/resource';
 
 import { useSidebarEvents } from './useSidebarEvents';
 
@@ -97,6 +102,7 @@ jest.mock('@/page/sidebar/utils', () => ({
 jest.mock('@/service/resource', () => ({
   fetchChildren: jest.fn().mockResolvedValue([]),
   fetchResource: jest.fn(),
+  fetchResourcesByIds: jest.fn(),
   fetchSmartFolderChildren: jest.fn().mockResolvedValue([]),
 }));
 
@@ -141,6 +147,7 @@ describe('useSidebarEvents resource updates', () => {
   beforeEach(() => {
     clearRssFolderLinkNamesCache();
     mockGet.mockReset();
+    jest.mocked(fetchChildren).mockReset().mockResolvedValue([]);
     mockSidebarState.nodes = {};
     mockSidebarState.ui = {};
     mockSidebarState.patch.mockClear();
@@ -232,7 +239,7 @@ describe('useSidebarEvents resource updates', () => {
     }
   );
 
-  it('preserves the loaded subtree if the destination is absent from the tree', async () => {
+  it('removes a moved folder from its source before the destination is expanded', async () => {
     const state = await renderExpandedFolder();
     delete state.nodes.to;
     jest
@@ -240,7 +247,129 @@ describe('useSidebarEvents resource updates', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([moved]);
     await act(async () => refreshMove());
+    expect(state.nodes.from.children).toEqual([]);
+
+    mockSidebarState.nodes.to ??= { id: 'to', children: [] };
+    state.autoExpandedKeys = {};
+    jest.mocked(fetchChildren).mockResolvedValueOnce([moved]);
+    const navigation = buildNavigationActions(
+      update => update(state),
+      () => state
+    );
+    await navigation.expand('to');
+    expect(state.nodes.from.children).toEqual([]);
+    expect(state.nodes.to.children).toEqual(['folder']);
+    expect(state.nodes.folder.parentId).toBe('to');
     expect(state.nodes.folder.children).toEqual(['doc']);
+    expect(state.ui.folder.expanded).toBe(true);
+    expect(state.activeId).toBe('doc');
+  });
+
+  it('keeps a newer destination refresh when the source finishes late', async () => {
+    const state = await renderExpandedFolder();
+    let finish!: (children: Resource[]) => void;
+    const source = new Promise<Resource[]>(resolve => {
+      finish = resolve;
+    });
+    jest
+      .mocked(fetchChildren)
+      .mockReturnValueOnce(source)
+      .mockResolvedValueOnce([moved])
+      .mockResolvedValueOnce([moved, { ...moved, id: 'new' }]);
+    await act(async () => refreshMove());
+    await act(async () => app.fire('refresh_resource_children', 'to'));
+    expect(state.nodes.to.children).toEqual(['folder', 'new']);
+    await act(async () =>
+      finish([{ ...moved, id: 'other', parent_id: 'from' }])
+    );
+    expect(state.nodes.from.children).toEqual(['other']);
+    expect(state.nodes.to.children).toEqual(['folder', 'new']);
+  });
+
+  it('keeps a moving subtree when a newer source refresh arrives before the destination', async () => {
+    const state = await renderExpandedFolder();
+    let finish!: (children: Resource[]) => void;
+    const destination = new Promise<Resource[]>(resolve => {
+      finish = resolve;
+    });
+    jest
+      .mocked(fetchChildren)
+      .mockResolvedValueOnce([])
+      .mockReturnValueOnce(destination)
+      .mockResolvedValueOnce([{ ...moved, id: 'new', parent_id: 'from' }]);
+    await act(async () => refreshMove());
+    await act(async () => app.fire('refresh_resource_children', 'from'));
+    await act(async () => finish([moved]));
+    expect(state.nodes.from.children).toEqual(['new']);
+    expect(state.nodes.to.children).toEqual(['folder']);
+    expect(state.nodes.folder.children).toEqual(['doc']);
+    expect(state.activeId).toBe('doc');
+  });
+
+  it('locates a cached descendant after a move into an unloaded space', async () => {
+    const state = await renderExpandedFolder();
+    delete state.nodes.to;
+    state.autoExpandedKeys = {};
+    state.rootIds = { private: 'from', teamspace: 'root' };
+    mockSidebarState.nodes.root = {
+      id: 'root',
+      children: [],
+      spaceType: 'teamspace',
+    };
+    jest
+      .mocked(fetchChildren)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...moved, space_type: 'teamspace' }]);
+    await act(async () => refreshMove());
+    expect(state.nodes.doc.spaceType).toBe('teamspace');
+    jest.mocked(fetchResource).mockResolvedValueOnce({
+      id: 'doc',
+      space_type: 'teamspace',
+      path: ['root', 'to', 'folder'].map(id => ({ id, name: id })),
+    } as Resource);
+    jest
+      .mocked(fetchResourcesByIds)
+      .mockResolvedValueOnce([
+        { ...moved, id: 'to', parent_id: 'root', has_children: false },
+      ]);
+    const navigation = buildNavigationActions(
+      update => update(state),
+      () => state
+    );
+    state.expand = jest.fn();
+    await navigation.expandPathTo('doc');
+    expect(state.nodes.to.children).toEqual(['folder']);
+    expect(state.nodes.root.children).toEqual(['to']);
+  });
+
+  it('preserves both expanded subtrees when a destination is also a source', async () => {
+    const state = await renderExpandedFolder();
+    state.nodes.to.children = ['second'];
+    mockSidebarState.nodes.second = {
+      id: 'second',
+      parentId: 'to',
+      children: ['note'],
+    };
+    mockSidebarState.nodes.note = {
+      id: 'note',
+      parentId: 'second',
+      children: [],
+    };
+    mockSidebarState.nodes.last = { id: 'last', children: [] };
+    state.ui.second = { ...state.ui.folder };
+    jest
+      .mocked(fetchChildren)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([moved])
+      .mockResolvedValueOnce([{ ...moved, id: 'second', parent_id: 'last' }]);
+    await act(async () => refreshMove('last'));
+    expect(state.nodes.from.children).toEqual([]);
+    expect(state.nodes.to.children).toEqual(['folder']);
+    expect(state.nodes.last.children).toEqual(['second']);
+    expect(state.nodes.folder.children).toEqual(['doc']);
+    expect(state.nodes.second.children).toEqual(['note']);
+    expect(state.ui.folder.expanded).toBe(true);
+    expect(state.ui.second.expanded).toBe(true);
     expect(state.activeId).toBe('doc');
   });
 

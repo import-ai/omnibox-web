@@ -121,6 +121,58 @@ describe('tool results in a recovery snapshot', () => {
       ).toBeUndefined();
   });
 
+  it('recovers only a live background tool after a steer closed its message', () => {
+    const query = message('query', USER, SUCCESS);
+    const step = {
+      ...call,
+      parent_id: query.id,
+      details_loaded: false,
+      tool_call_summaries: [{ id: 'edit', name: 'edit_resource' }],
+    };
+    const running = {
+      ...tool,
+      attrs: { tool_call: { status: 'running', in_streaming: true } },
+    };
+    const steer = message('steer', USER, SUCCESS, {
+      parent_id: tool.id,
+      attrs: { turn_id: query.id },
+    });
+    const reply = { ...answer, parent_id: steer.id };
+    const summary = {
+      ...tool,
+      details_loaded: false,
+      attrs: { tool_call: { status: 'success' } },
+    };
+    const before = page(query, step, running, steer);
+    const missing = (previous = before, user = steer) =>
+      missingToolDetails(
+        previous,
+        page(query, step, summary, user, reply),
+        recoveryAnchor(previous)
+      );
+    const beforeSteer = page(query, step, running);
+    expect(isReplyComplete(beforeSteer)).toBe(false);
+    expect(missing(beforeSteer)).toEqual(['tool', 'call']);
+    expect(isReplyComplete(page(query, step, tool))).toBe(true);
+    expect(missing()).toEqual(['tool', 'call']);
+    expect(missing(before, { ...steer, attrs: undefined })).toEqual([
+      'tool',
+      'call',
+    ]);
+    expect(
+      recover(before, page(query, step, tool, steer, reply)).tool.attrs
+        ?.tool_call?.in_streaming
+    ).toBe(true);
+
+    const historical = { ...tool, attrs: { tool_call: { status: 'running' } } };
+    expect(missing(page(query, step, historical, steer))).toEqual([]);
+    expect(missing(page(query, step, tool, steer))).toEqual([]);
+    expect(missing(page(query, step, steer))).toEqual([]);
+    expect(missing(before, { ...steer, attrs: { turn_id: steer.id } })).toEqual(
+      []
+    );
+  });
+
   it('recovers locally interrupted tools without retrying a real tool failure', () => {
     const summary = page(call, { ...tool, details_loaded: false }, answer);
     const interrupted = page(call, {

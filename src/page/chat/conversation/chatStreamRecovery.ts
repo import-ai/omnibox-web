@@ -49,13 +49,22 @@ export function hasUnfinishedTurn(conversation: ConversationDetail) {
   return isLocalRequestMessage(leaf) || !isReplyComplete(conversation);
 }
 
+// A steer can close a tool message before the background operation finishes.
+function isRunningTool(row: MessageDetail) {
+  return (
+    row.message.role === OpenAIMessageRole.TOOL &&
+    row.status === MessageStatus.SUCCESS &&
+    row.attrs?.tool_call?.status === ToolCallStatus.RUNNING
+  );
+}
+
 // A question with no reply is not a finished turn: the answer may still be
 // arriving, or the turn may have failed before creating a message.
 export function isReplyComplete(conversation: ConversationDetail) {
   const leaf = activeLeaf(conversation);
   if (!leaf) return true;
   if (leaf.message.role === OpenAIMessageRole.USER) return false;
-  return isTerminalMessageStatus(leaf.status);
+  return isTerminalMessageStatus(leaf.status) && !isRunningTool(leaf);
 }
 
 export interface SnapshotQuery {
@@ -208,81 +217,85 @@ export function recoveryAnchor(
   return { messageId: isLocalRequestMessage(leaf) ? leaf.parent_id : leaf.id };
 }
 
-// A snapshot can also carry history or siblings. Only trust a continuous path
-// back to the interrupted message, without crossing another question.
-function recoveredBranch(snapshot: ConversationDetail, anchor: RecoveryAnchor) {
-  if (!anchor) return;
-  const ids = new Set<string>();
-  let row = activeLeaf(snapshot);
-  while (row && !ids.has(row.id)) {
-    ids.add(row.id);
-    const user = row.message.role === OpenAIMessageRole.USER;
-    if (
-      'messageId' in anchor
-        ? row.id === anchor.messageId
-        : user && row.attrs?.client_request_id === anchor.requestId
-    )
-      return ids;
-    if (user && !row.attrs?.tool_call?.decisions?.length) return;
-    row = snapshot.mapping[row.parent_id];
-  }
-}
-
-function needsToolResult(previous?: MessageDetail) {
+// Only a live background tool can precede the point where recovery started.
+function needsToolResult(
+  previous: MessageDetail | undefined,
+  pastAnchor: boolean
+) {
+  if (previous?.attrs?.tool_call?.in_streaming && isRunningTool(previous))
+    return true;
   return (
-    !previous ||
-    !isTerminalMessageStatus(previous.status) ||
-    (previous.status === MessageStatus.FAILED &&
-      previous.attrs?.error_code === 'stream_interrupted')
+    !pastAnchor &&
+    (!previous ||
+      !isTerminalMessageStatus(previous.status) ||
+      (previous.status === MessageStatus.FAILED &&
+        previous.attrs?.error_code === 'stream_interrupted'))
   );
 }
 
-// Completed rows on a history page omit operations and function arguments.
-// Fetch only the missing results from this recovery and their matching calls.
+// Walk the active turn once. A result precedes its call on this backward walk,
+// so only fetch arguments belonging to a tool we intend to consume.
+function recoveredTools(
+  previous: ConversationDetail,
+  snapshot: ConversationDetail,
+  anchor: RecoveryAnchor
+) {
+  if (!anchor) return;
+  const results = new Set<string>();
+  const details = new Set<string>();
+  const calls = new Set<string>();
+  const seen = new Set<string>();
+  let found = false;
+  let row = activeLeaf(snapshot);
+  while (row && !seen.has(row.id)) {
+    seen.add(row.id);
+    const { id, message, attrs } = row;
+    const old = previous.mapping[id];
+    if (
+      message.role === OpenAIMessageRole.TOOL &&
+      row.status === MessageStatus.SUCCESS &&
+      attrs?.tool_call?.status === ToolCallStatus.SUCCESS &&
+      needsToolResult(old, found)
+    ) {
+      results.add(id);
+      if (row.details_loaded === false) {
+        details.add(id);
+        if (message.tool_call_id) calls.add(message.tool_call_id);
+      }
+    }
+    for (const call of row.tool_call_summaries ?? []) {
+      if (
+        calls.delete(call.id) &&
+        row.details_loaded === false &&
+        !message.tool_calls?.length
+      )
+        details.add(id);
+    }
+    const user = message.role === OpenAIMessageRole.USER;
+    if (
+      'messageId' in anchor
+        ? id === anchor.messageId
+        : user && attrs?.client_request_id === anchor.requestId
+    )
+      found = true;
+    const turnId = attrs?.turn_id ?? old?.attrs?.turn_id;
+    if (
+      user &&
+      !attrs?.tool_call?.decisions?.length &&
+      (!turnId || turnId === id)
+    )
+      break;
+    row = snapshot.mapping[row.parent_id];
+  }
+  if (found) return { results, details };
+}
+
 export function missingToolDetails(
   previous: ConversationDetail,
   snapshot: ConversationDetail,
   anchor: RecoveryAnchor
 ) {
-  const branch = recoveredBranch(snapshot, anchor);
-  if (!branch) return [];
-  const ids = new Set<string>();
-  const calls = new Set<string>();
-  for (const id of branch) {
-    const row = snapshot.mapping[id];
-    const old = previous.mapping[id];
-    if (
-      row.message.role !== OpenAIMessageRole.TOOL ||
-      row.details_loaded !== false ||
-      row.status !== MessageStatus.SUCCESS ||
-      row.attrs?.tool_call?.status !== ToolCallStatus.SUCCESS ||
-      !needsToolResult(old)
-    )
-      continue;
-    ids.add(id);
-    if (row.message.tool_call_id) calls.add(row.message.tool_call_id);
-  }
-  // An approval may be the recovery boundary while its call is one row earlier.
-  let row = activeLeaf(snapshot);
-  const seen = new Set<string>();
-  while (calls.size && row && !seen.has(row.id)) {
-    seen.add(row.id);
-    if (
-      row.message.role === OpenAIMessageRole.USER &&
-      !row.attrs?.tool_call?.decisions?.length
-    )
-      break;
-    for (const call of row.tool_call_summaries ?? []) {
-      if (
-        calls.delete(call.id) &&
-        row.details_loaded === false &&
-        !row.message.tool_calls?.length
-      )
-        ids.add(row.id);
-    }
-    row = snapshot.mapping[row.parent_id];
-  }
-  return [...ids];
+  return [...(recoveredTools(previous, snapshot, anchor)?.details ?? [])];
 }
 
 // Recovery snapshots replace partial details, even when persistence has not
@@ -295,7 +308,7 @@ export function mergeRecoverySnapshot(
 ) {
   const merged = mergeHistoryPage(previous, snapshot, false, revisions);
   if (merged === previous) return previous;
-  const branch = recoveredBranch(snapshot, anchor);
+  const recovered = recoveredTools(previous, snapshot, anchor);
   for (const [id, message] of Object.entries(snapshot.mapping)) {
     if (!merged.mapping[id]) continue;
     const existing = previous.mapping[id];
@@ -333,9 +346,8 @@ export function mergeRecoverySnapshot(
         };
       row.attrs = { ...row.attrs, tool_call: { ...tool, ...live } };
     } else if (
-      branch?.has(id) &&
-      needsToolResult(existing) &&
-      tool?.status === ToolCallStatus.SUCCESS &&
+      recovered?.results.has(id) &&
+      tool &&
       (tool.operations?.length || row.details_loaded)
     ) {
       row.attrs = {

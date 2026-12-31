@@ -182,59 +182,45 @@ export function useSidebarEvents(namespaceId: string) {
         !options?.refreshingParents?.has(parentId) &&
         store.nodes[parentId]?.resourceType !== 'smart_folder'
       ) {
-        await handleRefreshResourceChildren(parentId);
+        await refreshParents([parentId]);
       }
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const loadChildren = (resourceId: string) =>
-      fetchChildren(
-        namespaceId,
-        resourceId,
-        getNodeResourceSort(useSidebarStore.getState(), resourceId),
-        {
-          params: getNodeChildrenParams(useSidebarStore.getState(), resourceId),
-        }
-      );
-
-    const handleRefreshResourceChildren = async (resourceId: string) => {
-      const children = await loadChildren(resourceId);
-      useSidebarStore.getState().refreshChildren(resourceId, children);
-    };
-
-    const refreshParents = async (parents: ReadonlySet<string>) => {
+    // A single refresh can supersede just one member of an older move.
+    const pending = new Map<string, Set<string>>();
+    const refreshParents = async (parents: Iterable<string>) => {
+      const request = new Set(parents);
+      const state = useSidebarStore.getState();
       const lists = await Promise.all(
-        [...parents].map(async id => ({
-          id,
-          children: await loadChildren(id).catch(() => undefined),
-        }))
+        Array.from(request, async id => {
+          pending.set(id, request);
+          const children = await fetchChildren(
+            namespaceId,
+            id,
+            getNodeResourceSort(state, id),
+            { params: getNodeChildrenParams(state, id) }
+          ).catch(() => undefined);
+          return { id, children };
+        })
       );
       const store = useSidebarStore.getState();
       if (store.namespaceId !== namespaceId) return;
 
-      // Let destinations reparent loaded subtrees before a source prunes them.
-      const sources = new Set<string>();
-      for (const { id, children } of lists) {
-        for (const child of children ?? []) {
-          const source = store.nodes[child.id]?.parentId;
-          if (source && source !== id) sources.add(source);
-        }
+      const current = lists.filter(({ id }) => pending.get(id) === request);
+      const listed = new Set<string>();
+      for (const { id, children } of current) {
+        pending.delete(id);
+        for (const child of children ?? []) listed.add(child.id);
       }
-      lists.sort(
-        (a, b) => Number(sources.has(a.id)) - Number(sources.has(b.id))
-      );
-      const incomplete = lists.some(
-        ({ id, children }) => !children || !store.nodes[id]
-      );
-      for (const { id, children } of lists) {
-        const parent = useSidebarStore.getState().nodes[id];
-        if (!parent || !children) continue;
-        // An unavailable destination may still own a missing child.
-        if (incomplete) {
-          const ids = new Set(children.map(child => child.id));
-          if (parent.children.some(child => !ids.has(child))) continue;
-        }
-        store.refreshChildren(id, children);
+      // A newer listing may arrive before the other half of a move.
+      const incomplete =
+        current.some(list => !list.children) || current.length < lists.length;
+      for (const { id, children } of current) {
+        if (!children) continue;
+        const preserveMissing =
+          incomplete || [...pending.values()].some(group => group.has(id));
+        store.refreshChildren(id, children, { listed, preserveMissing });
       }
     };
 
@@ -243,7 +229,7 @@ export function useSidebarEvents(namespaceId: string) {
       parentId?: string
     ) => {
       if (parentId) {
-        await handleRefreshResourceChildren(parentId);
+        await refreshParents([parentId]);
       }
       await locateSidebarResource(targetId, { behavior: 'smooth' });
 
@@ -288,7 +274,7 @@ export function useSidebarEvents(namespaceId: string) {
         'refresh_resource_children',
         (resourceId: string, options?: ResourceUpdateOptions) => {
           const parents = options?.refreshingParents;
-          if (!parents?.size) handleRefreshResourceChildren(resourceId);
+          if (!parents?.size) refreshParents([resourceId]);
           else if (resourceId === parents.values().next().value)
             refreshParents(parents);
         }
@@ -449,6 +435,7 @@ export function useSidebarEvents(namespaceId: string) {
     );
 
     return () => {
+      pending.clear();
       hooks.forEach(unsub => unsub());
     };
   }, [app, namespaceId, navigate, t]);

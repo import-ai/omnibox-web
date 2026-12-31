@@ -3,7 +3,12 @@ import { isSmartFolderChildResource } from '@/page/sidebar/components/smart-fold
 import type { ResourceSortOptions } from '@/service/resource';
 
 import { parseResourceSorts, type ResourceSorts } from '../resourceSort';
-import type { ManualDropIndicator, RootResource, SidebarSet } from '../types';
+import type {
+  ChildrenRefreshBatch,
+  ManualDropIndicator,
+  RootResource,
+  SidebarSet,
+} from '../types';
 import { initialDialogsState } from '../types';
 import {
   collapseEmptyNode,
@@ -183,17 +188,23 @@ export function buildBaseActions(set: SidebarSet) {
       });
     },
 
-    refreshChildren: (parentId: string, resources: Resource[]) => {
+    refreshChildren: (
+      parentId: string,
+      resources: Resource[],
+      batch?: ChildrenRefreshBatch
+    ) => {
       set(s => {
         const parent = s.nodes[parentId];
-        if (!parent) return;
+        if (!parent && !batch) return;
         const newIds = new Set(resources.map(r => (r as { id: string }).id));
         const deletedIds = new Set<string>();
-        const preserveMissing = s.ui[parentId]?.loading === true;
+        const preserveMissing =
+          batch?.preserveMissing || s.ui[parentId]?.loading === true;
 
-        for (const cid of parent.children) {
+        for (const cid of parent?.children ?? []) {
           if (!newIds.has(cid) && s.nodes[cid]?.parentId === parentId) {
-            if (preserveMissing) continue;
+            // Another listing in the same batch will reparent this subtree.
+            if (preserveMissing || batch?.listed.has(cid)) continue;
             const deleteRecursive = (id: string) => {
               const node = s.nodes[id];
               if (!node) return;
@@ -207,6 +218,7 @@ export function buildBaseActions(set: SidebarSet) {
 
         for (const res of resources) {
           if (!(res.id in s.nodes)) {
+            if (!parent) continue;
             s.nodes[res.id] = createNode(
               res,
               res.parent_id || parentId,
@@ -227,15 +239,18 @@ export function buildBaseActions(set: SidebarSet) {
                   collapseEmptyNode(s, oldParent.id);
                 }
                 n.parentId = parentId;
-                traverseDescendants(s.nodes, n.id, node => {
-                  node.spaceType = parent.spaceType;
-                });
+                const space = parent?.spaceType ?? res.space_type;
+                if (space && n.spaceType !== space)
+                  traverseDescendants(s.nodes, n.id, node => {
+                    node.spaceType = space;
+                  });
               }
               patchNodeFromResource(n, res);
             }
           }
         }
 
+        if (!parent) return;
         const listedIds = resources.map(r => (r as { id: string }).id);
         const preservedIds = preserveMissing
           ? parent.children.filter(
