@@ -381,6 +381,7 @@ export function AssistantMessage(props: IProps) {
       domList.push(
         <div key={'local_execution_' + toolCall.toolCallId} className="mb-3">
           <ToolCallExecution
+            placement={expandProcessDetails ? 'details' : 'inline'}
             toolCallId={toolCall.toolCallId}
             toolCallDone={isTerminalToolCallStatus(toolCall.status)}
           />

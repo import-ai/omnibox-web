@@ -36,6 +36,9 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/page/share/ShareChatOnlyContext', () => ({
   useShareChatOnly: () => mockChatOnly,
 }));
+jest.mock('@/page/localRuntime/ConversationExecutions', () => ({
+  ToolCallExecution: () => null,
+}));
 jest.mock('@/page/chat/messages/role/AssistantMessage', () => ({
   AssistantMessage: ({
     citations,

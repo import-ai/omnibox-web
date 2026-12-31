@@ -14,6 +14,8 @@ type MessageDisplayItem =
       message: MessageDetail;
       /** Pro turns render only the answer, without its reasoning or tool UI. */
       suppressProcessUi?: boolean;
+      /** Answer rows can own a pending call without a separate process row. */
+      latestTurn?: boolean;
       stoppedAnswer?: boolean;
     }
   | {
@@ -442,6 +444,7 @@ function pushPhasedItems(
         type: 'message',
         message: answer,
         suppressProcessUi: true,
+        latestTurn,
         ...(isStoppedMessage(answer) && !answer.message.content?.trim()
           ? { stoppedAnswer: true }
           : {}),
@@ -523,7 +526,12 @@ function pushHiddenProcessItems(
         });
       }
       flush();
-      result.push({ type: 'message', message, suppressProcessUi: true });
+      result.push({
+        type: 'message',
+        message,
+        suppressProcessUi: true,
+        latestTurn,
+      });
       continue;
     }
     if (isPinnedMessage(message)) {
