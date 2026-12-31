@@ -27,6 +27,7 @@ import useTheme from '@/hooks/useTheme.ts';
 import Save from '@/page/chat/components/SaveMain';
 import { Citation, MessageStatus } from '@/page/chat/core/types/chatResponse';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
+import { AnswerFeedbackButtons } from '@/page/chat/messages/AnswerFeedbackButtons';
 import { withoutMarkdownImages } from '@/page/chat/messages/chatImageMarkdown';
 import { ChatMarkdownImage } from '@/page/chat/messages/ChatMarkdownImage';
 import {
@@ -213,10 +214,10 @@ export function CitationMarkdown(props: IProps) {
       )}
       {showActions && (
         <div
-          className={`flex items-center gap-1 ml-[-6px] ${replacedContent ? 'mt-[-10px]' : ''} ${
+          className={`flex flex-wrap items-center gap-1 ml-[-6px] ${replacedContent ? 'mt-[-10px]' : ''} ${
             isLastMessage
               ? ''
-              : 'transition-opacity duration-300 group-hover:duration-75 group-hover:opacity-100 opacity-0'
+              : 'transition-opacity duration-300 group-hover:duration-75 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 opacity-0'
           }`}
         >
           {hasSiblings && (
@@ -273,6 +274,9 @@ export function CitationMarkdown(props: IProps) {
               <Copy content={copyContent} trackName="chat_message_copy" />
               <Save conversation={conversation} content={copyContent} />
             </>
+          )}
+          {!stoppedAnswer && status === MessageStatus.SUCCESS && (
+            <AnswerFeedbackButtons messageId={messageId} />
           )}
           {showContentActions && onShare && (
             <Tooltip>

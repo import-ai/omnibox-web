@@ -265,12 +265,112 @@ test('uses the SDK observer for all fourteen controls and links clicks to the vi
     task.dataset.taskModule = 'tasks';
     await rescan();
     expect(exposures().at(-1)?.properties.task_module).toBe('tasks');
+
+    const toolbar = document.createElement('div');
+    toolbar.dataset.businessConversation = 'chat';
+    toolbar.style.opacity = '0';
+    const pair = document.createElement('div');
+    pair.dataset.businessTarget = 'answer_feedback_entry';
+    pair.dataset.feedbackMessage = 'answer';
+    toolbar.append(pair);
+    document.body.append(toolbar);
+    hit = pair;
+    await rescan();
+    expect(pair.dataset.exposureId).toBeUndefined();
+    toolbar.style.opacity = '1';
+    toolbar.dispatchEvent(
+      Object.assign(new Event('transitionend'), { propertyName: 'opacity' })
+    );
+    expect(pair.dataset.exposureId).toBeTruthy();
+    pair.click();
+    pair.click();
+    const feedback = sent.filter(
+      e => e.properties.element_id === 'answer_feedback_entry'
+    );
+    expect(feedback).toHaveLength(1);
+    expect(feedback[0].properties).toMatchObject({
+      exposure_id: pair.dataset.exposureId,
+      chat_id: 'chat',
+      message_id: 'answer',
+    });
   } finally {
     await act(async () => stop?.());
     act(() => roots.forEach(root => root.unmount()));
     document.body.replaceChildren();
+    window.dispatchEvent(new Event('product-view-leaving'));
     jest.clearAllTimers();
     jest.useRealTimers();
     jest.restoreAllMocks();
+  }
+});
+
+test('retries covered feedback on scroll without another intersection', async () => {
+  jest.useFakeTimers();
+  const original = window.IntersectionObserver;
+  const hit = document.elementFromPoint;
+  let intersect!: IntersectionObserverCallback;
+  window.IntersectionObserver = class {
+    constructor(callback: IntersectionObserverCallback) {
+      intersect = callback;
+    }
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  const toolbar = document.createElement('div');
+  toolbar.dataset.businessConversation = 'chat';
+  const pair = document.createElement('div');
+  pair.dataset.businessTarget = 'answer_feedback_entry';
+  pair.dataset.feedbackMessage = 'next';
+  pair.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 80, bottom: 32 }) as DOMRect;
+  toolbar.append(pair);
+  document.body.append(toolbar);
+  document.elementFromPoint = () => toolbar;
+  jest.mocked(posthog.capture).mockClear();
+  const stop = observeBusinessSurfaces();
+  try {
+    intersect(
+      [
+        {
+          target: pair,
+          isIntersecting: true,
+          boundingClientRect: pair.getBoundingClientRect(),
+          intersectionRect: pair.getBoundingClientRect(),
+          intersectionRatio: 0.5,
+          rootBounds: null,
+          time: performance.now(),
+        },
+      ],
+      {} as IntersectionObserver
+    );
+    expect(pair.dataset.exposureId).toBeUndefined();
+    document.elementFromPoint = () => pair;
+    toolbar.dispatchEvent(new Event('scroll'));
+    jest.advanceTimersByTime(40);
+    expect(pair.dataset.exposureId).toBeTruthy();
+    toolbar.dispatchEvent(new Event('scroll'));
+    jest.advanceTimersByTime(40);
+    expect(
+      jest
+        .mocked(posthog.capture)
+        .mock.calls.filter(([event]) => event === '$element_viewed')
+    ).toHaveLength(1);
+
+    const previous = pair.dataset.exposureId;
+    document.elementFromPoint = () => toolbar;
+    pair.dataset.feedbackMessage = 'another-answer';
+    await jest.advanceTimersByTimeAsync(40);
+    expect(pair.dataset.exposureId).toBeUndefined();
+    document.elementFromPoint = () => pair;
+    toolbar.dispatchEvent(new Event('scroll'));
+    jest.advanceTimersByTime(40);
+    expect(pair.dataset.exposureId).toBeTruthy();
+    expect(pair.dataset.exposureId).not.toBe(previous);
+  } finally {
+    stop();
+    toolbar.remove();
+    window.IntersectionObserver = original;
+    document.elementFromPoint = hit;
+    jest.useRealTimers();
   }
 });

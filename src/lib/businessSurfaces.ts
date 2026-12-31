@@ -56,6 +56,16 @@ export function observeBusinessSurfaces() {
   function describe(el: HTMLElement) {
     const target = el.dataset.businessTarget;
     if (target === 'ai_composer') return;
+    if (target === 'answer_feedback_entry') {
+      const chat_id = el.closest<HTMLElement>('[data-business-conversation]')
+        ?.dataset.businessConversation;
+      const message_id = el.dataset.feedbackMessage;
+      if (!chat_id || !message_id) return;
+      return {
+        elementId: 'answer_feedback_entry' as const,
+        props: { chat_id, message_id },
+      };
+    }
     if (target === 'referral_task')
       return {
         elementId: 'referral_task' as const,
@@ -87,24 +97,37 @@ export function observeBusinessSurfaces() {
   function exposure(el: HTMLElement) {
     const info = describe(el),
       id = posthog.getPageViewId();
-    if (!id || !info || !currentProductPage() || !businessElementVisible(el))
+    if (!id || !info || !currentProductPage()) return;
+    const feedback = info.elementId === 'answer_feedback_entry';
+    const key = JSON.stringify(info.props);
+    if (feedback && el.dataset.exposureId) {
+      if (view === id && seen.get(key) === el.dataset.exposureId) return;
+      delete el.dataset.exposureId;
+    }
+    if (!businessElementVisible(el)) return;
+    // Historical toolbars are hit-testable even at opacity zero.
+    if (
+      feedback &&
+      el.parentElement &&
+      getComputedStyle(el.parentElement).opacity === '0'
+    )
       return;
     if (view !== id) {
       seen.clear();
       view = id;
     }
-    const key = JSON.stringify(info.props);
     if (info.elementId === 'assistant_surface') {
       if (presentations.get(el) === key) return;
       presentations.set(el, key);
     } else if (seen.has(key)) {
-      if (info.elementId === 'referral_task')
+      if (feedback || info.elementId === 'referral_task')
         el.dataset.exposureId = seen.get(key);
       return seen.get(key);
     }
     const exposure_id = uuid();
     seen.set(key, exposure_id);
-    if (info.elementId === 'referral_task') el.dataset.exposureId = exposure_id;
+    if (feedback || info.elementId === 'referral_task')
+      el.dataset.exposureId = exposure_id;
     const viewed = captureBusiness('$element_viewed', {
       ...elementProperties(info.elementId),
       ...info.props,
@@ -115,14 +138,23 @@ export function observeBusinessSurfaces() {
     return exposure_id;
   }
   const watched = new Set<HTMLElement>();
+  const intersectingFeedback = new Set<HTMLElement>();
   const observer = new IntersectionObserver(entries => {
-    for (const entry of entries)
-      if (entry.isIntersecting) exposure(entry.target as HTMLElement);
+    for (const entry of entries) {
+      const el = entry.target as HTMLElement;
+      if (!entry.isIntersecting) {
+        intersectingFeedback.delete(el);
+        continue;
+      }
+      if (el.dataset.feedbackMessage) intersectingFeedback.add(el);
+      exposure(el);
+    }
   });
   function scan() {
     for (const node of watched)
       if (!node.isConnected || !node.matches(selector)) {
         watched.delete(node);
+        intersectingFeedback.delete(node);
         observer.unobserve(node);
         presentations.delete(node);
       }
@@ -183,6 +215,7 @@ export function observeBusinessSurfaces() {
       'data-campaign-version',
       'data-code-type',
       'data-business-conversation',
+      'data-feedback-message',
       'aria-hidden',
       'inert',
     ],
@@ -192,8 +225,32 @@ export function observeBusinessSurfaces() {
   window.addEventListener('product-view-captured', schedule, { signal });
   document.addEventListener('visibilitychange', schedule, { signal });
   window.addEventListener('focus', schedule, { signal });
+  document.addEventListener(
+    'transitionend',
+    event => {
+      if (
+        event.propertyName !== 'opacity' ||
+        !(event.target instanceof HTMLElement)
+      )
+        return;
+      const pair = event.target.querySelector<HTMLElement>(
+        ':scope > [data-feedback-message]'
+      );
+      if (pair) exposure(pair);
+    },
+    { signal, capture: true }
+  );
+  // Scrolling past the composer can uncover a pair without crossing another
+  // intersection threshold. Only revisit pairs still waiting for a hit.
+  let retryFrame = 0;
   const retryBlocked = () => {
     if (hasPendingWebExposures()) schedule();
+    else if (intersectingFeedback.size && !retryFrame && !frame)
+      retryFrame = requestAnimationFrame(() => {
+        retryFrame = 0;
+        for (const el of intersectingFeedback)
+          if (!el.dataset.exposureId) exposure(el);
+      });
   };
   for (const type of ['scroll', 'transitionend', 'animationend'])
     document.addEventListener(type, retryBlocked, { signal, capture: true });
@@ -201,6 +258,12 @@ export function observeBusinessSurfaces() {
   document.addEventListener(
     'click',
     event => {
+      if (event.target instanceof Element) {
+        const pair = event.target.closest<HTMLElement>(
+          '[data-feedback-message]'
+        );
+        if (pair) exposure(pair);
+      }
       const el =
         event.target instanceof Element
           ? event.target.closest<HTMLElement>('[data-business-entry]')
@@ -219,5 +282,6 @@ export function observeBusinessSurfaces() {
     mutations.disconnect();
     observer.disconnect();
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(retryFrame);
   };
 }

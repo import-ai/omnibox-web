@@ -21,7 +21,11 @@ import type {
 } from '@/page/chat/core/types/conversation';
 
 import { getCurrentUserId } from './conversationCache';
-import { mergeHistoryPage, mergeMessageTiming } from './conversationHistory';
+import {
+  mergeFeedback,
+  mergeHistoryPage,
+  mergeMessageTiming,
+} from './conversationHistory';
 
 export interface LatestMessage {
   id: string;
@@ -201,6 +205,7 @@ export default function useConversationHistory(
                 mapping[id] = {
                   ...existing,
                   ...message,
+                  feedback: mergeFeedback(existing, message),
                   attrs: mergeAnswerTimingAttrs(existing.attrs, message.attrs),
                   status:
                     isTerminalMessageStatus(existing.status) &&

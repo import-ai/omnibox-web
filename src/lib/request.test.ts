@@ -99,6 +99,39 @@ it('preserves existing ordinary-page invalid-token navigation', async () => {
   expect(window.location.href).toBe('/user/login');
 });
 
+it.each(['INVALID_TOKEN', 'TOKEN_EXPIRED'])(
+  'keeps a newer login when the previous token returns %s',
+  async code => {
+    localStorage.setItem('token', 'previous');
+    try {
+      const result = http.put(
+        '/feedback',
+        {},
+        {
+          mute: true,
+          adapter: async config => {
+            localStorage.setItem('token', 'current');
+            throw {
+              config,
+              status: 401,
+              response: { status: 401, data: { code } },
+            };
+          },
+        }
+      );
+      await expect(result).rejects.toMatchObject({ status: 401 });
+      jest.runAllTimers();
+      expect(removeGlobalCredential).not.toHaveBeenCalled();
+      expect(window.location.href).toBe(oauth);
+
+      await rejectRequest('/feedback', 401, code, { mute: true });
+      expect(removeGlobalCredential).toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem('token');
+    }
+  }
+);
+
 it('lets the caller handle an auth error on a public page', async () => {
   Object.assign(window.location, {
     pathname: '/s/share-1',

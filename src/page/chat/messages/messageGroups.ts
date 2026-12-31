@@ -549,6 +549,52 @@ function pushHiddenProcessItems(
   flush();
 }
 
+export function completedFeedbackAnswers(
+  messages: MessageDetail[],
+  generating: boolean
+) {
+  const turns = splitTurns(messages);
+  const answers: MessageDetail[] = [];
+  for (const turn of turns) {
+    const newest = [...turn].reverse();
+    const last = newest.find(isResponseMessage);
+    if (
+      !last ||
+      isStoppedMessage(last) ||
+      findTerminalFailure(turn, newest, last)
+    )
+      continue;
+    const answer = turn.some(isPhasedMessage)
+      ? newest.find(isAnswerPhase)
+      : newest.find(isAnswerCandidate);
+    if (
+      !answer ||
+      !answer.message.content?.trim() ||
+      answer.attrs?.client_request_id === answer.id ||
+      answer.status !== MessageStatus.SUCCESS ||
+      isStoppedMessage(answer) ||
+      answer.attrs?.stopped_before_output ||
+      answer.attrs?.compact ||
+      hasToolCalls(answer) ||
+      answer.attrs?.tool_call?.interrupts?.length ||
+      answer.attrs?.error_message ||
+      answer.attrs?.error_code ||
+      turn
+        .slice(turn.indexOf(answer) + 1)
+        .some(m => isResponseMessage(m) && !m.attrs?.compact)
+    )
+      continue;
+    const timing = answer.attrs?.answer_timing;
+    if (timing && timing.status !== 'complete') continue;
+    // Private history already confirms legacy answers. For a new stream
+    // without timing, wait for the turn to settle before asking the server.
+    if (!timing && !answer.feedback && generating && turn === turns.at(-1))
+      continue;
+    answers.push(answer);
+  }
+  return answers;
+}
+
 export function buildMessageDisplayItems(
   messages: MessageDetail[]
 ): MessageDisplayItem[] {

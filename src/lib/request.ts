@@ -108,8 +108,15 @@ window.addEventListener('unhandledrejection', event => {
   }
 });
 
+function assertTraceScope(config?: RequestConfig) {
+  if (config?.traceScopeValid?.() === false) {
+    throw new axios.CanceledError('Trace scope changed');
+  }
+}
+
 request.interceptors.request.use(
   config => {
+    assertTraceScope(config);
     // Axios has normalized the header names and merged per-request overrides.
     const url = config.url ?? '';
     const external =
@@ -155,9 +162,6 @@ request.interceptors.request.use(
     if (!config.headers['Content-Type']) {
       config.headers['Content-Type'] = 'application/json';
     }
-    if ((config as RequestConfig).traceScopeValid?.() === false) {
-      throw new axios.CanceledError('Trace scope changed');
-    }
     const write = resourceWrite(
       (config.method ?? 'get').toUpperCase(),
       config.url ?? '',
@@ -181,7 +185,10 @@ request.interceptors.request.use(
   }
 );
 
-function handleTokenError(redirect: boolean) {
+function handleTokenError(redirect: boolean, config: RequestConfig) {
+  // Another tab may have signed in again, even as the same user.
+  const token = localStorage.getItem('token');
+  if (token && config.headers?.Authorization !== `Bearer ${token}`) return;
   const returnTo = window.location.href;
   const preserveRedirect =
     redirect ||
@@ -200,6 +207,7 @@ function handleTokenError(redirect: boolean) {
 
 request.interceptors.response.use(
   (response: AxiosResponse) => {
+    assertTraceScope(response.config);
     const history =
       response.config.method === 'get' &&
       /^\/(?:namespaces|shares)\/[^/]+\/conversations\/([^/]+)\/messages$/.exec(
@@ -216,6 +224,7 @@ request.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError) => {
+    assertTraceScope(error.config ?? error.response?.config);
     endAtomicRequest(
       error.config,
       axios.isCancel(error)
@@ -235,7 +244,7 @@ request.interceptors.response.use(
     ) {
       return Promise.reject(error);
     }
-    const config = (err.config as RequestConfig) || {};
+    const config = (err.config ?? err.response?.config ?? {}) as RequestConfig;
     const skipAuthRedirect = config.skipAuthRedirect === true;
     // @ts-ignore
     const errorCode: string = (err.response?.data?.code || '').toLowerCase();
@@ -289,15 +298,15 @@ request.interceptors.response.use(
         !skipAuthRedirect &&
         !isOnboardingAuthPath(window.location.pathname)
       ) {
-        handleTokenError(false);
+        handleTokenError(false, config);
       }
       toast.error(errorMessage, { position: 'bottom-right' });
     }
     if (!skipAuthRedirect) {
       if (errorCode === 'token_expired') {
-        handleTokenError(true);
+        handleTokenError(true, config);
       } else if (errorCode === 'invalid_token') {
-        handleTokenError(false);
+        handleTokenError(false, config);
       }
     }
     return Promise.reject(error);

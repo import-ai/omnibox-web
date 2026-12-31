@@ -5,6 +5,8 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import type { AxiosAdapter } from 'axios';
 import posthog from 'posthog-js';
 
+import { removeGlobalCredential } from '@/page/user/util';
+
 import request, { http } from './request';
 import { requestErrorEventId } from './requestErrorEvent';
 import { createStreamTransport } from './streamTransport';
@@ -97,6 +99,34 @@ it('records write requests with their route, status and parent click', async () 
   expect(typeof ended()[0].duration_ms).toBe('number');
 });
 
+it.each([201, 401])(
+  'ignores a late feedback response (%i) after an account switch',
+  async status => {
+    let user = 'A';
+    const result = http.put(
+      '/namespaces/n/conversations/c/messages/m/feedback',
+      { state: 'like' },
+      {
+        mute: true,
+        traceScopeValid: () => user === 'A',
+        adapter: async config => {
+          user = 'B';
+          if (status === 401) {
+            return Promise.reject({
+              config,
+              response: { status, data: { code: 'invalid_token' } },
+            });
+          }
+          return ok(config);
+        },
+      }
+    );
+    await expect(result).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+    expect(removeGlobalCredential).not.toHaveBeenCalled();
+    expect(ended()).toHaveLength(0);
+  }
+);
+
 it('records stream requests once they end', async () => {
   const encoder = new TextEncoder();
   globalThis.fetch = jest.fn().mockResolvedValue({
@@ -163,4 +193,37 @@ it('finds the request event behind an error, also when it was wrapped', async ()
   ).toBe('request-1');
   expect(requestErrorEventId(new Error('other'))).toBeUndefined();
   expect(requestErrorEventId(undefined)).toBeUndefined();
+});
+
+it('links each feedback write to its click and excludes confirmation reads', async () => {
+  const base = '/namespaces/space/conversations/chat/messages';
+  const eventId = '01941f66-f431-7362-a36e-72a2241ea6df';
+  const exposureId = '64f546c3-714a-4533-a402-2fe647c5ca99';
+  await http.put(
+    base + '/answer/feedback',
+    { state: 'like', operation_id: 'one' },
+    {
+      params: { expected_revision: 0 },
+      posthogEventId: eventId,
+      headers: {
+        'X-Client-Version': '41f6ac210',
+        'X-PostHog-Exposure-Id': exposureId,
+      },
+      adapter: async config => {
+        expect(config.headers.get('x-client-platform')).toBe('web');
+        expect(config.headers.get('x-client-version')).toBe('41f6ac210');
+        expect(config.headers.get('x-posthog-event-id')).toBe(eventId);
+        expect(config.headers.get('x-posthog-exposure-id')).toBe(exposureId);
+        return ok(config);
+      },
+    }
+  );
+  await http.get(base + '/details', { params: { ids: 'answer' }, adapter: ok });
+  expect(ended()).toHaveLength(1);
+  expect(ended()[0]).toMatchObject({
+    http_request_method: 'PUT',
+    http_route: '/namespaces/:id/conversations/:id/messages/:id/feedback',
+    parent_event_id: eventId,
+    outcome: 'ok',
+  });
 });

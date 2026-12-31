@@ -1,3 +1,4 @@
+export const WEB_BUILD_VERSION = import.meta.env.VITE_APP_VERSION;
 export const API_BASE_URL = '/api/v1';
 export const VDITOR_CDN: string = '/assets/vditor';
 export const ALLOW_FILE_EXTENSIONS =
