@@ -1,12 +1,15 @@
 import { defaultFilter } from 'cmdk';
 import { Loader2, Plus } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
-import { useCallback, useEffect, useState } from 'react';
+import { type SyntheticEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/Button';
-import MultipleSelector, { Option } from '@/components/multiple-selector';
+import MultipleSelector, {
+  type MultipleSelectorRef,
+  type Option,
+} from '@/components/multiple-selector';
 import { SettingPageButton } from '@/components/omnibox/SettingPageButton';
 import { Popover, PopoverAnchor } from '@/components/ui/Popover';
 import { Member } from '@/interface';
@@ -15,28 +18,13 @@ import { http } from '@/lib/request';
 
 import { memberRecipientLabel } from './memberDisplay';
 
-const memberOptionListClassName = [
-  'max-h-[min(18rem,max(0px,calc(var(--radix-popper-available-height)-4.25rem)))]',
-  'scrollbar-thin-visible overscroll-contain pr-1',
-].join(' ');
-
-function keepMemberListScroll(event: WheelEvent) {
-  const content = event.currentTarget;
-  if (!(content instanceof HTMLElement) || !event.deltaY) {
-    return;
-  }
-  const list = content.querySelector('[data-slot="command-list"]');
-  if (
-    !(list instanceof HTMLElement) ||
-    !(event.target instanceof Node) ||
-    !list.contains(event.target)
-  ) {
-    return;
-  }
-  const atStart = list.scrollTop <= 0;
-  const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
-  const scrollingDown = event.deltaY > 0;
-  if ((scrollingDown && !atEnd) || (!scrollingDown && !atStart)) {
+function keepMemberPickerScroll(event: SyntheticEvent) {
+  // The parent dialog locks scrolling outside its DOM tree, including this portal.
+  if (!(event.target instanceof Element)) return;
+  const region = event.target.closest(
+    '[data-slot="command-list"], [data-slot="selected-options"]'
+  );
+  if (region && region.scrollHeight > region.clientHeight) {
     event.stopPropagation();
   }
 }
@@ -52,17 +40,7 @@ export default function AddMember(props: AddMemberProps) {
   const { data, namespace_id, group_id, refetch } = props;
   const { t } = useTranslation();
   const [open, onOpen] = useState(false);
-  const [contentEl, setContentEl] = useState<HTMLElement | null>(null);
-  const setContent = useCallback((node: HTMLElement | null) => {
-    setContentEl(current => (current === node ? current : node));
-  }, []);
-  useEffect(() => {
-    if (!contentEl) {
-      return;
-    }
-    contentEl.addEventListener('wheel', keepMemberListScroll);
-    return () => contentEl.removeEventListener('wheel', keepMemberListScroll);
-  }, [contentEl]);
+  const selectorRef = useRef<MultipleSelectorRef>(null);
   const [loading, onLoading] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [value, onChange] = useState<Array<Option>>([]);
@@ -152,7 +130,14 @@ export default function AddMember(props: AddMemberProps) {
             invite_count: value.filter(v => isEmail(v.value)).length,
           })}
           data-dialog-params={JSON.stringify({ group_id })}
-          ref={setContent}
+          onWheel={keepMemberPickerScroll}
+          onTouchMove={keepMemberPickerScroll}
+          onOpenAutoFocus={event => {
+            const input = selectorRef.current?.input;
+            if (!input) return;
+            event.preventDefault();
+            input.focus({ preventScroll: true });
+          }}
           side="bottom"
           align="start"
           sideOffset={4}
@@ -161,6 +146,8 @@ export default function AddMember(props: AddMemberProps) {
           className="z-50 w-[85vw] max-w-[360px] rounded-md border-none bg-popover p-0 shadow-none outline-hidden"
         >
           <MultipleSelector
+            ref={selectorRef}
+            inlineList
             value={value}
             removeTrackName="settings_member_remove"
             clearTrackName="settings_member_delete"
@@ -171,8 +158,14 @@ export default function AddMember(props: AddMemberProps) {
               onChange(next);
             }}
             inputValue={inputValue}
-            listClassName={memberOptionListClassName}
-            commandProps={{ shouldFilter: false }}
+            emptyIndicator={t('manage.no_results')}
+            listClassName="scrollbar-thin-visible min-h-11 overscroll-contain pr-1"
+            commandProps={{
+              shouldFilter: false,
+              // Allow up to 6rem of badges, the input and one result before Radix flips.
+              className:
+                'max-h-[max(12rem,var(--radix-popover-content-available-height))]',
+            }}
             options={data
               .map(item => ({
                 label: memberRecipientLabel(item),

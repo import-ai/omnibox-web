@@ -67,6 +67,8 @@ interface MultipleSelectorProps {
   badgeClassName?: string;
   /** Classes for the options list. */
   listClassName?: string;
+  /** Keep the list in the layout while the enclosing popover is open. */
+  inlineList?: boolean;
   /**
    * First item selected is a default behavior by cmdk. That is why the default is true.
    * This is a workaround solution by add a dummy item.
@@ -216,6 +218,7 @@ const MultipleSelector = React.forwardRef<
       className,
       badgeClassName,
       listClassName,
+      inlineList = false,
       selectFirstItem = true,
       onCreate,
       creatable = false,
@@ -234,7 +237,8 @@ const MultipleSelector = React.forwardRef<
     ref: React.Ref<MultipleSelectorRef>
   ) => {
     const inputRef = React.useRef<HTMLInputElement>(null);
-    const [open, setOpen] = React.useState(false);
+    const [dropdownOpen, setDropdownOpen] = React.useState(false);
+    const open = inlineList || dropdownOpen;
     const [onScrollbar, setOnScrollbar] = React.useState(false);
     const [isLoading, setIsLoading] = React.useState(false);
     const dropdownRef = React.useRef<HTMLDivElement>(null); // Added this
@@ -265,7 +269,7 @@ const MultipleSelector = React.forwardRef<
         inputRef.current &&
         !inputRef.current.contains(event.target as Node)
       ) {
-        setOpen(false);
+        setDropdownOpen(false);
         inputRef.current.blur();
       }
     };
@@ -302,19 +306,15 @@ const MultipleSelector = React.forwardRef<
     );
 
     useEffect(() => {
-      if (open) {
-        document.addEventListener('mousedown', handleClickOutside);
-        document.addEventListener('touchend', handleClickOutside);
-      } else {
-        document.removeEventListener('mousedown', handleClickOutside);
-        document.removeEventListener('touchend', handleClickOutside);
-      }
+      if (inlineList || !open) return;
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('touchend', handleClickOutside);
 
       return () => {
         document.removeEventListener('mousedown', handleClickOutside);
         document.removeEventListener('touchend', handleClickOutside);
       };
-    }, [open]);
+    }, [inlineList, open]);
 
     useEffect(() => {
       if (value) {
@@ -466,13 +466,13 @@ const MultipleSelector = React.forwardRef<
       inputOnValueChange?.(nextValue);
     };
     const handleInputBlur = (event: React.FocusEvent<HTMLInputElement>) => {
-      if (!onScrollbar) {
-        setOpen(false);
+      if (!inlineList && !onScrollbar) {
+        setDropdownOpen(false);
       }
       inputProps?.onBlur?.(event);
     };
     const handleInputFocus = (event: React.FocusEvent<HTMLInputElement>) => {
-      setOpen(true);
+      if (!inlineList) setDropdownOpen(true);
       inputProps?.onFocus?.(event);
     };
     const handleInputPointerDown = (
@@ -511,6 +511,50 @@ const MultipleSelector = React.forwardRef<
       return undefined;
     }, [creatable, commandProps?.filter]);
 
+    const badges = selected.map(option => {
+      return (
+        <Badge
+          key={option.value}
+          className={cn(
+            'py-1 data-disabled:bg-muted-foreground data-disabled:text-muted data-disabled:hover:bg-muted-foreground',
+            'data-fixed:bg-muted-foreground data-fixed:text-muted data-fixed:hover:bg-muted-foreground',
+            inlineList && 'max-w-full',
+            badgeClassName
+          )}
+          data-fixed={option.fixed}
+          data-disabled={disabled || undefined}
+        >
+          {inlineList ? (
+            <span className="truncate">{option.label}</span>
+          ) : (
+            option.label
+          )}
+          <button
+            type="button"
+            className={cn(
+              'ml-1 rounded-full outline-hidden ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2',
+              (disabled || option.fixed) && 'hidden'
+            )}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                handleUnselect(option);
+              }
+            }}
+            onMouseDown={e => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={() => {
+              if (removeTrackName) trackButtonClick(removeTrackName);
+              handleUnselect(option);
+            }}
+          >
+            <X className="h-3 w-3 text-muted-foreground hover:text-foreground" />
+          </button>
+        </Badge>
+      );
+    });
+
     return (
       <Command
         ref={dropdownRef}
@@ -533,6 +577,7 @@ const MultipleSelector = React.forwardRef<
         <div
           className={cn(
             'min-h-10 px-1 py-1 rounded-md border border-input text-base ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 md:text-sm',
+            inlineList && 'shrink-0',
             {
               'cursor-text': !disabled && selected.length !== 0,
             },
@@ -540,53 +585,47 @@ const MultipleSelector = React.forwardRef<
           )}
           onMouseDown={event => {
             if (disabled || event.target === inputRef.current) return;
+            if (inlineList) {
+              if (event.button !== 0) return;
+              if (
+                event.target instanceof Element &&
+                event.target.closest('button')
+              ) {
+                return;
+              }
+              event.preventDefault();
+            }
             inputRef?.current?.focus();
+          }}
+          onKeyDown={event => {
+            // Keep cmdk from treating button activation as a list selection.
+            if (
+              inlineList &&
+              event.key !== 'Escape' &&
+              event.key !== 'Tab' &&
+              event.target instanceof HTMLButtonElement
+            ) {
+              event.stopPropagation();
+            }
           }}
         >
           <div
             className={cn(
-              'relative flex flex-wrap gap-1',
+              'relative flex gap-1',
+              inlineList ? 'flex-col' : 'flex-wrap',
               afterAddon && 'pr-11'
             )}
           >
-            {selected.map(option => {
-              return (
-                <Badge
-                  key={option.value}
-                  className={cn(
-                    'py-1 data-disabled:bg-muted-foreground data-disabled:text-muted data-disabled:hover:bg-muted-foreground',
-                    'data-fixed:bg-muted-foreground data-fixed:text-muted data-fixed:hover:bg-muted-foreground',
-                    badgeClassName
-                  )}
-                  data-fixed={option.fixed}
-                  data-disabled={disabled || undefined}
-                >
-                  {option.label}
-                  <button
-                    type="button"
-                    className={cn(
-                      'ml-1 rounded-full outline-hidden ring-offset-background focus:ring-2 focus:ring-ring focus:ring-offset-2',
-                      (disabled || option.fixed) && 'hidden'
-                    )}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        handleUnselect(option);
-                      }
-                    }}
-                    onMouseDown={e => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onClick={() => {
-                      if (removeTrackName) trackButtonClick(removeTrackName);
-                      handleUnselect(option);
-                    }}
-                  >
-                    <X className="h-3 w-3 text-muted-foreground hover:text-foreground" />
-                  </button>
-                </Badge>
-              );
-            })}
+            {inlineList && badges.length > 0 ? (
+              <div
+                data-slot="selected-options"
+                className="flex max-h-24 flex-wrap gap-1 overflow-y-auto overscroll-contain"
+              >
+                {badges}
+              </div>
+            ) : (
+              badges
+            )}
             {/* Avoid having the "Search" Icon */}
             {nativeInput ? (
               <>
@@ -672,12 +711,13 @@ const MultipleSelector = React.forwardRef<
             {afterAddon}
           </div>
         </div>
-        <div className="relative">
+        <div className={inlineList ? 'contents' : 'relative'}>
           {open && (
             <CommandList
               ref={handleListRef}
               className={cn(
-                'absolute top-1 z-10 w-full rounded-md border bg-popover text-popover-foreground shadow-md outline-hidden animate-in',
+                'w-full rounded-md border bg-popover text-popover-foreground shadow-md outline-hidden animate-in',
+                inlineList ? 'mt-1' : 'absolute top-1 z-10',
                 listClassName
               )}
               onMouseLeave={() => {
