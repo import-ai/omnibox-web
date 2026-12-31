@@ -1,7 +1,7 @@
 import { defaultFilter } from 'cmdk';
 import { Loader2, Plus } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
-import { type SyntheticEvent, useRef, useState } from 'react';
+import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -33,7 +33,7 @@ interface AddMemberProps {
   group_id: string;
   namespace_id: string;
   data: Array<Member>;
-  refetch: () => void;
+  refetch: (added?: Member[]) => void;
 }
 
 export default function AddMember(props: AddMemberProps) {
@@ -44,6 +44,16 @@ export default function AddMember(props: AddMemberProps) {
   const [loading, onLoading] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [value, onChange] = useState<Array<Option>>([]);
+  useEffect(() => {
+    onChange(current => {
+      if (!current.length) return current;
+      const candidates = new Set(data.map(member => member.user_id));
+      return current.filter(
+        item => isEmail(item.value) || candidates.has(item.value)
+      );
+    });
+  }, [data]);
+
   const handleAddMember = () => {
     const inviteUsers: Array<string> = [];
     const memberUsers: Array<string> = [];
@@ -72,16 +82,21 @@ export default function AddMember(props: AddMemberProps) {
     }
     if (memberUsers.length > 0) {
       actions.push(
-        http.post(`/namespaces/${namespace_id}/groups/${group_id}/users`, {
-          userIds: memberUsers,
-        })
+        http
+          .post(`/namespaces/${namespace_id}/groups/${group_id}/users`, {
+            userIds: memberUsers,
+          })
+          .then(() => {
+            const added = new Set(memberUsers);
+            refetch(data.filter(member => added.has(member.user_id)));
+          })
       );
     }
     onLoading(true);
     Promise.all(actions)
       .then(() => {
         onOpen(false);
-        refetch();
+        if (!memberUsers.length) refetch();
         onChange([]);
         inviteUsers.length > 0 &&
           toast.success(t('share.permissions.invite_success'), {

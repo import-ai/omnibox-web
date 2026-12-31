@@ -14,7 +14,7 @@ interface GroupProps extends UseGroupUser {
   member: Array<Member>;
   namespace_id: string;
   onRemove: (id: string) => void;
-  groupUserRefetch: () => void;
+  groupUserRefetch: (added?: Member[]) => void;
   groupUserData: GroupUser[];
 }
 
