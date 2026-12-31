@@ -88,6 +88,24 @@ export async function locateSidebarResource(
 ) {
   const applied = await expandAndActivateSidebarNode(resourceId, options);
   if (!applied) return;
+  await scrollSidebarResourceIntoView(resourceId, options);
+}
+
+export async function showUploadedResource(
+  resourceId: string,
+  guideId: string | undefined,
+  openResource: () => void
+) {
+  // The guide stays on the task page. Reveal the new row without selecting it.
+  if (guideId) return scrollSidebarResourceIntoView(resourceId);
+  openResource();
+  return locateSidebarResource(resourceId);
+}
+
+async function scrollSidebarResourceIntoView(
+  resourceId: string,
+  options?: LocateSidebarResourceOptions
+) {
   // Unmounted virtual rows have no element to center. Scroll by row index, and
   // keep the measured-rect path for rows that are already mounted.
   const scrolled = await scrollVirtualResourceIntoView(resourceId, { options });

@@ -57,7 +57,7 @@ import {
 } from './sidebarBehavior';
 import { TreeNode, useSidebarStore } from './store';
 import { getBatchSelectionSummary, getNodeResourceSort } from './store/utils';
-import { locateSidebarResource } from './utils';
+import { locateSidebarResource, showUploadedResource } from './utils';
 
 interface IProps {
   currentNamespace?: Namespace;
@@ -645,11 +645,11 @@ export function BodyForSidebar(props: IProps) {
         .getState()
         .uploadFiles(currentUploadTargetId, files, uploadGuideId);
       if (useSidebarStore.getState().namespaceId !== namespaceId) return;
-      if (!uploadGuideId)
+      await showUploadedResource(id, uploadGuideId, () =>
         navigateToResource(navigate, `/${namespaceId}/${id}`, {
           state: { fromSidebar: true },
-        });
-      await locateSidebarResource(id);
+        })
+      );
       toast.success(t('upload.success', { count: files.length }));
     } catch (err) {
       if (isStorageQuotaError(err)) {
