@@ -5,6 +5,10 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/Button';
 import { cn } from '@/lib/utils';
+import {
+  createGuideRequest,
+  type GuideRequest,
+} from '@/page/sidebar/uploadGuide';
 import type { InviteOverview, InviteTask } from '@/service/inviteReferral';
 
 import { referralInteraction } from './businessEvents';
@@ -26,7 +30,7 @@ const RULE_STEPS = [
 interface InviteActivityPanelProps {
   overview: InviteOverview;
   onInvite: () => void;
-  onTask: (task: InviteTask) => void;
+  onTask: (task: InviteTask, request?: GuideRequest) => void;
   wechatBinding?: boolean;
 }
 
@@ -36,7 +40,7 @@ function NewcomerTasks({
   wechatBinding = false,
 }: {
   overview: InviteOverview;
-  onTask: (task: InviteTask) => void;
+  onTask: (task: InviteTask, request?: GuideRequest) => void;
   wechatBinding?: boolean;
 }) {
   const { t } = useTranslation();
@@ -127,11 +131,18 @@ function NewcomerTasks({
                     (!locked && !task.action)
                   }
                   onClick={event => {
+                    const request =
+                      status === 'pending' &&
+                      task.task_code === 'file_uploaded' &&
+                      task.action === 'upload_file'
+                        ? createGuideRequest(taskModule)
+                        : undefined;
                     referralInteraction(
                       'invite_referral_page_task_button',
                       'task',
                       {
                         task_module: taskModule,
+                        guide_id: request?.id,
                         task_code: task.task_code,
                         task_status: status,
                         code_type: tasks.code_type,
@@ -149,7 +160,7 @@ function NewcomerTasks({
                       });
                       return;
                     }
-                    onTask(task);
+                    onTask(task, request);
                   }}
                 >
                   {t(

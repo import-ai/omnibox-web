@@ -57,7 +57,7 @@ import {
 } from './sidebarBehavior';
 import { TreeNode, useSidebarStore } from './store';
 import { getBatchSelectionSummary, getNodeResourceSort } from './store/utils';
-import { locateSidebarResource } from './utils';
+import { locateSidebarResource, showUploadedResource } from './utils';
 
 interface IProps {
   currentNamespace?: Namespace;
@@ -625,7 +625,9 @@ export function BodyForSidebar(props: IProps) {
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const files = e.target.files;
-    if (!files || !currentUploadTargetId) return;
+    const { uploadGuideId } = e.target.dataset;
+    delete e.target.dataset.uploadGuideId;
+    if (!files?.length || !currentUploadTargetId) return;
 
     if (currentNamespace?.expired) {
       showPaywall('namespace_expired', {
@@ -641,11 +643,13 @@ export function BodyForSidebar(props: IProps) {
     try {
       const id = await useSidebarStore
         .getState()
-        .uploadFiles(currentUploadTargetId, files);
-      navigateToResource(navigate, `/${namespaceId}/${id}`, {
-        state: { fromSidebar: true },
-      });
-      await locateSidebarResource(id);
+        .uploadFiles(currentUploadTargetId, files, uploadGuideId);
+      if (useSidebarStore.getState().namespaceId !== namespaceId) return;
+      await showUploadedResource(id, uploadGuideId, () =>
+        navigateToResource(navigate, `/${namespaceId}/${id}`, {
+          state: { fromSidebar: true },
+        })
+      );
       toast.success(t('upload.success', { count: files.length }));
     } catch (err) {
       if (isStorageQuotaError(err)) {

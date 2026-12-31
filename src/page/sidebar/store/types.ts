@@ -139,7 +139,11 @@ export interface SidebarActions {
   remove: (id: string, currentResourceId?: string) => RemoveResult;
   rename: (id: string, name: string) => Promise<void>;
   move: (dragId: string, dropId: string, localOnly?: boolean) => Promise<void>;
-  uploadFiles: (parentId: string, files: FileList) => Promise<string>;
+  uploadFiles: (
+    parentId: string,
+    files: FileList,
+    guideId?: string
+  ) => Promise<string>;
 
   activate: (id: string | null) => void;
   setRenamingId: (id: string | null) => void;

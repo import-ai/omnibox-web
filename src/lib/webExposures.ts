@@ -108,6 +108,7 @@ function describe(el: HTMLElement, page: PageId): Definition | undefined {
     elementId,
     props: {
       target: 'resource_creation_entry',
+      ...(el.dataset.guideId ? { guide_id: el.dataset.guideId } : {}),
       button_id,
       entry,
       placement,

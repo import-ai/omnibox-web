@@ -11,7 +11,11 @@ import {
   isBatchSelectableNode,
   isManagedChildrenNode,
 } from './store/utils';
-import { clearSidebarActiveKeyFromState, locateSidebarResource } from './utils';
+import {
+  clearSidebarActiveKeyFromState,
+  locateSidebarResource,
+  showUploadedResource,
+} from './utils';
 import {
   clearVirtualFolderSpans,
   setVirtualFolderLayout,
@@ -70,6 +74,41 @@ describe('locateSidebarResource', () => {
       target: { spaceType: 'private' },
     };
   });
+
+  it.each([
+    { source: 'guided', guideId: 'guide', opens: false },
+    { source: 'ordinary', guideId: undefined, opens: true },
+  ])(
+    'reveals a $source upload and only selects an opened file',
+    async ({ guideId, opens }) => {
+      const frames: FrameRequestCallback[] = [];
+      jest
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation(callback => frames.push(callback));
+      const openResource = jest.fn();
+      const container = document.createElement('div');
+      container.dataset.sidebar = 'content';
+      Object.defineProperty(container, 'clientHeight', { value: 100 });
+      container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+      const row = document.createElement('div');
+      row.dataset.resourceId = 'target';
+      row.getBoundingClientRect = () => ({ top: 200, height: 20 }) as DOMRect;
+      container.appendChild(row);
+      document.body.appendChild(container);
+      await flushLocate(
+        showUploadedResource('target', guideId, openResource),
+        frames
+      );
+      expect(container.scrollTop).toBe(160);
+      if (opens) {
+        expect(openResource).toHaveBeenCalledTimes(1);
+        expect(mockActivate).toHaveBeenCalledWith('target');
+      } else {
+        expect(openResource).not.toHaveBeenCalled();
+        expect(mockActivate).not.toHaveBeenCalled();
+      }
+    }
+  );
 
   it('waits for a stable position and scrolls the sidebar container', async () => {
     const frames: FrameRequestCallback[] = [];

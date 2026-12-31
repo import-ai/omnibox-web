@@ -8,7 +8,12 @@ export function buildUploadActions(set: SidebarSet, get: SidebarGet) {
   const lastProgressTimes = new Map<string, number>();
 
   return {
-    uploadFiles: async (parentId: string, files: FileList) => {
+    uploadFiles: async (
+      parentId: string,
+      files: FileList,
+      guideId?: string
+    ) => {
+      const { namespaceId } = get();
       const parent = get().nodes[parentId];
       if (!parent) throw new Error('Parent not found');
 
@@ -16,11 +21,33 @@ export function buildUploadActions(set: SidebarSet, get: SidebarGet) {
         s.dialogs.upload[parentId] = '';
       });
 
+      let added = false;
       try {
         const response = await uploadResource(files, {
           parentId,
-          namespaceId: get().namespaceId,
+          namespaceId,
+          guideId,
+          // Commit each success, including the prefix of a failed batch.
+          onUploaded: res => {
+            if (get().namespaceId !== namespaceId || !get().nodes[parentId])
+              return;
+            const node = createNode(res, parentId, parent.spaceType);
+            set(s => {
+              const p = s.nodes[parentId];
+              s.nodes[node.id] = node;
+              p.children = insertUnspecifiedChild(
+                p.children,
+                node.id,
+                s.resourceSorts[parent.spaceType].sort_by === 'manual'
+              );
+              p.hasChildren = true;
+              ensureUI(s, parentId).expanded = true;
+            });
+            if (guideId) get().toggleSpace(parent.spaceType, true);
+            added = true;
+          },
           onProgress: ({ done, total }) => {
+            if (get().namespaceId !== namespaceId) return;
             const now = Date.now();
             const last = lastProgressTimes.get(parentId) || 0;
             if (now - last < 100) return;
@@ -31,37 +58,19 @@ export function buildUploadActions(set: SidebarSet, get: SidebarGet) {
           },
         });
 
-        const resources = Array.isArray(response) ? response : [response];
-        const manualSort =
-          get().resourceSorts[parent.spaceType].sort_by === 'manual';
-
-        set(s => {
-          for (const res of resources) {
-            const node = createNode(res, parentId, parent.spaceType);
-            s.nodes[node.id] = node;
-            const p = s.nodes[parentId];
-            if (p) {
-              p.children = insertUnspecifiedChild(
-                p.children,
-                node.id,
-                manualSort
-              );
-              p.hasChildren = true;
-              ensureUI(s, parentId).expanded = true;
-            }
-          }
-        });
-
-        if (!manualSort) {
+        return response[response.length - 1].id;
+      } finally {
+        if (
+          added &&
+          get().namespaceId === namespaceId &&
+          get().resourceSorts[parent.spaceType].sort_by !== 'manual'
+        ) {
           await refreshSortedChildren(get, parentId);
         }
-
-        const last = resources[resources.length - 1];
-        return last.id;
-      } finally {
-        set(s => {
-          delete s.dialogs.upload[parentId];
-        });
+        if (get().namespaceId === namespaceId)
+          set(s => {
+            delete s.dialogs.upload[parentId];
+          });
       }
     },
   };

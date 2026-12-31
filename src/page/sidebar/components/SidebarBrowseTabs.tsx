@@ -20,6 +20,7 @@ import {
   writeSidebarBrowseTab,
 } from '../sidebarBrowseState';
 import { useSidebarStore } from '../store';
+import { useUploadGuide } from '../uploadGuide';
 import { ToolbarButton } from './toolbar/Tooltip';
 
 const ChatConversationsPage = lazy(() => import('@/page/chat/conversations'));
@@ -76,8 +77,18 @@ export function SidebarBrowseTabs({
     });
   };
 
+  const guiding = useUploadGuide(s => s.guide?.namespaceId === namespaceId);
+  useEffect(() => {
+    if (guiding && activeTab !== 'resources') {
+      deselectAll();
+      setActiveTab('resources');
+      writeSidebarBrowseTab(namespaceId, 'resources');
+    }
+  }, [guiding, activeTab, namespaceId, deselectAll]);
+
   const handleTabChange = (value: string) => {
     if (value === 'resources' || value === 'chats') {
+      if (value === 'chats') useUploadGuide.getState().dismiss();
       trackButtonClick('sidebar_tab_select', { tab: value });
     }
     if ((value !== 'resources' && value !== 'chats') || value === activeTab) {

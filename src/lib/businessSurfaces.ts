@@ -66,6 +66,27 @@ export function observeBusinessSurfaces() {
         props: { chat_id, message_id },
       };
     }
+    if (target === 'invite_referral_upload_guide') {
+      const anchor = document.querySelector<HTMLElement>(
+        '[data-upload-guide-anchor]'
+      );
+      if (
+        !anchor ||
+        anchor.dataset.uploadGuideAnchor !== el.dataset.guideId ||
+        !businessElementVisible(anchor)
+      )
+        return;
+      return {
+        elementId: 'invite_referral_upload_guide' as const,
+        props: {
+          target,
+          guide_id: el.dataset.guideId,
+          task_code: 'file_uploaded',
+          task_module: el.dataset.taskModule,
+          space_type: 'private',
+        },
+      };
+    }
     if (target === 'referral_task')
       return {
         elementId: 'referral_task' as const,

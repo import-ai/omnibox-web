@@ -84,6 +84,8 @@ export async function uploadFiles(
     namespaceId: string;
     parentId: string;
     onProgress?: UploadProgressCallback;
+    guideId?: string;
+    onUploaded?: (resource: IResourceData) => void;
   }
 ): Promise<Array<IResourceData>> {
   const results: IResourceData[] = [];
@@ -100,10 +102,12 @@ export async function uploadFiles(
   try {
     for (let i = 0; i < total; i++) {
       const file = fileArray[i];
-      const res = await trackFileAddition(() =>
-        uploadFile(args.namespaceId, args.parentId, file)
+      const res = await trackFileAddition(
+        () => uploadFile(args.namespaceId, args.parentId, file),
+        args.guideId
       );
       results.push(res);
+      args.onUploaded?.(res);
       args.onProgress?.({
         done: i + 1,
         total,
