@@ -15,7 +15,8 @@ export async function refreshSortedChildren(
       getNodeResourceSort(state, parentId),
       { mute: true, params: getNodeChildrenParams(state, parentId) }
     );
-    get().refreshChildren(parentId, children);
+    if (get().namespaceId === state.namespaceId)
+      get().refreshChildren(parentId, children);
   } catch {
     // Keep the successful optimistic update when the follow-up refresh fails.
   }

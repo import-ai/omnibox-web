@@ -12,12 +12,14 @@ import { Button } from '@/components/Button';
 import { SidebarTriggerButton } from '@/components/SidebarTriggerButton';
 import { useSidebar } from '@/components/ui/Sidebar';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { ALLOW_FILE_EXTENSIONS } from '@/const';
 import useApp from '@/hooks/useApp';
-import { openFilePicker } from '@/lib/openFilePicker';
 import { trackButtonClick } from '@/lib/trackButtonClick';
-import { usePrivateUpload } from '@/page/chat/home/usePrivateUpload';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
+import {
+  type GuideRequest,
+  useGuideDismissal,
+  useUploadGuide,
+} from '@/page/sidebar/uploadGuide';
 import {
   fetchInviteOverview,
   type InviteOverview,
@@ -45,14 +47,19 @@ export function InviteReferralContent() {
   const { t } = useTranslation();
   const app = useApp();
   const isMobile = useInviteSinglePage();
-  const { open: sidebarOpen } = useSidebar();
+  const {
+    open: sidebarOpen,
+    setOpen,
+    isMobile: drawer,
+    openMobile,
+    setOpenMobile,
+  } = useSidebar();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { namespace_id: namespaceId = '' } = useParams();
   const [overview, setOverview] = useState<InviteOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const { handleFileUpload, fileInputRef, uploading } = usePrivateUpload(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [taskPhoneOpen, setTaskPhoneOpen] = useState(false);
   const [wechatSession, setWechatSession] = useState(0);
@@ -156,10 +163,23 @@ export function InviteReferralContent() {
     });
   }, [app, load]);
 
-  const runTask = (task: InviteTask) => {
+  useEffect(
+    () => () => useUploadGuide.getState().dismiss(),
+    [namespaceId, location.key]
+  );
+  useGuideDismissal();
+  const sidebarVisible = drawer ? openMobile : sidebarOpen;
+  useEffect(() => {
+    if (!sidebarVisible) useUploadGuide.getState().dismiss();
+  }, [sidebarVisible]);
+
+  const runTask = (task: InviteTask, request?: GuideRequest) => {
     if (task.status !== 'pending') return;
     if (task.action === 'upload_file') {
-      if (!uploading) openFilePicker(fileInputRef.current);
+      if (!request) return;
+      if (drawer) setOpenMobile(true);
+      else if (!sidebarOpen) setOpen(true);
+      useUploadGuide.getState().start(namespaceId, request);
       return;
     }
     if (task.action === 'phone_binding') {
@@ -216,14 +236,6 @@ export function InviteReferralContent() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <input
-        hidden
-        multiple
-        type="file"
-        ref={fileInputRef}
-        accept={ALLOW_FILE_EXTENSIONS}
-        onChange={handleFileUpload}
-      />
       {isMobile ? (
         <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border px-3 dark:border-border">
           <div className="flex min-w-0 items-center">

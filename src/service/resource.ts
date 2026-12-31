@@ -301,11 +301,7 @@ export function restoreResource(namespaceId: string, id: string) {
 
 export function uploadResource(
   files: FileList,
-  options: {
-    parentId: string;
-    namespaceId: string;
-    onProgress?: (progress: { done: number; total: number }) => void;
-  }
+  options: Parameters<typeof uploadFiles>[1]
 ) {
   return uploadFiles(files, options);
 }

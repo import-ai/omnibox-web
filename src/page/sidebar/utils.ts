@@ -17,11 +17,20 @@ export const isValidFileType = (fileName: string): boolean => {
   return allowedExtensions.includes(fileExtension);
 };
 
-export function triggerGlobalFileUpload(targetId: string) {
+function clearUploadGuide(this: HTMLInputElement) {
+  delete this.dataset.uploadGuideId;
+}
+
+export function triggerGlobalFileUpload(targetId: string, guideId?: string) {
   useSidebarStore.getState().setCurrentUploadTargetId(targetId);
   const input = document.getElementById(
     'global-sidebar-file-input'
   ) as HTMLInputElement | null;
+  if (!input) return;
+  if (guideId) {
+    input.dataset.uploadGuideId = guideId;
+    input.addEventListener('cancel', clearUploadGuide, { once: true });
+  } else delete input.dataset.uploadGuideId;
   openFilePicker(input);
 }
 

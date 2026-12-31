@@ -1937,6 +1937,9 @@
       "completed": "已完成",
       "action": "去完成",
       "granting": "发放中",
+      "uploadGuide": "点击这里上传文件",
+      "uploadBusy": "文件上传中，请稍后重试",
+      "uploadPath": "请前往「资源 → 个人 → … → 上传文件」",
       "phoneRequired": "请先绑定手机号"
     },
     "rules": {

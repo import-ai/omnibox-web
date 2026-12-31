@@ -1935,6 +1935,9 @@
       "completed": "Completed",
       "action": "Start",
       "granting": "Processing",
+      "uploadGuide": "Click here to upload a file",
+      "uploadBusy": "Upload in progress. Please try again later.",
+      "uploadPath": "Go to Resources → Personal → … → Upload File",
       "phoneRequired": "Please bind your phone first"
     },
     "rules": {

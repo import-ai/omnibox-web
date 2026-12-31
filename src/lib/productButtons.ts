@@ -150,6 +150,11 @@ export function resolveProductButton(
       target_state: props.target_state,
     });
   }
+  if (action === 'sidebar_section_menu_button') {
+    properties.space_type = props.space_type;
+    if (props.space_type === 'private' && props.guide_id)
+      properties.guide_id = props.guide_id;
+  }
   if (action === 'task') {
     const task = target.closest<HTMLElement>(
       '[data-business-target="referral_task"]'

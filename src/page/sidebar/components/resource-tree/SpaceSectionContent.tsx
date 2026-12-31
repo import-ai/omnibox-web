@@ -57,6 +57,7 @@ import type { RssFolderQuotaExhausted } from '@/page/sidebar/rssFolderQuota';
 import type { TreeNode } from '@/page/sidebar/store';
 import { useSidebarStore } from '@/page/sidebar/store';
 import { isManagedChildrenNode } from '@/page/sidebar/store/utils';
+import { useGuideAnchor } from '@/page/sidebar/uploadGuide';
 import {
   locateSidebarResource,
   triggerGlobalFileUpload,
@@ -121,6 +122,11 @@ export function SpaceSectionContent({
   const menuTriggerPress = useMenuTriggerPress();
 
   const upload = useSidebarStore(s => s.dialogs.upload[rootId]);
+  const { buttonRef, guide, onMenuChange } = useGuideAnchor(
+    namespaceId,
+    spaceType,
+    upload !== undefined
+  );
   const nodes = useSidebarStore(s => s.nodes);
   const nodeUI = useSidebarStore(s => s.ui);
   const activeId = useSidebarStore(s => s.activeId);
@@ -172,10 +178,10 @@ export function SpaceSectionContent({
     useSidebarStore.getState().toggleSpace(spaceType);
   };
 
-  const handleUploadClick = () => {
+  const handleUploadClick = (guideId?: string) => {
     trackButtonClick('sidebar_file_upload', entryTrackProps);
     if (blockExpired('sidebar_upload')) return;
-    triggerGlobalFileUpload(rootId);
+    triggerGlobalFileUpload(rootId, guideId);
   };
 
   const handleCreateFile = () => {
@@ -264,50 +270,77 @@ export function SpaceSectionContent({
                   )}
                 />
               </SidebarGroupLabel>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild {...menuTriggerPress.triggerProps}>
-                  {upload !== undefined ? (
-                    <SidebarMenuAction
-                      asChild
-                      className="pointer-events-none right-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground focus-visible:outline-hidden focus-visible:ring-transparent group-hover/sidebar-header:pointer-events-auto"
-                    >
-                      <span>
-                        {upload ? (
-                          <TooltipProvider>
-                            <Tooltip delayDuration={0}>
-                              <TooltipTrigger asChild>
-                                <span className="[&>svg]:size-4">
+              <DropdownMenu onOpenChange={onMenuChange}>
+                <TooltipProvider>
+                  <Tooltip open={guide?.phase === 'visible'}>
+                    <TooltipTrigger asChild>
+                      <DropdownMenuTrigger
+                        asChild
+                        {...menuTriggerPress.triggerProps}
+                      >
+                        {upload !== undefined ? (
+                          <SidebarMenuAction
+                            asChild
+                            className="pointer-events-none right-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground focus-visible:outline-hidden focus-visible:ring-transparent group-hover/sidebar-header:pointer-events-auto"
+                          >
+                            <span>
+                              {upload ? (
+                                <TooltipProvider>
+                                  <Tooltip delayDuration={0}>
+                                    <TooltipTrigger asChild>
+                                      <span className="[&>svg]:size-4">
+                                        <Spinner />
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>{upload}</TooltipContent>
+                                  </Tooltip>
+                                </TooltipProvider>
+                              ) : (
+                                <span>
                                   <Spinner />
                                 </span>
-                              </TooltipTrigger>
-                              <TooltipContent>{upload}</TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
+                              )}
+                            </span>
+                          </SidebarMenuAction>
                         ) : (
-                          <span>
-                            <Spinner />
-                          </span>
+                          <SidebarMenuAction
+                            asChild
+                            className={cn(
+                              sidebarToolbarIconButtonClassName,
+                              'right-2 top-1/2 size-4 -translate-y-1/2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-transparent active:translate-y-[calc(-50%+1px)] select-none'
+                            )}
+                          >
+                            <button
+                              aria-label={t(spaceType)}
+                              ref={buttonRef}
+                              data-upload-guide-anchor={guide?.id}
+                              onClick={() =>
+                                trackButtonClick('sidebar_section_open', {
+                                  space_type: spaceType,
+                                  guide_id: guide?.id,
+                                })
+                              }
+                              type="button"
+                            >
+                              <MoreHorizontal />
+                            </button>
+                          </SidebarMenuAction>
                         )}
-                      </span>
-                    </SidebarMenuAction>
-                  ) : (
-                    <SidebarMenuAction
-                      asChild
-                      className={cn(
-                        sidebarToolbarIconButtonClassName,
-                        'right-2 top-1/2 size-4 -translate-y-1/2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-transparent active:translate-y-[calc(-50%+1px)] select-none'
-                      )}
-                    >
-                      <button
-                        aria-label={t(spaceType)}
-                        onClick={() => trackButtonClick('sidebar_section_open')}
-                        type="button"
+                      </DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    {guide?.phase === 'visible' && (
+                      <TooltipContent
+                        side="right"
+                        sideOffset={8}
+                        data-business-target="invite_referral_upload_guide"
+                        data-task-module={guide.taskModule}
+                        data-guide-id={guide.id}
                       >
-                        <MoreHorizontal />
-                      </button>
-                    </SidebarMenuAction>
-                  )}
-                </DropdownMenuTrigger>
+                        {t('inviteReferral.tasks.uploadGuide')}
+                      </TooltipContent>
+                    )}
+                  </Tooltip>
+                </TooltipProvider>
                 <DropdownMenuContent
                   onPointerDownOutside={onOverlayClose(
                     'sidebar_overlay_close',
@@ -403,7 +436,8 @@ export function SpaceSectionContent({
                       data-business-entry="upload_file"
                       data-business-placement="root_menu"
                       className={menuItemClass}
-                      onClick={handleUploadClick}
+                      data-guide-id={guide?.id}
+                      onClick={() => handleUploadClick(guide?.id)}
                     >
                       <FileUp className={menuIconClass} />
                       {t('actions.upload_file')}
@@ -527,7 +561,7 @@ export function SpaceSectionContent({
               data-business-entry="upload_file"
               data-business-placement="root_menu"
               className={menuItemClass}
-              onClick={handleUploadClick}
+              onClick={() => handleUploadClick()}
             >
               <FileUp className={menuIconClass} />
               {t('actions.upload_file')}
