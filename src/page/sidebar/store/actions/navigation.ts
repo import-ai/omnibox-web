@@ -158,17 +158,14 @@ export function buildNavigationActions(set: SidebarSet, get: SidebarGet) {
 
       const nodes = get().nodes;
       const target = nodes[targetId];
-
-      if (
-        target &&
-        get().ui[targetId]?.expanded &&
-        get().autoExpandedKeys[autoExpandKey]
-      ) {
-        return;
-      }
-
-      if (target) {
-        const parentIds = collectParentIds(nodes, targetId);
+      const parentIds = collectParentIds(nodes, targetId);
+      // A cached subtree may have moved under an ancestor we have not loaded.
+      if (target && parentIds.every(id => nodes[id])) {
+        if (
+          get().ui[targetId]?.expanded &&
+          get().autoExpandedKeys[autoExpandKey]
+        )
+          return;
         await Promise.all(
           parentIds.map(async pid => {
             if (!get().ui[pid]?.expanded) {

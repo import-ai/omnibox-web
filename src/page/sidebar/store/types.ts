@@ -26,6 +26,11 @@ export interface ManualDropIndicator {
   line: ManualDropLine | null;
 }
 
+export interface ChildrenRefreshBatch {
+  listed: ReadonlySet<string>;
+  preserveMissing: boolean;
+}
+
 export interface TreeNode {
   id: string;
   parentId: string | null;
@@ -185,7 +190,11 @@ export interface SidebarActions {
       >
     >
   ) => void;
-  refreshChildren: (parentId: string, resources: Resource[]) => void;
+  refreshChildren: (
+    parentId: string,
+    resources: Resource[],
+    batch?: ChildrenRefreshBatch
+  ) => void;
   restore: (resourceOrId: Resource | string) => Promise<string>;
   clear: () => void;
 

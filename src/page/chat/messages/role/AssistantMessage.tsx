@@ -1,5 +1,5 @@
 import { Ban, Check, CircleHelp, MessageCircleWarning, X } from 'lucide-react';
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -9,7 +9,6 @@ import {
   AccordionTrigger,
 } from '@/components/ui/Accordion';
 import { Spinner } from '@/components/ui/Spinner';
-import useApp from '@/hooks/useApp';
 import type { ProcessedArg } from '@/lib/toolArgs';
 import { processArgs } from '@/lib/toolArgs';
 import { trackButtonClick } from '@/lib/trackButtonClick';
@@ -23,7 +22,6 @@ import {
 import {
   type ConversationDetail,
   type MessageDetail,
-  type ToolCallFrontendOperation,
 } from '@/page/chat/core/types/conversation';
 import { ToolCallStatus } from '@/page/chat/core/types/toolCall';
 import { useMessageSiblings } from '@/page/chat/core/useMessageSiblings';
@@ -47,10 +45,6 @@ import {
   isToolTurnStopped,
   resolveToolCallStatus,
 } from './assistantMessageUtils';
-import {
-  collectStreamingToolCallOperations,
-  resourceIdFromProcessedArgs,
-} from './toolCallOperations';
 
 interface IProps {
   conversation: ConversationDetail;
@@ -73,15 +67,11 @@ interface IProps {
 
 interface IToolCall {
   toolCallId: string;
-  toolMessageId?: string;
-  inStreaming?: boolean;
   functionName: string;
   name: string;
   args: ProcessedArg[];
   rawArguments?: string;
-  resourceId?: string;
   status: ToolCallStatus;
-  operations?: ToolCallFrontendOperation[];
 }
 
 function toolStateIcon(status: ToolCallStatus) {
@@ -126,7 +116,6 @@ export function AssistantMessage(props: IProps) {
     busyDecisionId,
   } = props;
   const { t } = useTranslation();
-  const app = useApp();
   const details = useMessageDetails();
   const loadDetails = () => {
     void details.load([
@@ -229,14 +218,10 @@ export function AssistantMessage(props: IProps) {
 
       toolCalls.push({
         toolCallId: toolCall.id,
-        toolMessageId: toolMessage?.id,
-        inStreaming: toolMessage?.attrs?.tool_call?.in_streaming,
-        operations: toolMessage?.attrs?.tool_call?.operations,
         functionName: toolCall.function.name,
         name: functionName,
         args,
         rawArguments: toolCall.function.arguments,
-        resourceId: resourceIdFromProcessedArgs(args),
         status: functionStatus,
       });
     }
@@ -311,22 +296,9 @@ export function AssistantMessage(props: IProps) {
     }
   }
 
-  const processedToolMessageIds = useRef<Set<string>>(new Set());
-
   const hasPendingToolCalls =
     toolCalls.length > 0 &&
     toolCalls.some(toolCall => !isTerminalToolCallStatus(toolCall.status));
-
-  useEffect(() => {
-    if (toolCalls.length === 0) return;
-    const operations = collectStreamingToolCallOperations(
-      toolCalls,
-      processedToolMessageIds.current
-    );
-    for (const operation of operations) {
-      app.fire(operation.name, operation.args?.resource_id);
-    }
-  }, [app, toolCalls]);
 
   if (toolCalls.length > 0 && !suppressProcessUi) {
     domList.push(

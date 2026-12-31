@@ -7,6 +7,7 @@ import type {
   ConversationDetail,
   MessageDetail,
 } from '@/page/chat/core/types/conversation';
+import { ToolCallStatus } from '@/page/chat/core/types/toolCall';
 
 import { mergeHistoryPage } from './conversationHistory';
 
@@ -48,13 +49,22 @@ export function hasUnfinishedTurn(conversation: ConversationDetail) {
   return isLocalRequestMessage(leaf) || !isReplyComplete(conversation);
 }
 
+// A steer can close a tool message before the background operation finishes.
+function isRunningTool(row: MessageDetail) {
+  return (
+    row.message.role === OpenAIMessageRole.TOOL &&
+    row.status === MessageStatus.SUCCESS &&
+    row.attrs?.tool_call?.status === ToolCallStatus.RUNNING
+  );
+}
+
 // A question with no reply is not a finished turn: the answer may still be
 // arriving, or the turn may have failed before creating a message.
 export function isReplyComplete(conversation: ConversationDetail) {
   const leaf = activeLeaf(conversation);
   if (!leaf) return true;
   if (leaf.message.role === OpenAIMessageRole.USER) return false;
-  return isTerminalMessageStatus(leaf.status);
+  return isTerminalMessageStatus(leaf.status) && !isRunningTool(leaf);
 }
 
 export interface SnapshotQuery {
@@ -193,16 +203,114 @@ export function snapshotRevisions(conversation: ConversationDetail) {
   );
 }
 
+type RecoveryAnchor = { messageId: string } | { requestId: string } | null;
+
+// Keep the original boundary even if a resumed stream advances the active leaf.
+export function recoveryAnchor(
+  conversation: ConversationDetail,
+  requestId?: string
+): RecoveryAnchor {
+  if (requestId) return { requestId };
+  const leaf = activeLeaf(conversation);
+  if (!leaf || !hasUnfinishedTurn(conversation)) return null;
+  if (isLocalUserRequestMessage(leaf)) return { requestId: leaf.id };
+  return { messageId: isLocalRequestMessage(leaf) ? leaf.parent_id : leaf.id };
+}
+
+// Only a live background tool can precede the point where recovery started.
+function needsToolResult(
+  previous: MessageDetail | undefined,
+  pastAnchor: boolean
+) {
+  if (previous?.attrs?.tool_call?.in_streaming && isRunningTool(previous))
+    return true;
+  return (
+    !pastAnchor &&
+    (!previous ||
+      !isTerminalMessageStatus(previous.status) ||
+      (previous.status === MessageStatus.FAILED &&
+        previous.attrs?.error_code === 'stream_interrupted'))
+  );
+}
+
+// Walk the active turn once. A result precedes its call on this backward walk,
+// so only fetch arguments belonging to a tool we intend to consume.
+function recoveredTools(
+  previous: ConversationDetail,
+  snapshot: ConversationDetail,
+  anchor: RecoveryAnchor
+) {
+  if (!anchor) return;
+  const results = new Set<string>();
+  const details = new Set<string>();
+  const calls = new Set<string>();
+  const seen = new Set<string>();
+  let found = false;
+  let row = activeLeaf(snapshot);
+  while (row && !seen.has(row.id)) {
+    seen.add(row.id);
+    const { id, message, attrs } = row;
+    const old = previous.mapping[id];
+    if (
+      message.role === OpenAIMessageRole.TOOL &&
+      row.status === MessageStatus.SUCCESS &&
+      attrs?.tool_call?.status === ToolCallStatus.SUCCESS &&
+      needsToolResult(old, found)
+    ) {
+      results.add(id);
+      if (row.details_loaded === false) {
+        details.add(id);
+        if (message.tool_call_id) calls.add(message.tool_call_id);
+      }
+    }
+    for (const call of row.tool_call_summaries ?? []) {
+      if (
+        calls.delete(call.id) &&
+        row.details_loaded === false &&
+        !message.tool_calls?.length
+      )
+        details.add(id);
+    }
+    const user = message.role === OpenAIMessageRole.USER;
+    if (
+      'messageId' in anchor
+        ? id === anchor.messageId
+        : user && attrs?.client_request_id === anchor.requestId
+    )
+      found = true;
+    const turnId = attrs?.turn_id ?? old?.attrs?.turn_id;
+    if (
+      user &&
+      !attrs?.tool_call?.decisions?.length &&
+      (!turnId || turnId === id)
+    )
+      break;
+    row = snapshot.mapping[row.parent_id];
+  }
+  if (found) return { results, details };
+}
+
+export function missingToolDetails(
+  previous: ConversationDetail,
+  snapshot: ConversationDetail,
+  anchor: RecoveryAnchor
+) {
+  return [...(recoveredTools(previous, snapshot, anchor)?.details ?? [])];
+}
+
 // Recovery snapshots replace partial details, even when persistence has not
 // advanced updated_at yet. Never replace events delivered during the request.
 export function mergeRecoverySnapshot(
   previous: ConversationDetail,
   snapshot: ConversationDetail,
-  revisions: Record<string, number>
+  revisions: Record<string, number>,
+  anchor = recoveryAnchor(previous)
 ) {
   const merged = mergeHistoryPage(previous, snapshot, false, revisions);
   if (merged === previous) return previous;
+  const recovered = recoveredTools(previous, snapshot, anchor);
   for (const [id, message] of Object.entries(snapshot.mapping)) {
+    if (!merged.mapping[id]) continue;
     const existing = previous.mapping[id];
     if (existing && (existing.localRevision ?? 0) !== (revisions[id] ?? 0))
       continue;
@@ -212,10 +320,39 @@ export function mergeRecoverySnapshot(
       !isTerminalMessageStatus(message.status)
     ) {
       merged.mapping[id] = existing;
-    } else {
-      merged.mapping[id] = {
-        ...message,
-        clientKey: merged.mapping[id].clientKey,
+      continue;
+    }
+    const row = { ...message, clientKey: merged.mapping[id].clientKey };
+    merged.mapping[id] = row;
+    if (row.status !== MessageStatus.SUCCESS) continue;
+
+    // The last page can replace the stream with summaries before effects run.
+    // Keep the original arguments for calls that need a fallback operation.
+    if (
+      existing?.status === MessageStatus.SUCCESS &&
+      existing.message.tool_calls?.length &&
+      !row.message.tool_calls?.length
+    )
+      row.message = { ...row.message, tool_calls: existing.message.tool_calls };
+    if (row.message.role !== OpenAIMessageRole.TOOL) continue;
+
+    const live = existing?.attrs?.tool_call;
+    const tool = row.attrs?.tool_call;
+    if (live?.in_streaming && live.status === ToolCallStatus.SUCCESS) {
+      if (!row.message.tool_call_id && existing.message.tool_call_id)
+        row.message = {
+          ...row.message,
+          tool_call_id: existing.message.tool_call_id,
+        };
+      row.attrs = { ...row.attrs, tool_call: { ...tool, ...live } };
+    } else if (
+      recovered?.results.has(id) &&
+      tool &&
+      (tool.operations?.length || row.details_loaded)
+    ) {
+      row.attrs = {
+        ...row.attrs,
+        tool_call: { ...tool, in_streaming: true },
       };
     }
   }

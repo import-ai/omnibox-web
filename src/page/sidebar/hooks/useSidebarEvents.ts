@@ -26,6 +26,10 @@ import {
   fetchSmartFolderChildren,
 } from '@/service/resource';
 
+interface ResourceUpdateOptions {
+  refreshingParents: ReadonlySet<string>;
+}
+
 function extractResourceId(
   pathname: string,
   namespaceId: string
@@ -149,7 +153,10 @@ export function useSidebarEvents(namespaceId: string) {
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const handleUpdatedResource = async (delta: Resource | string) => {
+    const handleUpdatedResource = async (
+      delta: Resource | string,
+      options?: ResourceUpdateOptions
+    ) => {
       const resource =
         typeof delta === 'string'
           ? await fetchResource(namespaceId, delta)
@@ -169,22 +176,52 @@ export function useSidebarEvents(namespaceId: string) {
       }
       const store = useSidebarStore.getState();
       const parentId = resource.parent_id || store.nodes[resource.id]?.parentId;
-      if (parentId && store.nodes[parentId]?.resourceType !== 'smart_folder') {
-        await handleRefreshResourceChildren(parentId);
+      // A move can explicitly refresh both folders alongside the resource update.
+      if (
+        parentId &&
+        !options?.refreshingParents?.has(parentId) &&
+        store.nodes[parentId]?.resourceType !== 'smart_folder'
+      ) {
+        await refreshParents([parentId]);
       }
       refreshLoadedSmartFolders(namespaceId, app);
     };
 
-    const handleRefreshResourceChildren = async (resourceId: string) => {
-      const children = await fetchChildren(
-        namespaceId,
-        resourceId,
-        getNodeResourceSort(useSidebarStore.getState(), resourceId),
-        {
-          params: getNodeChildrenParams(useSidebarStore.getState(), resourceId),
-        }
+    // A single refresh can supersede just one member of an older move.
+    const pending = new Map<string, Set<string>>();
+    const refreshParents = async (parents: Iterable<string>) => {
+      const request = new Set(parents);
+      const state = useSidebarStore.getState();
+      const lists = await Promise.all(
+        Array.from(request, async id => {
+          pending.set(id, request);
+          const children = await fetchChildren(
+            namespaceId,
+            id,
+            getNodeResourceSort(state, id),
+            { params: getNodeChildrenParams(state, id) }
+          ).catch(() => undefined);
+          return { id, children };
+        })
       );
-      useSidebarStore.getState().refreshChildren(resourceId, children);
+      const store = useSidebarStore.getState();
+      if (store.namespaceId !== namespaceId) return;
+
+      const current = lists.filter(({ id }) => pending.get(id) === request);
+      const listed = new Set<string>();
+      for (const { id, children } of current) {
+        pending.delete(id);
+        for (const child of children ?? []) listed.add(child.id);
+      }
+      // A newer listing may arrive before the other half of a move.
+      const incomplete =
+        current.some(list => !list.children) || current.length < lists.length;
+      for (const { id, children } of current) {
+        if (!children) continue;
+        const preserveMissing =
+          incomplete || [...pending.values()].some(group => group.has(id));
+        store.refreshChildren(id, children, { listed, preserveMissing });
+      }
     };
 
     const handleScrollToResource = async (
@@ -192,7 +229,7 @@ export function useSidebarEvents(namespaceId: string) {
       parentId?: string
     ) => {
       if (parentId) {
-        await handleRefreshResourceChildren(parentId);
+        await refreshParents([parentId]);
       }
       await locateSidebarResource(targetId, { behavior: 'smooth' });
 
@@ -233,9 +270,15 @@ export function useSidebarEvents(namespaceId: string) {
       )
     );
     hooks.push(
-      app.on('refresh_resource_children', (resourceId: string) => {
-        handleRefreshResourceChildren(resourceId);
-      })
+      app.on(
+        'refresh_resource_children',
+        (resourceId: string, options?: ResourceUpdateOptions) => {
+          const parents = options?.refreshingParents;
+          if (!parents?.size) refreshParents([resourceId]);
+          else if (resourceId === parents.values().next().value)
+            refreshParents(parents);
+        }
+      )
     );
 
     hooks.push(
@@ -343,9 +386,12 @@ export function useSidebarEvents(namespaceId: string) {
       })
     );
     hooks.push(
-      app.on('update_resource', (delta: Resource | string) => {
-        handleUpdatedResource(delta);
-      })
+      app.on(
+        'update_resource',
+        (delta: Resource | string, options?: ResourceUpdateOptions) => {
+          handleUpdatedResource(delta, options);
+        }
+      )
     );
     hooks.push(
       app.on('refresh_resource', (delta: Resource | string) => {
@@ -389,6 +435,7 @@ export function useSidebarEvents(namespaceId: string) {
     );
 
     return () => {
+      pending.clear();
       hooks.forEach(unsub => unsub());
     };
   }, [app, namespaceId, navigate, t]);

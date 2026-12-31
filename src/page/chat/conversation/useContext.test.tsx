@@ -18,6 +18,10 @@ import {
 import { WEB_SEARCH_QUERY_TOKEN } from '@/page/chat/chat-input/composerQuery';
 import { createComposerState } from '@/page/chat/chat-input/composerState';
 import { ChatMode, ToolType } from '@/page/chat/chat-input/types';
+import {
+  MessageStatus,
+  OpenAIMessageRole,
+} from '@/page/chat/core/types/chatResponse';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import {
@@ -256,6 +260,118 @@ describe('useContext conversation cache failures', () => {
     );
     expect(mockResumeStart).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { scenario: 'first success', failures: [], available: true },
+    {
+      scenario: 'timeout then success',
+      failures: [{ code: 'ECONNABORTED' }],
+      available: true,
+    },
+    {
+      scenario: 'repeated failure',
+      failures: [{ status: 503 }, { status: 503 }],
+      available: false,
+    },
+    {
+      scenario: 'cancelled request',
+      failures: [{ name: 'AbortError' }],
+      available: false,
+    },
+    {
+      scenario: 'unmounted during retry delay',
+      failures: [{ code: 'ERR_NETWORK' }],
+      available: false,
+      unmount: true,
+    },
+  ])(
+    'recovers an offline edit with tool details: $scenario',
+    async ({ failures, available, unmount }) => {
+      const before = cachedConversation();
+      const step = {
+        id: 'step',
+        parent_id: 'message-a',
+        children: ['result'],
+        status: 'success',
+        details_loaded: false,
+        message: { role: 'assistant' },
+        tool_call_summaries: [{ id: 'edit', name: 'edit_resource' }],
+      };
+      const result = {
+        id: 'result',
+        parent_id: step.id,
+        children: ['answer'],
+        status: 'success',
+        details_loaded: false,
+        message: { role: 'tool', tool_call_id: 'edit' },
+        attrs: { tool_call: { status: 'success' } },
+      };
+      const snapshot = {
+        ...before,
+        current_node: 'answer',
+        mapping: {
+          ...before.mapping,
+          step,
+          result,
+          answer: {
+            id: 'answer',
+            parent_id: result.id,
+            message: { role: 'assistant', content: 'done' },
+            status: MessageStatus.SUCCESS,
+            children: [],
+          },
+        },
+      };
+      mockResumeStart.mockRejectedValueOnce({ code: 'STREAM_READ_FAILED' });
+      mockGet.mockResolvedValueOnce(before).mockResolvedValueOnce(snapshot);
+      for (const error of failures) mockGet.mockRejectedValueOnce(error);
+      if (available)
+        mockGet.mockResolvedValueOnce({
+          mapping: {
+            result,
+            step: {
+              ...step,
+              message: {
+                ...step.message,
+                tool_calls: [
+                  {
+                    id: 'edit',
+                    type: 'function',
+                    function: {
+                      name: 'edit_resource',
+                      arguments: '{"resource_id":"doc"}',
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      jest.useFakeTimers();
+      try {
+        const context = await renderContext();
+        if (unmount) await act(async () => root.render(null));
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(1000);
+        });
+        if (!unmount)
+          expect(context().conversation.current_node).toBe('answer');
+        expect(
+          mockFire.mock.calls.filter(([name]) => name === 'update_resource')
+        ).toEqual(available ? [['update_resource', 'doc']] : []);
+        const requests = mockGet.mock.calls.filter(
+          ([url]) =>
+            url ===
+            '/namespaces/namespace-a/conversations/conversation-a/messages/details'
+        );
+        expect(requests.map(([, options]) => options.params.ids)).toEqual(
+          Array(failures.length + Number(available)).fill('result,step')
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+  );
 
   it('keeps the reader attached until cancellation succeeds and recovers after cancellation fails', async () => {
     const resumed = deferred<void>();
@@ -2077,6 +2193,136 @@ describe('useContext conversation cache failures', () => {
     conversation.current_node = 'decision-d';
     return conversation;
   }
+
+  function spyOnMessageOperator() {
+    const path = '@/page/chat/core/messageOperator.ts';
+    const real =
+      jest.requireActual<typeof import('../core/messageOperator')>(path);
+    return jest
+      .spyOn(jest.requireMock<typeof real>(path), 'createMessageOperator')
+      .mockImplementation(real.createMessageOperator);
+  }
+
+  it.each([false, true])(
+    'refreshes a move completed after steering, remount=%s',
+    async remount => {
+      const factory = spyOnMessageOperator();
+      try {
+        mockGet.mockResolvedValueOnce(cachedConversation());
+        let context = await renderContext();
+        const operator = context().messageOperator;
+        await act(async () => {
+          operator.add({
+            response_type: 'bos',
+            id: 'move',
+            parentId: 'message-a',
+            role: OpenAIMessageRole.TOOL,
+            attrs: { tool_call: { status: 'running' } },
+          });
+          operator.done('move');
+          operator.add({
+            response_type: 'bos',
+            id: 'steer',
+            parentId: 'move',
+            role: OpenAIMessageRole.USER,
+          });
+        });
+        const refreshes = () =>
+          mockFire.mock.calls.filter(
+            ([name]) => name === 'refresh_resource_children'
+          );
+        expect(refreshes()).toEqual([]);
+        if (remount) {
+          mockGet.mockReturnValue(deferred<ConversationDetail>().promise);
+          context = await renderContext();
+        }
+        const complete = () =>
+          context().messageOperator.update(
+            {
+              response_type: 'delta',
+              message: { tool_call_id: 'move-call' },
+              attrs: {
+                tool_call: {
+                  status: 'success',
+                  operations: ['from', 'to'].map(resource_id => ({
+                    name: 'refresh_resource_children',
+                    args: { resource_id },
+                  })),
+                },
+              },
+            },
+            'move'
+          );
+        await act(async () => complete());
+        await act(async () => complete());
+        const options = { refreshingParents: new Set(['from', 'to']) };
+        expect(refreshes()).toEqual([
+          ['refresh_resource_children', 'from', options],
+          ['refresh_resource_children', 'to', options],
+        ]);
+      } finally {
+        factory.mockRestore();
+      }
+    }
+  );
+
+  it('refreshes an approved edit without rendering messages and skips replay on a warm remount', async () => {
+    const conversation = decisionLeaf();
+    const interrupt = conversation.mapping.interrupt;
+    const args = { resource_id: 'doc' };
+    interrupt.message.tool_calls = [
+      {
+        id: 'edit',
+        type: 'function',
+        function: { name: 'edit_resource', arguments: JSON.stringify(args) },
+      },
+    ];
+    interrupt.attrs = {
+      answer_phase: 'process',
+      tool_call: {
+        status: 'pending',
+        interrupts: [{ name: 'edit_resource', args, decisions: ['approve'] }],
+      },
+    };
+    mockGet.mockResolvedValue(conversation);
+    const factory = spyOnMessageOperator();
+    try {
+      const context = await renderContext();
+      const operator = context().messageOperator;
+      await act(async () => {
+        const id = operator.add({
+          response_type: 'bos',
+          role: OpenAIMessageRole.TOOL,
+          id: 'result',
+          parentId: 'decision-d',
+        });
+        operator.update(
+          {
+            response_type: 'delta',
+            message: { tool_call_id: 'edit' },
+            attrs: {
+              tool_call: {
+                status: 'success',
+                operations: [{ name: 'refresh_resource', args }],
+              },
+            },
+          },
+          id
+        );
+        operator.done(id);
+      });
+      expect(mockFire).toHaveBeenCalledWith('refresh_resource', 'doc');
+      expect(mockFire).not.toHaveBeenCalledWith('update_resource', 'doc');
+
+      mockFire.mockClear();
+      mockGet.mockReturnValue(deferred<ConversationDetail>().promise);
+      const remounted = await renderContext();
+      expect(remounted().conversation.current_node).toBe('result');
+      expect(mockFire).not.toHaveBeenCalledWith('refresh_resource', 'doc');
+    } finally {
+      factory.mockRestore();
+    }
+  });
 
   it('retries a decision under itself with the original settings and no pending message', async () => {
     const conversation = decisionLeaf();
