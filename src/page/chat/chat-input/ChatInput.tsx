@@ -80,6 +80,13 @@ const ChatInput = forwardRef<ChatInputHandle, IProps>(
       <textarea
         ref={composer.textareaRef}
         data-business-target={props.readOnly ? undefined : 'ai_composer'}
+        data-atomic-input={
+          props.readOnly
+            ? undefined
+            : compact
+              ? 'copilot_ai_input'
+              : 'conversation_ai_input'
+        }
         value={composer.displayText}
         rows={1}
         readOnly={props.readOnly}

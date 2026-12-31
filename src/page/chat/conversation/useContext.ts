@@ -23,6 +23,7 @@ import {
   isTransientChatError,
 } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
+import { recordChatBlocked, recordChatStep } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 import { getWizardLang } from '@/lib/wizardLang';
 import { beginChatSubmissionPreparation } from '@/page/chat/chat-input/chatSubmissionStore';
@@ -76,6 +77,7 @@ import {
   useCopilotStore,
 } from '@/page/copilot/copilotStore';
 
+import { activeLeaf } from './chatStreamRecovery';
 import {
   clearCachedConversation,
   type ConversationCacheScope,
@@ -89,7 +91,9 @@ import useConversationHistory, {
   type LatestMessage,
   latestMessageOf,
 } from './useConversationHistory';
-import useConversationSubmissions from './useConversationSubmissions';
+import useConversationSubmissions, {
+  failedReceiptOutcome,
+} from './useConversationSubmissions';
 import useScopedConversationState from './useScopedConversationState';
 
 // A message the server never accepted keeps its client request ID as its ID.
@@ -168,6 +172,7 @@ export default function useContext() {
     detachStreamRef.current?.();
     detachStreamRef.current = null;
   }, []);
+  const stoppingRef = useRef<Promise<LatestMessage | undefined> | null>(null);
   const regeneratingRef = useRef(false);
   // Set while a typed message first rejects a pending decision.
   const rejectPhaseRef = useRef<{ rejecting: boolean; stopped: boolean }>(null);
@@ -252,6 +257,27 @@ export default function useContext() {
     detachActiveStream,
   ]);
 
+  // Refresh a mismatched terminal page once, pinned to the selected branch.
+  // Never guess index zero or switch to the latest branch during recovery.
+  const retriedSiblingPage = useRef<string | undefined>(undefined);
+  const currentAnswer = conversation.current_node
+    ? conversation.mapping[conversation.current_node]
+    : undefined;
+  const refreshSiblingPage = history.refreshHistory;
+  useEffect(() => {
+    if (
+      !currentAnswer ||
+      currentAnswer.message.role !== OpenAIMessageRole.ASSISTANT ||
+      currentAnswer.status !== MessageStatus.SUCCESS ||
+      (currentAnswer.sibling_ids?.length ?? 0) < 2 ||
+      retriedSiblingPage.current === currentAnswer.id ||
+      messageOperator.getSiblings(currentAnswer.id).includes(currentAnswer.id)
+    )
+      return;
+    retriedSiblingPage.current = currentAnswer.id;
+    void refreshSiblingPage().catch(() => undefined);
+  }, [currentAnswer, messageOperator, refreshSiblingPage]);
+
   const recovery = useChatStreamRecovery({
     conversationId,
     scopeKey: `${userId}:${namespaceId}`,
@@ -285,7 +311,11 @@ export default function useContext() {
           : messageOperator,
         `/api/v1/namespaces/${namespaceId}/wizard/stream/resume`,
         lastEventId,
-        { channel: 'web' },
+        {
+          channel: 'web',
+          leaf: activeLeaf(conversationRef.current),
+          mapping: conversationRef.current.mapping,
+        },
         onOpen
       ),
   });
@@ -358,8 +388,18 @@ export default function useContext() {
       !target ||
       target.message.role !== OpenAIMessageRole.USER ||
       !target.attrs?.tool_call?.decisions?.length
-    )
+    ) {
+      recordChatBlocked(
+        kind === 'retry' ? 'retry' : 'approval',
+        busyDecision
+          ? 'decision_pending'
+          : loading
+            ? 'generating'
+            : 'missing_message',
+        { chat_id: conversationId, message_id: messageId }
+      );
       return undefined;
+    }
     const finishPreparation = beginChatSubmissionPreparation(
       namespaceId,
       `turn:${conversationId}`
@@ -407,7 +447,11 @@ export default function useContext() {
         undefined,
         target.attrs?.edition,
         target.attrs?.level,
-        { reportAlreadyDecided: true, posthogEventId }
+        {
+          reportAlreadyDecided: true,
+          posthogEventId,
+          ...(kind === 'retry' && { trigger: kind }),
+        }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -648,6 +692,7 @@ export default function useContext() {
               approvalMode,
               deferPendingInterrupt,
               posthogEventId: params.posthogEventId,
+              trigger: retryId ? 'retry' : 'send',
               reportAlreadyDecided: true,
               // A new question continues from the newest message once any
               // running reply finished; edits and retries keep their parent.
@@ -740,6 +785,8 @@ export default function useContext() {
     retryParentId?: string
   ) => {
     if (!params.query.trim() && !params.decisions?.length) return;
+    const stopping = stoppingRef.current;
+    const stoppedLeaf = stopping ? await stopping : undefined;
     if (retryId || params.decisions?.length) {
       const parentId = retryId ? retryParentId : messages.at(-1)?.id;
       const outcome = await sendTurn(params, parentId, { retryId });
@@ -748,6 +795,7 @@ export default function useContext() {
       return;
     }
     if (
+      !stopping &&
       mergedLoading &&
       (FORCE_ASK || params.mode === ChatMode.ASK) &&
       !messages.at(-1)?.attrs?.tool_call?.interrupts?.length
@@ -757,8 +805,8 @@ export default function useContext() {
     }
     // A failed local message is not a place to continue from.
     const base = lastServerMessage(messages);
-    let leaf = latestMessageOf(base, conversation.mapping);
-    if (base) {
+    let leaf = stoppedLeaf ?? latestMessageOf(base, conversation.mapping);
+    if (base && !stoppedLeaf) {
       const latest = await history.latestBelow(base.id).catch(() => undefined);
       // A question another client is still answering is neither shown nor
       // replied to: the view stays here, and the server waits for that reply
@@ -936,6 +984,7 @@ export default function useContext() {
         'id' in image ? image.id : image.attachment_id
       ),
     ]);
+    const resending = submissionRetry.current?.key === key;
     if (submissionRetry.current?.key !== key)
       submissionRetry.current = {
         key,
@@ -954,6 +1003,16 @@ export default function useContext() {
       retry.posthogEventId = params.posthogEventId;
     const { posthogEventId } = retry;
     beginChat(retry.id, conversationId, analyticsSurface, posthogEventId);
+    const step = {
+      requestId: retry.id,
+      chatId: conversationId,
+      clickEventId: posthogEventId,
+      trigger: resending ? ('retry' as const) : ('send' as const),
+      isAuto: !('posthogEventId' in params),
+      edition: params.edition,
+      level: params.level,
+    };
+    recordChatStep('loading', step);
     try {
       retry.images ??= await resolveConversationImages(
         namespaceId,
@@ -962,6 +1021,7 @@ export default function useContext() {
         true,
         { posthogEventId }
       );
+      recordChatStep('request_sent', step);
       const saved = await http.post(
         submissionUrl + '/messages',
         {
@@ -974,19 +1034,23 @@ export default function useContext() {
           headers: restoreBehaviorHeaders(retry.behavior),
         }
       );
+      recordChatStep('request_accepted', step, { message_id: saved.id });
       bindChatMessage(retry.id, saved.id, 'user');
-      if (saved.disposition === 'failed') finishChat(retry.id, 'failed');
+      if (saved.disposition === 'failed') {
+        const outcome = failedReceiptOutcome(saved);
+        finishChat(retry.id, outcome);
+        recordChatStep('turn_ended', step, { outcome });
+      }
       const parts = withUploadedImageParts(params.displayParts, retry.images);
       if (parts) cacheMessageDisplayParts(saved.id ?? retry.id, parts);
       submissionRetry.current = null;
       submissions.remember({ ...saved, query: params.query });
     } catch (error) {
-      if (!isTransientChatError(error))
-        finishChat(
-          retry.id,
-          isChatCancellation(error) ? 'cancelled' : 'failed',
-          chatErrorDetails(error).code
-        );
+      const outcome = isChatCancellation(error) ? 'cancelled' : 'failed';
+      const { code } = chatErrorDetails(error);
+      if (!isTransientChatError(error)) finishChat(retry.id, outcome, code);
+      // This attempt is over even when the message can be sent again.
+      recordChatStep('turn_ended', step, { outcome, error_code: code });
       throw error;
     }
   };
@@ -996,12 +1060,20 @@ export default function useContext() {
 
   const onRegenerate = async (messageId: string) => {
     if (regeneratingRef.current) {
+      recordChatBlocked('regenerate', 'submitting', {
+        chat_id: conversationId,
+        message_id: messageId,
+      });
       return;
     }
 
     const parentId = messageOperator.getParent(messageId);
     const parentMessage = conversation.mapping[parentId];
     if (!parentMessage || !parentMessage.message.content) {
+      recordChatBlocked('regenerate', 'missing_message', {
+        chat_id: conversationId,
+        message_id: messageId,
+      });
       console.error('Cannot find parent user message to regenerate from');
       return;
     }
@@ -1040,7 +1112,12 @@ export default function useContext() {
         undefined,
         parentMessage.attrs?.edition,
         parentMessage.attrs?.level,
-        { approvalMode, analyticsSurface, posthogEventId: currentClickId() }
+        {
+          approvalMode,
+          analyticsSurface,
+          trigger: 'regenerate',
+          posthogEventId: currentClickId(),
+        }
       );
       recovery.reset();
       recovery.track(askFN);
@@ -1083,8 +1160,18 @@ export default function useContext() {
       loading ||
       askAbortRef.current ||
       recovery.isRecovering()
-    )
+    ) {
+      recordChatBlocked(
+        'edit',
+        !editedMessage
+          ? 'missing_message'
+          : recovery.isRecovering()
+            ? 'recovering'
+            : 'generating',
+        { chat_id: conversationId, message_id: messageId }
+      );
       return;
+    }
     if (recovery.hasPendingEdit()) {
       await recovery.recover({ force: true });
       return;
@@ -1137,6 +1224,7 @@ export default function useContext() {
         {
           approvalMode,
           analyticsSurface,
+          trigger: editedMessage.attrs?.pending_query ? 'retry' : 'edit',
           posthogEventId: currentClickId(),
           keepCurrentBranchUntilAccepted: Boolean(onAccepted),
           onUserMessageAccepted: () => {
@@ -1208,6 +1296,11 @@ export default function useContext() {
       rejectPhaseRef.current.stopped = true;
       return;
     }
+    if (stoppingRef.current)
+      return stoppingRef.current.then(
+        () => undefined,
+        () => undefined
+      );
     const cancel = askAbortRef.current;
     const edit = editTransportRef.current;
     const editStopTarget =
@@ -1217,7 +1310,7 @@ export default function useContext() {
           edit.outcome.requestId)
         : undefined;
     askAbortRef.current = null;
-    try {
+    const stopping = (async () => {
       await stopStream({
         cancel,
         cancelUrl: `/namespaces/${namespaceId}/wizard/stream/cancel`,
@@ -1227,9 +1320,26 @@ export default function useContext() {
         setLoading,
       });
       recovery.stop();
+      const base = lastServerMessage(messages);
+      if (
+        base?.message.role === OpenAIMessageRole.USER &&
+        !base.attrs?.tool_call?.decisions?.length
+      ) {
+        const leaf = await history.syncBelow(base.id);
+        if (!leaf || isQuestion(leaf))
+          throw new Error('Stop has no confirmed reply');
+        return leaf;
+      }
+      return undefined;
+    })();
+    stoppingRef.current = stopping;
+    try {
+      await stopping;
     } catch {
       toast.error(t('chat.stop_failed'));
       void recovery.recover({ force: true });
+    } finally {
+      if (stoppingRef.current === stopping) stoppingRef.current = null;
     }
   };
 

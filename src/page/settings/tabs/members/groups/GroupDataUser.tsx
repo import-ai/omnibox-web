@@ -3,23 +3,19 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/Button';
 import PopConfirm from '@/components/popconfirm';
 import UserCard from '@/components/user-card';
-import { Member, Role } from '@/interface';
+import { Member } from '@/interface';
 
 import AddMember from '../AddMember';
 import { findMemberByUserId } from '../memberDisplay';
-import { UseGroupUser } from './useGroupUser';
+import { groupCandidates } from '../memberOrder';
+import type { GroupUser, UseGroupUser } from './useGroupUser';
 
 interface GroupProps extends UseGroupUser {
   member: Array<Member>;
   namespace_id: string;
   onRemove: (id: string) => void;
   groupUserRefetch: () => void;
-  groupUserData: Array<{
-    id: string;
-    role: Role;
-    email: string;
-    username: string;
-  }>;
+  groupUserData: GroupUser[];
 }
 
 export default function GroupDataUser(props: GroupProps) {
@@ -84,9 +80,7 @@ export default function GroupDataUser(props: GroupProps) {
         group_id={group_id}
         refetch={groupUserRefetch}
         namespace_id={namespace_id}
-        data={member.filter(
-          item => groupUserData.findIndex(i => i.email === item.email) < 0
-        )}
+        data={groupCandidates(member, groupUserData)}
       />
     </div>
   );

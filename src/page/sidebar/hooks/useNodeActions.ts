@@ -12,6 +12,7 @@ import { addToChatContext, openCopilotForChatContext } from '@/lib/chatBridge';
 import { deleteResource } from '@/lib/deleteResource';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { http } from '@/lib/request';
+import { requestErrorEventId } from '@/lib/requestErrorEvent';
 import { newFileEditorLocationState } from '@/page/resource/editor/focusNewFileTitle';
 import { navigateToResource } from '@/page/resource/resourceNavigation';
 import { useRssFolderConfig } from '@/page/sidebar/components/rss-folder/useRssFolderConfig';
@@ -140,6 +141,7 @@ export function useNodeActions(
             tier: currentNamespace?.tier,
             isOwner: currentNamespace?.is_owner,
             trigger: 'sidebar_file_create',
+            parentEventId: requestErrorEventId(error),
           }
         );
       });

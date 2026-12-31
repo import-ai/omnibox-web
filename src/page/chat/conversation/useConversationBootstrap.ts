@@ -24,7 +24,7 @@ import { isTerminalMessageStatus } from '@/page/chat/core/types/chatResponse';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 import { getTitleFromConversationDetail } from '@/page/chat/utils';
 
-import { resumeStreamCursor } from './chatStreamRecovery';
+import { activeLeaf, resumeStreamCursor } from './chatStreamRecovery';
 import {
   clearCachedConversation,
   clearCachedConversationIfUnchanged,
@@ -222,7 +222,11 @@ function resumeLoadedConversation(
     messageOperator,
     `/api/v1/namespaces/${namespaceId}/wizard/stream/resume`,
     resumeStreamCursor(conversation),
-    { channel: 'web' }
+    {
+      channel: 'web',
+      leaf: activeLeaf(conversation),
+      mapping: conversation.mapping,
+    }
   );
   options.trackStream?.(runtime.resumeFN);
   const resumeFN = runtime.resumeFN;

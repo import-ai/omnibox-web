@@ -8,6 +8,7 @@ import {
   elementProperties,
   elementViewedName,
 } from './elementViewed';
+import { startElementView, sweepElementViews } from './elementViews';
 import {
   currentPageResourceId,
   currentProductPage,
@@ -221,6 +222,7 @@ export function prepareViewedEvent(event: CaptureResult) {
     event.properties.enabled = !el.matches(
       ':disabled,[aria-disabled="true"],[data-disabled]'
     );
+  startElementView(el, definition.elementId, exposure_id, event.uuid);
   return event;
 }
 
@@ -231,6 +233,7 @@ export function hasPendingWebExposures() {
 // The SDK observes each mounted control once. Recheck that same control if a
 // pageview changes, its business context changes, or an overlay stopped capture.
 export function refreshWebExposures() {
+  sweepElementViews();
   const page = currentProductPage();
   currentView();
   for (const wrapper of viewed) {

@@ -21,10 +21,19 @@ import {
 import { detectBrowserLanguage } from '@/lib/detectLanguage';
 import { removeGlobalCredential } from '@/page/user/util';
 
+import {
+  captureAtomic,
+  httpRoute,
+  isAtomicRequest,
+  isPageUnloading,
+  requestOutcome,
+} from './atomicEvents';
 import { failAction } from './businessEvents';
 import { currentClickId } from './buttonInteraction';
 import { reconcileChatHistory } from './chatBusinessEvents';
+import { guarded } from './chatSteps';
 import { POSTHOG_EVENT_HEADER, posthogEventHeaders } from './posthogEvent';
+import { rememberRequestError } from './requestErrorEvent';
 import { resourceWrite } from './resourceBusinessEvents';
 
 export interface RequestConfig extends AxiosRequestConfig {
@@ -44,6 +53,41 @@ export interface RequestConfig extends AxiosRequestConfig {
   muteWhen?: (error: AxiosError) => boolean;
 }
 
+type AtomicRequest = {
+  method: string;
+  route: string;
+  start: number;
+  parent?: string;
+};
+const atomicRequests = new WeakMap<object, AtomicRequest>();
+
+function endAtomicRequest(
+  config: object | undefined,
+  status: number | undefined,
+  error?: unknown
+) {
+  const started = config && atomicRequests.get(config);
+  if (!started) return;
+  atomicRequests.delete(config);
+  const id = captureAtomic(
+    'api_request_ended',
+    {
+      http_request_method: started.method as 'POST',
+      http_route: started.route,
+      http_response_status_code: status,
+      transport: 'http',
+      ...(error === undefined
+        ? { outcome: 'ok' as const }
+        : status
+          ? { outcome: 'error' as const, error_type: `http_${status}` }
+          : requestOutcome(error)),
+      duration_ms: performance.now() - started.start,
+    },
+    { parentEventId: started.parent ?? null, unload: isPageUnloading() }
+  );
+  rememberRequestError(error, id);
+}
+
 const pendingWrites = new WeakMap<
   object,
   NonNullable<ReturnType<typeof resourceWrite>>
@@ -53,6 +97,7 @@ const request: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
+    'X-Chat-Filter-Codes': '1',
     'X-Client-Platform': 'web',
   },
 });
@@ -67,11 +112,10 @@ request.interceptors.request.use(
   config => {
     // Axios has normalized the header names and merged per-request overrides.
     const url = config.url ?? '';
-    if (
+    const external =
       config.baseURL !== API_BASE_URL ||
-      /^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(url.trimStart()) ||
-      /^\/?trace(?:[/?#]|$)/.test(url)
-    ) {
+      /^(?:[a-z][\w+.-]*:|[\\/]{2})/i.test(url.trimStart());
+    if (external || /^\/?trace(?:[/?#]|$)/.test(url)) {
       config.headers.delete(POSTHOG_EVENT_HEADER);
     }
     const token = localStorage.getItem('token');
@@ -120,6 +164,16 @@ request.interceptors.request.use(
       config.data
     );
     if (write) pendingWrites.set(config, write);
+    const method = (config.method ?? 'get').toUpperCase();
+    if (!external && isAtomicRequest(method, url)) {
+      const parent = config.headers.get(POSTHOG_EVENT_HEADER);
+      atomicRequests.set(config, {
+        method,
+        route: httpRoute(url),
+        start: performance.now(),
+        parent: typeof parent === 'string' ? parent : undefined,
+      });
+    }
     return config;
   },
   error => {
@@ -151,7 +205,8 @@ request.interceptors.response.use(
       /^\/(?:namespaces|shares)\/[^/]+\/conversations\/([^/]+)\/messages$/.exec(
         response.config.url ?? ''
       );
-    if (history) reconcileChatHistory(history[1], response.data);
+    if (history) guarded(() => reconcileChatHistory(history[1], response.data));
+    endAtomicRequest(response.config, response.status);
     pendingWrites.get(response.config)?.success(response.data);
     rememberBehaviorUpload(
       response.config.url || '',
@@ -161,6 +216,13 @@ request.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError) => {
+    endAtomicRequest(
+      error.config,
+      axios.isCancel(error)
+        ? undefined
+        : (error.response?.status ?? error.status),
+      error
+    );
     const write = error.config && pendingWrites.get(error.config);
     if (write) failAction(write.finish, error);
     if (axios.isCancel(error)) {
@@ -197,6 +259,10 @@ request.interceptors.response.use(
       ) {
         // @ts-ignore
         errorMessage = err.response.data.message;
+      } else if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
+        errorMessage = i18next.t('request.timeout');
+      } else if (err.code === 'ERR_NETWORK') {
+        errorMessage = i18next.t('request.network_error');
       } else {
         switch (err.status) {
           case 400:

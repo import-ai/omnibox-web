@@ -43,6 +43,7 @@ import {
   buildEditBaseline,
   type EditBaseline,
 } from '@/page/resource/editor/editBaseline';
+import { miniProgramEditorProps } from '@/page/resource/editor/MiniProgramEmbed';
 import { normalizeResourceEditorContent } from '@/page/resource/editor/normalizeResourceEditorContent';
 import { useResourceEditorSave } from '@/page/resource/editor/useResourceEditorSave';
 import { useResourceImageUpload } from '@/page/resource/editor/useResourceImageUpload';
@@ -359,6 +360,7 @@ export default function Editor(props: IEditorProps) {
       <div className="resource-editable-editor" ref={editorSurfaceRef}>
         {editorContent !== null ? (
           <ResourceOmniboxEditor
+            {...miniProgramEditorProps(resource, t)}
             key={resource.id}
             content={editorContent}
             locale={i18n.language}

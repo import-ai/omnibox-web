@@ -22,11 +22,11 @@ import Actions from '@/page/chat/header/Actions';
 import Title from '@/page/chat/header/title';
 import { useChatTitle } from '@/page/chat/header/useChatTitle';
 import { useResourceCommentsPanel } from '@/page/resource/comments/ResourceCommentsContext';
-import ResourceHistoryPanel from '@/page/resource/history/ResourceHistoryPanel';
 
 import { getCopilotWorkspace, useCopilotStore } from './copilotStore';
 import CopilotToggleButton from './CopilotToggleButton';
 import CopilotView from './CopilotView';
+import { useResourceSidePanel } from './ResourceSidePanel';
 import {
   COPILOT_PANEL_TRANSITION_MS,
   useCopilotPanelLayout,
@@ -39,7 +39,6 @@ interface CopilotPanelProps {
 }
 
 function CopilotPanelContent({ namespaceId }: { namespaceId: string }) {
-  const commentsPanel = useResourceCommentsPanel();
   const workspace = useCopilotStore(state =>
     getCopilotWorkspace(state, namespaceId)
   );
@@ -52,26 +51,8 @@ function CopilotPanelContent({ namespaceId }: { namespaceId: string }) {
   const { chatTitle } = useChatTitle(namespaceId, conversationId);
   const homePage = workspace.view === 'home';
   const conversationsPage = workspace.view === 'history';
-  if (commentsPanel?.panelOpen) {
-    return (
-      <div
-        ref={commentsPanel.setPanelElement}
-        className="resource-comments-panel relative flex h-full min-h-0 flex-col bg-background text-foreground"
-      />
-    );
-  }
-
-  if (
-    workspace.view === 'resource_history' &&
-    workspace.resourceHistoryResourceId
-  ) {
-    return (
-      <ResourceHistoryPanel
-        namespaceId={namespaceId}
-        resourceId={workspace.resourceHistoryResourceId}
-      />
-    );
-  }
+  const resourcePanel = useResourceSidePanel(namespaceId, workspace);
+  if (resourcePanel) return resourcePanel;
 
   return (
     <>

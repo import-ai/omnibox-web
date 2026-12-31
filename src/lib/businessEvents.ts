@@ -29,6 +29,7 @@ const businessEventNames = {
   ai_conversation_success: 'AI 对话成功',
   ai_conversation_failed: 'AI 对话失败',
   ai_conversation_cancelled: 'AI 对话取消',
+  chat_error: 'AI 对话报错展示',
   comment_submit_success: '标注／文档评论提交成功',
   comment_submit_failed: '标注／文档评论提交失败',
   comment_submit_cancelled: '标注／文档评论提交取消',

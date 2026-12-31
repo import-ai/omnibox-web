@@ -128,3 +128,85 @@ it('associates the submitter with the same click after async form validation', a
     has_value: true,
   });
 });
+
+describe('dialog_close', () => {
+  const closes = jest.fn();
+  beforeEach(() => {
+    stop();
+    closes.mockClear();
+    opens.mockReturnValue('open-uuid');
+    stop = observeDialogs(opens, closes);
+  });
+  afterEach(() => opens.mockReset());
+  const open = async (id = 'paywall_dialog') => {
+    document.body.innerHTML = `<div id="outside"></div><div role="dialog" data-product-dialog="${id}"><button>ok</button><span>text</span></div>`;
+    await settle();
+    return document.querySelector('[role="dialog"]')!;
+  };
+
+  it('explains each close and links it to the opening', async () => {
+    let dialog = await open();
+    dialog
+      .querySelector('button')!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    dialog.setAttribute('data-state', 'closed');
+    await settle();
+    dialog = await open();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    );
+    dialog.remove();
+    await settle();
+    dialog = await open();
+    document
+      .getElementById('outside')!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    dialog.setAttribute('data-state', 'closed');
+    await settle();
+    await settle();
+    expect(closes.mock.calls.map(([p, parent]) => [p.reason, parent])).toEqual([
+      ['button', 'open-uuid'],
+      ['escape', 'open-uuid'],
+      ['outside', 'open-uuid'],
+    ]);
+    expect(closes.mock.calls[0][0]).toMatchObject({
+      dialog_id: 'paywall_dialog',
+      dialog_name: '套餐权益提示弹窗',
+      page_id: 'chat_home_page',
+    });
+  });
+
+  it('separates replacement from a programmatic close', async () => {
+    let now = 10_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const dialog = await open();
+    now += 5_000;
+    dialog.remove();
+    await settle();
+    await settle();
+    await open();
+    now += 5_000;
+    document.body.innerHTML =
+      '<div role="dialog" data-product-dialog="workspace_settings_dialog"></div>';
+    await settle();
+    await settle();
+    expect(closes.mock.calls.map(([p]) => p.reason)).toEqual([
+      'programmatic',
+      'replaced',
+    ]);
+    jest.restoreAllMocks();
+  });
+});
+
+it('links an opening to the event that caused it', async () => {
+  document.body.innerHTML =
+    '<div data-product-dialog="paywall_dialog" data-dialog-params=\'{"scene":"storage_limit"}\' data-dialog-parent-event="request-1"></div>' +
+    '<div data-product-dialog="profile_password_dialog"></div>';
+  await settle();
+  expect(opens.mock.calls[0][0]).toMatchObject({
+    dialog_id: 'paywall_dialog',
+    scene: 'storage_limit',
+    parent_event_id: 'request-1',
+  });
+  expect(opens.mock.calls[1][0]).not.toHaveProperty('parent_event_id');
+});

@@ -28,6 +28,62 @@ export interface MessageOperator {
   getParent: (id: string) => string;
 }
 
+function isProcess(node: MessageDetail) {
+  return (
+    (node.attrs?.answer_phase ?? node.attrs?.context?.answer_phase) ===
+    'process'
+  );
+}
+
+// Older history pages can identify each branch by its first process frame.
+// Only translate the current branch; other branches may not be loaded at all.
+function answerSiblings(
+  conversation: ConversationDetail,
+  node: MessageDetail,
+  ids: string[]
+) {
+  if (
+    ids.includes(node.id) ||
+    node.message.role !== OpenAIMessageRole.ASSISTANT ||
+    isProcess(node)
+  )
+    return ids;
+  let parent = conversation.mapping[node.parent_id];
+  const seen = new Set<string>();
+  while (parent && !seen.has(parent.id)) {
+    if (
+      parent.message.role === OpenAIMessageRole.USER &&
+      !parent.attrs?.tool_call?.decisions?.length
+    )
+      break;
+    if (isProcess(parent) && ids.includes(parent.id)) {
+      return ids.map(id => (id === parent.id ? node.id : id));
+    }
+    seen.add(parent.id);
+    parent = conversation.mapping[parent.parent_id];
+  }
+  return ids;
+}
+
+// A branch page loads only one path. Preserve its ordered alternatives
+// while a regenerated answer has not yet received its own history page.
+function liveAnswerSiblings(conversation: ConversationDetail, local: string[]) {
+  for (let i = local.length - 1; i >= 0; i--) {
+    const previous = conversation.mapping[local[i]];
+    const ids = previous?.sibling_ids;
+    if (!ids?.length) continue;
+    let known = answerSiblings(conversation, previous, ids);
+    if (!known.includes(previous.id)) continue;
+    const newer = local.slice(i + 1);
+    // Resolve old process aliases before deduplicating late stream frames.
+    for (const id of newer) {
+      known = answerSiblings(conversation, conversation.mapping[id], known);
+    }
+    return [...new Set([...known, ...newer])];
+  }
+  return local;
+}
+
 function getChildren(
   conversation: ConversationDetail,
   id: string,
@@ -36,14 +92,26 @@ function getChildren(
   if (targetRole === OpenAIMessageRole.ASSISTANT) {
     const currentNode = conversation.mapping[id];
     if (currentNode) {
+      const children = currentNode.children ?? [];
+      if (currentNode.attrs?.stopped_before_output && !children.length)
+        return [];
+      const next = children.filter(childId => {
+        const child = conversation.mapping[childId];
+        return (
+          child &&
+          (child.message.role !== OpenAIMessageRole.USER ||
+            child.attrs?.tool_call?.decisions?.length)
+        );
+      });
       if (
         currentNode.message.role === OpenAIMessageRole.ASSISTANT &&
-        !hasToolCalls(currentNode)
+        !hasToolCalls(currentNode) &&
+        (!isProcess(currentNode) || !next.length)
       ) {
         return [id];
       }
       const targetChildren: string[] = [];
-      for (const childId of currentNode.children || []) {
+      for (const childId of next) {
         targetChildren.push(...getChildren(conversation, childId, targetRole));
       }
       return targetChildren;
@@ -354,7 +422,12 @@ export function createMessageOperator(
      */
     getSiblings: (id: string): string[] => {
       const currentNode = conversation.mapping[id];
-      if (currentNode?.sibling_ids) return currentNode.sibling_ids;
+      if (currentNode?.sibling_ids)
+        return answerSiblings(
+          conversation,
+          currentNode,
+          currentNode.sibling_ids
+        );
       if (currentNode && hasToolCalls(currentNode)) {
         return [id];
       }
@@ -368,7 +441,10 @@ export function createMessageOperator(
           parentNode = conversation.mapping[parentNode.parent_id];
           if (!parentNode) return [];
         }
-        return getChildren(conversation, parentNode.id, currentRole);
+        const local = getChildren(conversation, parentNode.id, currentRole);
+        return currentRole === OpenAIMessageRole.ASSISTANT && local.includes(id)
+          ? liveAnswerSiblings(conversation, local)
+          : local;
       }
       return [];
     },

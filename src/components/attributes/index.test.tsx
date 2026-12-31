@@ -27,21 +27,10 @@ jest.mock('@/components/attributes/Metadata', () => ({
 jest.mock('@/components/attributes/CreatedTimeAttribute', () => ({
   CreatedTimeAttribute: () => <div data-testid="created-time" />,
 }));
+let mockMentionMembers: Record<string, unknown> = {};
 jest.mock('@/page/resource/useMentionUsers', () => ({
   useMentionUsers: (namespaceId?: string) => ({
-    membersById:
-      namespaceId &&
-      (
-        globalThis as {
-          __mentionMembers?: Record<string, unknown>;
-        }
-      ).__mentionMembers
-        ? (
-            globalThis as {
-              __mentionMembers: Record<string, unknown>;
-            }
-          ).__mentionMembers
-        : {},
+    membersById: namespaceId ? mockMentionMembers : {},
   }),
 }));
 
@@ -207,7 +196,56 @@ describe('Attributes', () => {
     ).toBeNull();
   });
 
-  it('shows people on a shared file without hover cards', async () => {
+  it.each<[Resource['resource_type'], Resource['attrs']]>([
+    ['doc', {}],
+    ['link', { url: 'https://example.com/article' }],
+    ['file', { original_name: 'meeting.m4a' }],
+  ])('hides people without gaps on a shared %s', async (type, attrs) => {
+    const resource: Resource = {
+      id: 'resource-1',
+      parent_id: 'team-root',
+      resource_type: type,
+      space_type: 'teamspace',
+      has_children: false,
+      created_at: '2026-01-02T03:04:05Z',
+      attrs: { ...attrs, metadata: { author: 'Article author' } },
+      creator: { label: 'Alice', initial: 'A', tone: '0', interactive: false },
+      collaborators: [
+        { label: 'Bob', initial: 'B', tone: '1', interactive: false },
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <Attributes
+          namespaceId="share-1"
+          resource={resource}
+          readOnly
+          isShared
+        />
+      );
+    });
+
+    expect(
+      container.querySelector('[data-testid="resource-creator"]')
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="resource-collaborators"]')
+    ).toBeNull();
+    expect(container.textContent).not.toMatch(/Alice|Bob/);
+    expect(container.querySelector('[data-testid="tags"]')).not.toBeNull();
+    const created = container.querySelector('[data-testid="created-time"]');
+    expect(created?.nextElementSibling?.getAttribute('data-testid')).toBe(
+      'metadata'
+    );
+    if (attrs?.url) {
+      expect(container.querySelector('a')?.getAttribute('href')).toBe(
+        attrs.url
+      );
+    }
+  });
+
+  it('keeps non-interactive people on a read-only workspace file', async () => {
     await act(async () => {
       root.render(
         <Attributes
@@ -244,6 +282,7 @@ describe('Attributes', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    mockMentionMembers = {};
   });
 
   it('shows the article url and published time of an rss item', async () => {
@@ -297,11 +336,7 @@ describe('Attributes', () => {
   });
 
   it('reuses the editor mention card only for an active member', async () => {
-    (
-      globalThis as {
-        __mentionMembers?: Record<string, unknown>;
-      }
-    ).__mentionMembers = {
+    mockMentionMembers = {
       'user-b': {
         id: 'user-b',
         username: 'bob',
@@ -355,15 +390,10 @@ describe('Attributes', () => {
     expect(document.body.textContent).toContain('鲍勃');
     expect(document.body.textContent).toContain('b@qq.com');
     expect(collaborators?.textContent).toContain('鲍勃（bob）');
-    (
-      globalThis as { __mentionMembers?: Record<string, unknown> }
-    ).__mentionMembers = undefined;
   });
 
   it('replaces a stale attribute name when the member list refreshes', async () => {
-    (
-      globalThis as { __mentionMembers?: Record<string, unknown> }
-    ).__mentionMembers = {
+    mockMentionMembers = {
       'user-b': {
         id: 'user-b',
         username: 'bob',
@@ -412,8 +442,5 @@ describe('Attributes', () => {
     expect(collaborators?.textContent).toContain('新名（bob）');
     expect(collaborators?.textContent).not.toContain('旧名（bob）');
     expect(creator?.textContent).toContain('旧创建者（hewen）');
-    (
-      globalThis as { __mentionMembers?: Record<string, unknown> }
-    ).__mentionMembers = undefined;
   });
 });

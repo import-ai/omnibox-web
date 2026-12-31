@@ -4,6 +4,13 @@ import { v4 as uuid } from 'uuid';
 import type { ConversationDetail } from '@/page/chat/core/types/conversation';
 
 import { captureBusiness } from './businessEvents';
+import {
+  guarded,
+  loadedChatTurn,
+  rememberChatRequest,
+  seenChatTurn,
+  settleChatTurn,
+} from './chatSteps';
 
 interface Attempt {
   conversation: string;
@@ -23,12 +30,17 @@ function storageKey() {
 }
 function pending(): Record<string, Attempt> {
   if (!posthog.__loaded) return {};
-  return JSON.parse(sessionStorage.getItem(storageKey()) ?? '{}');
+  return (
+    guarded(() => JSON.parse(sessionStorage.getItem(storageKey()) ?? '{}')) ??
+    {}
+  );
 }
 function store(attempts: Record<string, Attempt>) {
-  if (Object.keys(attempts).length)
-    sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
-  else sessionStorage.removeItem(storageKey());
+  guarded(() => {
+    if (Object.keys(attempts).length)
+      sessionStorage.setItem(storageKey(), JSON.stringify(attempts));
+    else sessionStorage.removeItem(storageKey());
+  });
 }
 
 export function beginHomeChat(surface: string, posthogEventId?: string) {
@@ -44,13 +56,18 @@ export function beginChat(
   posthogEventId?: string
 ) {
   if (!posthog.__loaded) return;
+  rememberChatRequest({
+    requestId: id,
+    chatId: conversation || undefined,
+    clickEventId: posthogEventId,
+  });
   const attempts = pending();
   const existing = attempts[id];
   if (existing) {
-    if (conversation && existing.conversation !== conversation) {
-      existing.conversation = conversation;
-      store(attempts);
-    }
+    if (conversation) existing.conversation = conversation;
+    // The reply of an earlier attempt is not the one this waits for.
+    delete existing.assistantMessage;
+    store(attempts);
     return;
   }
   const fields = {
@@ -115,27 +132,38 @@ export function reconcileChatHistory(
     !['success', 'stopped', 'failed'].includes(leaf.status)
   )
     return;
-  let parent = page.mapping[leaf.parent_id];
-  while (parent && parent.message.role !== 'user')
-    parent = page.mapping[parent.parent_id];
+  const outcome =
+    leaf.status === 'stopped'
+      ? 'cancelled'
+      : leaf.status === 'failed'
+        ? 'failed'
+        : 'success';
+  const phase = leaf.attrs?.answer_phase ?? leaf.attrs?.context?.answer_phase;
+  const isAnswer = phase !== 'process' && !leaf.message.tool_calls?.length;
+  const isPaused = Boolean(leaf.attrs?.tool_call?.interrupts?.length);
+  // Text before a tool call is complete on its own, but the turn goes on
+  // unless the tool waits for an approval.
+  if (outcome === 'success' && !isAnswer && !isPaused) return;
+  const hasAnswer = isAnswer && Boolean(leaf.message.content?.trim());
+  const errorCode = outcome === 'failed' ? leaf.attrs?.error_code : undefined;
+  const { turnId, requestId } = loadedChatTurn(leaf, page.mapping);
+  const settled = {
+    turnId,
+    messageId: leaf.id,
+    outcome,
+    errorCode,
+    hasAnswer,
+  } as const;
   for (const [id, attempt] of Object.entries(attempts)) {
     if (attempt.conversation !== conversation) continue;
-    if (
-      attempt.assistantMessage
-        ? attempt.assistantMessage !== leaf.id
-        : !parent ||
-          (parent.id !== attempt.userMessage &&
-            parent.attrs?.client_request_id !== id)
-    )
-      continue;
+    // Only the stored attempts survive a reload.
+    if (id !== requestId && attempt.assistantMessage !== leaf.id) continue;
     bindChatMessage(id, leaf.id, 'assistant');
-    finishChat(
-      id,
-      leaf.status === 'stopped'
-        ? 'cancelled'
-        : leaf.status === 'failed'
-          ? 'failed'
-          : 'success'
-    );
+    finishChat(id, outcome, errorCode);
+    settleChatTurn({ requestId: id, chatId: conversation }, settled);
   }
+  // An answered approval has no business record, and a request that was reported
+  // as failed can still have been answered.
+  if (requestId && !attempts[requestId] && seenChatTurn(requestId))
+    settleChatTurn({ requestId, chatId: conversation }, settled);
 }

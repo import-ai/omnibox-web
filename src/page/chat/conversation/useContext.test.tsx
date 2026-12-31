@@ -8,6 +8,7 @@ import { registerBehaviorRequestStarter } from '@/lib/behaviorRequest';
 import * as buttons from '@/lib/buttonInteraction';
 import { setPendingChatPayload } from '@/lib/chatBridge';
 import * as chatEvents from '@/lib/chatBusinessEvents';
+import * as chatSteps from '@/lib/chatSteps';
 import { getChatInputDraft } from '@/page/chat/chat-input/chatInputDraft';
 import {
   beginChatSubmissionPreparation,
@@ -71,7 +72,7 @@ jest.mock('@/lib/request', () => ({
   http: {
     post: (...args: unknown[]) => mockPost(...args),
     get: (url: string, ...args: unknown[]) =>
-      url.endsWith('/submissions')
+      url.endsWith('/submissions') && !(args[0] as { params?: object })?.params
         ? Promise.resolve([])
         : mockGet(url, ...args),
   },
@@ -107,7 +108,15 @@ jest.mock('@/page/chat/core/messageOperator.ts', () => ({
 
 jest.mock('@/page/chat/conversation/utils.ts', () => ({
   ask: jest.fn(),
-  prepareBody: (conversation_id: string, query: string) => ({
+  prepareBody: (
+    conversation_id: string,
+    query: string,
+    _tools: unknown,
+    _resources: unknown,
+    _channel: unknown,
+    parent_message_id?: string
+  ) => ({
+    parent_message_id,
     conversation_id,
     query,
   }),
@@ -502,6 +511,48 @@ describe('useContext conversation cache failures', () => {
     mode: ChatMode.WRITE,
   };
 
+  it('queues the next question behind a pending stop and uses the persisted anchor', async () => {
+    const loaded = cachedConversation();
+    const first = loaded.mapping['message-a'];
+    first.status = 'success' as typeof first.status;
+    setCachedConversation(cacheScope, loaded);
+    mockGet.mockResolvedValue(loaded);
+    const context = await renderContext();
+    const cancellation = deferred<void>();
+    jest.mocked(stopStream).mockReturnValueOnce(cancellation.promise);
+    mockPost.mockResolvedValue({
+      disposition: 'queued',
+      client_request_id: 'receipt',
+    });
+    const anchor = {
+      ...first,
+      id: 'anchor',
+      parent_id: first.id,
+      status: 'stopped',
+      message: { role: 'assistant', content: '' },
+      attrs: { stopped_before_output: true },
+    };
+    mockGet.mockResolvedValue({
+      ...loaded,
+      current_node: 'anchor',
+      mapping: {
+        [first.id]: { ...first, children: ['anchor'] },
+        anchor,
+      },
+    });
+    await act(async () => {
+      const stop = context().onStop();
+      const send = context().sendMessage({ ...typed, mode: ChatMode.ASK });
+      await Promise.resolve();
+      expect(mockPost).not.toHaveBeenCalled();
+      cancellation.resolve();
+      await Promise.all([stop, send]);
+    });
+    expect(mockPost.mock.calls[0][1]).toMatchObject({
+      parent_message_id: 'anchor',
+    });
+  });
+
   it.each(['streaming', 'success'] as const)(
     'submits an Ask message without a run ID when the previous reply is %s',
     async status => {
@@ -543,14 +594,17 @@ describe('useContext conversation cache failures', () => {
     ['manual without capture', { posthogEventId: undefined }, undefined],
   ] as const)(
     'keeps the submission id and uses the correct event on text retry (%s)',
-    async (_kind, trigger, expectedEventId) => {
+    async (kind, trigger, expectedEventId) => {
       const begin = jest.spyOn(chatEvents, 'beginChat');
+      const record = jest.spyOn(chatSteps, 'recordChatStep');
       const loaded = cachedConversation();
       loaded.mapping['message-a'].message.role = 'assistant' as never;
       setCachedConversation(cacheScope, loaded);
       mockGet.mockResolvedValue(loaded);
       mockPost
-        .mockRejectedValueOnce(new Error('offline'))
+        .mockRejectedValueOnce(
+          Object.assign(new Error('offline'), { code: 'ERR_NETWORK' })
+        )
         .mockResolvedValueOnce({
           disposition: 'queued',
           client_request_id: 'receipt',
@@ -577,6 +631,20 @@ describe('useContext conversation cache failures', () => {
       );
       expect(begin.mock.calls.at(-1)?.[3]).toBe(expectedEventId);
       begin.mockRestore();
+      expect(
+        record.mock.calls
+          .filter(([step]) => step === 'loading')
+          .map(([, { trigger, isAuto }]) => [trigger, isAuto])
+      ).toEqual([
+        ['send', false],
+        ['retry', kind === 'automatic'],
+      ]);
+      expect(
+        record.mock.calls
+          .filter(([step]) => step === 'turn_ended')
+          .map(([, , properties]) => properties)
+      ).toEqual([{ outcome: 'failed', error_code: 'ERR_NETWORK' }]);
+      record.mockRestore();
       expect(mockPost.mock.calls[0][2]?.headers['x-omnibox-action-id']).toBe(
         'action-1'
       );
@@ -585,6 +653,55 @@ describe('useContext conversation cache failures', () => {
         'traceparent'
       );
       expect(actionStarts).toBe(1);
+    }
+  );
+
+  it.each([
+    ['at once', 'Message was stopped', 'cancelled'],
+    ['at once', 'Out of credits', 'failed'],
+    ['later', 'Message was stopped', 'cancelled'],
+    ['later', 'Out of credits', 'failed'],
+  ] as const)(
+    'ends a refused submission by its reason (%s, %s)',
+    async (when, error, outcome) => {
+      const finish = jest.spyOn(chatEvents, 'finishChat');
+      const record = jest.spyOn(chatSteps, 'recordChatStep');
+      const loaded = cachedConversation();
+      loaded.mapping['message-a'].message.role = 'assistant' as never;
+      setCachedConversation(cacheScope, loaded);
+      const receipt = (disposition: string, id: string) => ({
+        disposition,
+        client_request_id: id,
+        id: 'message-b',
+        error,
+      });
+      mockGet.mockImplementation(
+        async (_url: string, config?: { params?: { id?: string } }) =>
+          config?.params?.id ? receipt('failed', config.params.id) : loaded
+      );
+      mockPost.mockImplementationOnce(
+        async (_url: string, body: { client_request_id: string }) =>
+          receipt(
+            when === 'at once' ? 'failed' : 'queued',
+            body.client_request_id
+          )
+      );
+      const context = await renderContext();
+      await act(async () => {
+        await context().sendMessage({ ...typed, mode: ChatMode.ASK });
+      });
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 400));
+      });
+      const { client_request_id: requestId } = mockPost.mock.calls[0][1];
+      expect(finish.mock.calls).toEqual([[requestId, outcome]]);
+      expect(
+        record.mock.calls
+          .filter(([step]) => step === 'turn_ended')
+          .map(([, step, properties]) => [step.requestId, properties])
+      ).toEqual([[requestId, { outcome }]]);
+      finish.mockRestore();
+      record.mockRestore();
     }
   );
 
@@ -1995,6 +2112,7 @@ describe('useContext conversation cache failures', () => {
       expect.objectContaining({
         reportAlreadyDecided: true,
         posthogEventId: 'decision-retry',
+        trigger: 'retry',
       })
     );
     expect(beginPendingQuery).not.toHaveBeenCalled();

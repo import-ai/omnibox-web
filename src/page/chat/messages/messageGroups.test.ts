@@ -31,6 +31,34 @@ function displayIds(messages: MessageDetail[]) {
 }
 
 describe('buildMessageDisplayItems', () => {
+  it('hides only an empty stop anchor without removing its continuation', () => {
+    const first = buildMessage({
+      id: 'first',
+      message: { role: OpenAIMessageRole.USER, content: '1 + 1?' },
+    });
+    const anchor = buildMessage({
+      id: 'anchor',
+      parent_id: 'first',
+      status: MessageStatus.STOPPED,
+      attrs: { stopped_before_output: true },
+    });
+    const next = buildMessage({
+      id: 'next',
+      parent_id: 'anchor',
+      message: { role: OpenAIMessageRole.USER, content: '2 + 2?' },
+    });
+    const chain = [first, anchor, next];
+    expect(displayIds(chain)).toEqual(['message:first', 'message:next']);
+    expect(chain[1].id).toBe('anchor');
+    expect(isLatestTurnGenerating([first, anchor])).toBe(false);
+    expect(
+      displayIds([
+        first,
+        { ...anchor, message: { ...anchor.message, content: 'partial' } },
+      ]).at(-1)
+    ).toBe('message:anchor');
+  });
+
   it('collapses assistant/tool process messages after the final answer succeeds', () => {
     expect(
       displayIds([

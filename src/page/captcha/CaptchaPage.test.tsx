@@ -210,3 +210,41 @@ test('keeps login-method configuration available to the normal app layout', asyn
     '/apple/available',
   ]);
 });
+
+test('echoes the native attempt on ready and success without changing the URL', async () => {
+  const host = window as Window & { __captchaRequestId?: string };
+  host.__captchaRequestId = 'attempt-1';
+  try {
+    await openCaptcha('lang=en');
+    const context = { version: 1, captcha_request_id: 'attempt-1' };
+    expect(postMessage).toHaveBeenCalledWith(
+      JSON.stringify({ type: 'captcha_ready', ...context })
+    );
+    await act(async () => {
+      await sdkOptions!.captchaVerifyCallback('test-param');
+    });
+    expect(postMessage).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: 'captcha',
+        captchaVerifyParam: 'test-param',
+        ...context,
+      })
+    );
+    expect(location.href).not.toContain('attempt-1');
+  } finally {
+    delete host.__captchaRequestId;
+  }
+});
+
+test('reports an embed initialization failure instead of a ready widget', async () => {
+  window.initAliyunCaptcha = () => {
+    throw Error('init failed');
+  };
+  await openCaptcha('lang=en');
+  expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw).type)).toContain(
+    'captcha_error'
+  );
+  expect(
+    postMessage.mock.calls.map(([raw]) => JSON.parse(raw).type)
+  ).not.toContain('captcha_ready');
+});

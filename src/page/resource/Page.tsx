@@ -117,6 +117,7 @@ function PageContent(props: PageContentProps) {
           resource={resource}
           onResource={onResource}
           readOnly={readOnly}
+          isShared={!!shareId}
         />
       </div>
       {resource.resource_type === 'smart_folder' ? (

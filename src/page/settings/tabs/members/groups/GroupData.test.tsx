@@ -8,6 +8,7 @@ import { PublicSiteOriginContext } from '@/hooks/publicSiteContext';
 
 import GroupData from './GroupData';
 
+let mockGroupUsersReady = true;
 const mockShowToast = jest.fn();
 
 jest.mock('copy-to-clipboard', () => ({
@@ -30,6 +31,7 @@ jest.mock('@/lib/request', () => ({
 jest.mock('./useGroupUser', () => ({
   __esModule: true,
   default: () => ({
+    groupUsersReady: mockGroupUsersReady,
     groupUserData: [],
     onRemove: jest.fn(),
     groupUserRefetch: jest.fn(),
@@ -37,7 +39,7 @@ jest.mock('./useGroupUser', () => ({
 }));
 jest.mock('./GroupDataUser', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <div data-testid="group-users" />,
 }));
 jest.mock('@/components/tooltip', () => ({
   Tooltip: ({ children }: { children?: ReactNode }) => children,
@@ -69,12 +71,13 @@ jest.mock('@/components/ui/alert-dialog', () => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('GroupData copy link', () => {
-  let container: HTMLDivElement;
+  let container: HTMLTableElement;
   let root: Root;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    container = document.createElement('div');
+    mockGroupUsersReady = true;
+    container = document.createElement('table');
     root = createRoot(container);
   });
 
@@ -102,6 +105,17 @@ describe('GroupData copy link', () => {
       button.querySelector('.lucide-copy')
     )!;
   };
+
+  it('waits for group membership before offering candidates', async () => {
+    mockGroupUsersReady = false;
+    await renderWithOrigin();
+    expect(container.querySelector('[data-testid="group-users"]')).toBeNull();
+    mockGroupUsersReady = true;
+    await renderWithOrigin();
+    expect(
+      container.querySelector('[data-testid="group-users"]')
+    ).not.toBeNull();
+  });
 
   it('copies the invitation URL from the host public site', async () => {
     const copyButton = await renderWithOrigin('https://pre.omnibox.pro');

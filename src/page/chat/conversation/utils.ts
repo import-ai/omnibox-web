@@ -13,6 +13,7 @@ import {
   isTransientChatError,
 } from '@/lib/chatErrors';
 import { reportChatError } from '@/lib/chatErrorTracking';
+import { type ChatTrigger, observeChatStream } from '@/lib/chatSteps';
 import { http } from '@/lib/request';
 import { createStreamTransport } from '@/lib/streamTransport';
 import { WizardLang } from '@/lib/wizardLang';
@@ -39,8 +40,12 @@ import {
   isTerminalMessageStatus,
   OpenAIMessageRole,
 } from '@/page/chat/core/types/chatResponse.ts';
-import { MessageDetail } from '@/page/chat/core/types/conversation';
+import {
+  ConversationDetail,
+  MessageDetail,
+} from '@/page/chat/core/types/conversation';
 import { cacheMessageDisplayParts } from '@/page/chat/messages/messageDisplayPartsCache';
+import { checkInviteTasks } from '@/page/inviteReferral/settlement';
 
 function getPrivateSearchResources(
   context: IResTypeContext[]
@@ -243,6 +248,7 @@ export interface AskOutcome {
 }
 
 export interface AskOptions {
+  trigger?: ChatTrigger;
   analyticsSurface?: string;
   posthogEventId?: string;
   approvalMode?: ChatRequestBody['approval_mode'];
@@ -346,6 +352,9 @@ export function ask(
   // refusals must still reach the caller in that case.
   let serverAccepted = false;
   let assistantId: string | undefined;
+  const inviteUid =
+    typeof window === 'undefined' ? null : window.localStorage.getItem('uid');
+  let stopped = false;
   let streamError = false;
   const analyticsId =
     query.trim() && !tool_call?.decisions?.length
@@ -354,12 +363,30 @@ export function ask(
   const errorStage = tool_call?.decisions?.length ? 'decision' : 'stream';
   const outcome: AskOutcome = { failed: false, requestId: pendingId };
 
+  const stepRequestId = pendingId ?? analyticsId ?? uuidv4();
+  const observer = observeChatStream({
+    chatId: conversationId,
+    requestId: stepRequestId,
+    clickEventId: options.posthogEventId,
+    trigger:
+      tool_call?.decisions?.length && options.trigger !== 'retry'
+        ? 'approval'
+        : (options.trigger ?? 'send'),
+    // Only the user can resend through here.
+    isAuto: false,
+    // Answering an existing message: its turn now belongs to this request.
+    turnId: pendingId ? undefined : parent_message_id,
+    edition,
+    level,
+  });
+
   const transport = createStreamTransport(
     url,
     chatReq,
     async data => {
       const chatResponse = parseChatResponse(data);
       data = JSON.stringify(chatResponse);
+      observer.frame(chatResponse);
       if (
         chatResponse.response_type === 'error' &&
         chatResponse.code === 'interrupt_already_decided' &&
@@ -429,13 +456,23 @@ export function ask(
       }
       if (
         chatResponse.response_type === 'bos' &&
-        (chatResponse.role === 'user' || chatResponse.role === 'assistant')
+        // A user message added meanwhile belongs to its own request.
+        (chatResponse.role === 'assistant' ||
+          (chatResponse.role === 'user' && chatResponse.id === acceptedId))
       )
-        bindChatMessage(analyticsId, chatResponse.id, chatResponse.role);
-      if (chatResponse.response_type === 'stopped')
+        bindChatMessage(
+          observer.requestId(),
+          chatResponse.id,
+          chatResponse.role
+        );
+      if (chatResponse.response_type === 'stopped') {
+        stopped = true;
         finishChat(analyticsId, 'cancelled');
-      if (chatResponse.response_type === 'done' && !streamError)
+      }
+      if (chatResponse.response_type === 'done' && !streamError && !stopped) {
         finishChat(analyticsId, 'success');
+        checkInviteTasks(inviteUid);
+      }
       if (chatResponse.response_type === 'error') {
         finishChat(analyticsId, 'failed', chatResponse.code);
         streamError = true;
@@ -481,14 +518,14 @@ export function ask(
       }
     },
     streamCancelUrl(url),
-    undefined,
+    observer.opened,
     options.posthogEventId
   );
   return {
     ...transport,
     outcome,
     cancel: async () => {
-      await transport.cancel();
+      await observer.cancel(transport.cancel);
       finishChat(analyticsId, 'cancelled');
     },
     start: async () => {
@@ -499,8 +536,17 @@ export function ask(
           options.analyticsSurface ?? 'conversation',
           options.posthogEventId
         );
+      observer.requested(Boolean(tool_call?.decisions?.length));
       try {
-        await transport.start();
+        try {
+          await transport.start();
+        } catch (error) {
+          if (!isChatCancellation(error) && !isTransientChatError(error))
+            observer.failed(chatErrorDetails(error).code);
+          throw error;
+        } finally {
+          observer.closed(Boolean(transport.isDetached?.()));
+        }
         if (
           !transport.isDetached?.() &&
           !streamError &&
@@ -567,10 +613,17 @@ export function resumeStream(
     channel?: string;
     shareId?: string;
     requestId?: string;
+    /** The message on screen that the stream continues. */
+    leaf?: MessageDetail;
+    mapping?: ConversationDetail['mapping'];
   } = {},
   onOpen?: () => void
 ) {
   const requestId = context.requestId || uuidv4();
+  const observer = observeChatStream(
+    { chatId: conversationId },
+    { leaf: context.leaf, mapping: context.mapping }
+  );
   const transport = createStreamTransport(
     url,
     {
@@ -580,6 +633,7 @@ export function resumeStream(
     },
     async data => {
       const chatResponse = parseChatResponse(data);
+      observer.frame(chatResponse);
       if (chatResponse.response_type === 'error') {
         reportChatError(chatResponse, {
           conversationId,
@@ -594,13 +648,23 @@ export function resumeStream(
       messageProcessor(messageOperator, data);
     },
     streamCancelUrl(url),
-    onOpen
+    () => {
+      observer.opened();
+      onOpen?.();
+    },
+    observer.clickEventId()
   );
   return {
     ...transport,
+    cancel: () => observer.cancel(transport.cancel),
     start: async () => {
+      observer.connecting();
       try {
-        await transport.start();
+        try {
+          await transport.start();
+        } finally {
+          observer.closed(Boolean(transport.isDetached?.()));
+        }
       } catch (error) {
         if (!isChatCancellation(error)) {
           reportChatError(error, {

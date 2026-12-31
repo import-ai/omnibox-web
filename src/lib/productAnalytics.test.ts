@@ -12,7 +12,11 @@ import {
 } from '@/page/user/util';
 
 import { currentClickId, trackProductAction } from './buttonInteraction';
-import { capturePageView, resourcePageType } from './pageViews';
+import {
+  capturePageView,
+  leaveProductForCaptcha,
+  resourcePageType,
+} from './pageViews';
 import {
   captureAuthButton,
   captureProductException,
@@ -23,6 +27,7 @@ import {
 
 jest.mock('posthog-js', () => ({
   init: jest.fn(),
+  getPageViewId: jest.fn(),
   capture: jest.fn(),
   captureException: jest.fn(),
   identify: jest.fn(),
@@ -41,9 +46,11 @@ const claims = Buffer.from(
 ).toString('base64url');
 const token = `header.${claims}.signature`;
 
+let initialOptions: Parameters<typeof posthog.init>[1];
 beforeAll(() => {
   Object.assign(globalThis, { TextDecoder });
   initProductAnalytics('test-project', 'https://posthog.example.test', false);
+  initialOptions = jest.mocked(posthog.init).mock.calls[0][1];
 });
 
 afterEach(() => {
@@ -51,8 +58,23 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
+it('suppresses utility page events and resumes after leaving it', () => {
+  const beforeSend = initialOptions?.before_send;
+  if (typeof beforeSend !== 'function') throw Error('Missing guard');
+  const event = { uuid: 'test', event: '$pageleave', properties: {} };
+  try {
+    for (const path of ['/captcha', '/captcha/?lang=en', '/CAPTCHA#test']) {
+      history.replaceState({}, '', path);
+      expect(beforeSend(event)).toBeNull();
+    }
+    history.replaceState({}, '', '/user/login');
+    expect(beforeSend(event)).not.toBeNull();
+  } finally {
+    history.replaceState({}, '', '/');
+  }
+});
 it('uses explicit pageviews and removes titles and credentials from event and person URLs', () => {
-  const options = jest.mocked(posthog.init).mock.calls[0][1];
+  const options = initialOptions;
   expect(options?.autocapture).toBe(false);
   expect(options?.capture_pageview).toBe(false);
   expect(options?.capture_pageleave).toBe(true);
@@ -352,4 +374,28 @@ it('reports a caught exception via the PostHog exception API', () => {
   captureProductException(error);
 
   expect(posthog.captureException).toHaveBeenCalledWith(error);
+});
+
+it('counts a return to the same product page once after captcha', () => {
+  const path = '/user/login';
+  const loaded = posthog.__loaded;
+  try {
+    posthog.__loaded = true;
+    history.replaceState({}, '', path);
+    capturePageView('login_page', {}, path);
+    history.replaceState({}, '', '/captcha');
+    leaveProductForCaptcha();
+    history.replaceState({}, '', path);
+    capturePageView('login_page', {}, path);
+    capturePageView('login_page', {}, path);
+    expect(
+      jest
+        .mocked(posthog.capture)
+        .mock.calls.filter(([name]) => name === '$pageview')
+    ).toHaveLength(2);
+  } finally {
+    posthog.__loaded = loaded;
+    history.replaceState({}, '', '/');
+    leaveProductForCaptcha();
+  }
 });

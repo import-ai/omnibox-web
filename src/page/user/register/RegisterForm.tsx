@@ -24,6 +24,7 @@ import {
   captchaResultFromError,
   withCaptchaParam,
 } from '@/lib/captcha';
+import { captureFormInvalid } from '@/lib/inputAnalytics';
 import {
   type AuthTraceHeaders,
   captureAuthButton,
@@ -206,8 +207,15 @@ export function RegisterForm({ children, contactMethod }: IProps) {
               event.preventDefault();
               const headers = captureAuthButton('register', 'submit', 'email');
               runWithConsent(() => {
-                void emailForm.handleSubmit(data =>
-                  handleEmailSubmit(data, headers)
+                void emailForm.handleSubmit(
+                  data => handleEmailSubmit(data, headers),
+                  errors =>
+                    captureFormInvalid(
+                      'register_page',
+                      errors,
+                      emailForm.getValues(),
+                      headers?.['x-posthog-event-id']
+                    )
                 )();
               });
             }}
@@ -282,8 +290,15 @@ export function RegisterForm({ children, contactMethod }: IProps) {
               event.preventDefault();
               const headers = captureAuthButton('register', 'submit', 'phone');
               runWithConsent(() => {
-                void phoneForm.handleSubmit(data =>
-                  handlePhoneSubmit(data, headers)
+                void phoneForm.handleSubmit(
+                  data => handlePhoneSubmit(data, headers),
+                  errors =>
+                    captureFormInvalid(
+                      'register_page',
+                      errors,
+                      phoneForm.getValues(),
+                      headers?.['x-posthog-event-id']
+                    )
                 )();
               });
             }}

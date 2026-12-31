@@ -2,9 +2,10 @@ import type { ComponentPropsWithoutRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/Button';
+import type { AddonSku } from '@/components/pricing/catalog';
+import { usePricing } from '@/components/pricing/pricingContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/tooltip';
 import { trackButtonClick } from '@/lib/trackButtonClick';
-import { getUpgradeLink } from '@/lib/upgradeLink';
 import { cn } from '@/lib/utils';
 
 type I18nValues = Record<string, unknown>;
@@ -21,14 +22,11 @@ interface UpgradeUsageTooltipProps {
 
 interface UpgradeActionButtonProps {
   namespaceId?: string;
-  hasPermission?: boolean;
-  disabledReason?: string;
-  /** Keep the button clickable for members and route the press to a paywall. */
-  onDeniedPress?: () => void;
   className?: string;
   labelKey?: string;
   trackName?: string;
   entry?: string;
+  addonSku?: AddonSku;
 }
 
 export function UpgradeUsageTooltip({
@@ -65,29 +63,29 @@ export function UpgradeUsageTooltip({
 
 export function UpgradeActionButton({
   namespaceId,
-  hasPermission = true,
-  disabledReason,
-  onDeniedPress,
   className = 'text-sm h-5',
   labelKey = 'namespace.upgrade',
   trackName,
   entry,
+  addonSku,
 }: UpgradeActionButtonProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { showPricing } = usePricing();
 
   const handleClick = () => {
-    if (!hasPermission) {
-      onDeniedPress?.();
-      return;
-    }
     if (!namespaceId) {
       return;
     }
 
-    window.open(getUpgradeLink(i18n, namespaceId, entry), '_blank');
+    showPricing({
+      namespaceId,
+      tab: addonSku ? 'addon' : 'upgrade',
+      entry,
+      initialAddons: addonSku ? { [addonSku]: 1 } : undefined,
+    });
   };
 
-  const button = (
+  return (
     <Button
       type="button"
       variant="default"
@@ -95,24 +93,8 @@ export function UpgradeActionButton({
       className={className}
       trackName={trackName}
       onClick={handleClick}
-      disabled={!hasPermission && !onDeniedPress}
     >
       {t(labelKey)}
     </Button>
-  );
-
-  if (hasPermission || !disabledReason || onDeniedPress) {
-    return button;
-  }
-
-  return (
-    <Tooltip delayDuration={0}>
-      <TooltipTrigger asChild>
-        <span className="inline-flex text-muted-foreground cursor-pointer">
-          {button}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{disabledReason}</TooltipContent>
-    </Tooltip>
   );
 }

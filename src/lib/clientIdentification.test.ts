@@ -27,6 +27,9 @@ describe('Web client identification', () => {
         config,
       }));
       await http.get(url, { adapter });
+      expect(adapter.mock.calls[0][0].headers.get('X-Chat-Filter-Codes')).toBe(
+        '1'
+      );
       expect(adapter.mock.calls[0][0].headers.get('X-Client-Platform')).toBe(
         'web'
       );
@@ -79,6 +82,7 @@ describe('Web client identification', () => {
       }
       expect(fetchMock).toHaveBeenCalledTimes(4);
       for (const [, init] of fetchMock.mock.calls) {
+        expect(init.headers['X-Chat-Filter-Codes']).toBe('1');
         expect(init.headers['X-Client-Platform']).toBe('web');
         expect(init.headers.Authorization).toBe(`Bearer ${token}`);
       }
