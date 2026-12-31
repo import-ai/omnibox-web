@@ -43,7 +43,6 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/Sidebar';
 import { Spinner } from '@/components/ui/Spinner';
-import { useIsTouch } from '@/hooks/useIsTouch';
 import { type Namespace, SpaceType } from '@/interface';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
 import { requestErrorEventId } from '@/lib/requestErrorEvent';
@@ -119,7 +118,6 @@ export function SpaceSectionContent({
   const { showPaywall } = usePaywall();
   const blockExpired = useExpiredNamespaceGate(namespaceId, currentNamespace);
   const navigate = useNavigate();
-  const isTouch = useIsTouch();
   const menuTriggerPress = useMenuTriggerPress();
 
   const upload = useSidebarStore(s => s.dialogs.upload[rootId]);
@@ -256,7 +254,7 @@ export function SpaceSectionContent({
             <div className="relative size-full">
               <SidebarGroupLabel
                 onClick={handleHeaderToggle}
-                className="mr-4 flex h-full cursor-pointer items-center gap-1 font-normal leading-none text-muted-foreground"
+                className="mr-6 flex h-full cursor-pointer items-center gap-1 font-normal leading-none text-muted-foreground"
               >
                 {spaceType ? t(spaceType) : ''}
                 <ChevronRight
@@ -271,7 +269,7 @@ export function SpaceSectionContent({
                   {upload !== undefined ? (
                     <SidebarMenuAction
                       asChild
-                      className="pointer-events-none right-0 top-1/2 -translate-y-1/2 size-4 text-muted-foreground focus-visible:outline-hidden focus-visible:ring-transparent group-hover/sidebar-header:pointer-events-auto"
+                      className="pointer-events-none right-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground focus-visible:outline-hidden focus-visible:ring-transparent group-hover/sidebar-header:pointer-events-auto"
                     >
                       <span>
                         {upload ? (
@@ -297,13 +295,11 @@ export function SpaceSectionContent({
                       asChild
                       className={cn(
                         sidebarToolbarIconButtonClassName,
-                        'right-0 top-1/2 size-4 -translate-y-1/2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-transparent active:translate-y-[calc(-50%+1px)] select-none',
-                        isTouch
-                          ? 'pointer-events-auto opacity-100'
-                          : 'pointer-events-none opacity-0 group-hover/sidebar-header:pointer-events-auto group-hover/sidebar-header:opacity-100'
+                        'right-2 top-1/2 size-4 -translate-y-1/2 cursor-pointer focus-visible:outline-hidden focus-visible:ring-transparent active:translate-y-[calc(-50%+1px)] select-none'
                       )}
                     >
                       <button
+                        aria-label={t(spaceType)}
                         onClick={() => trackButtonClick('sidebar_section_open')}
                         type="button"
                       >
