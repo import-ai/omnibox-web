@@ -19,7 +19,7 @@ function uploadFailure(error: unknown): Error {
 export async function uploadPresignedFile(
   fileInfo: Pick<UploadFileInfo, 'post_url' | 'post_fields'>,
   file: File,
-  transport?: UploadFileTransport,
+  transport?: UploadFileTransport
 ): Promise<void> {
   const fields = fileInfo.post_fields || [];
 
@@ -44,7 +44,9 @@ export async function uploadPresignedFile(
       credentials: 'omit',
       body: formData,
     });
-    if (!response.ok) throw new Error(`File upload failed (${response.status})`);
+    if (!response.ok) {
+      throw new Error(`File upload failed (${response.status})`);
+    }
   } catch (error) {
     throw uploadFailure(error);
   }

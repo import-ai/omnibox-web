@@ -4,11 +4,11 @@ import { IResourceData, UploadFileInfo } from '@/interface';
 import { http } from '@/lib/request';
 import { checkInviteTasks } from '@/page/inviteReferral/settlement';
 
-import { trackFileAddition } from './resourceBusinessEvents';
 import {
   type UploadFileTransport,
   uploadPresignedFile,
 } from './presignedUpload';
+import { trackFileAddition } from './resourceBusinessEvents';
 
 export interface UploadProgress {
   done: number;
