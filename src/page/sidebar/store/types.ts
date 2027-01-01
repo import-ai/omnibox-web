@@ -1,5 +1,6 @@
 import type { PathItem, SpaceType } from '@/interface';
 import { Permission, Resource, ResourceType, TagDto } from '@/interface';
+import type { UploadFileTransport } from '@/lib/presignedUpload';
 import type { RequestConfig } from '@/lib/request';
 import type { CreateRssFolderPayload } from '@/page/sidebar/components/rss-folder';
 import type { CreateSmartFolderPayload } from '@/page/sidebar/components/smart-folder';
@@ -142,7 +143,8 @@ export interface SidebarActions {
   uploadFiles: (
     parentId: string,
     files: FileList,
-    guideId?: string
+    guideId?: string,
+    uploadFile?: UploadFileTransport
   ) => Promise<string>;
 
   activate: (id: string | null) => void;

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useContext, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -7,6 +7,7 @@ import { FolderNameDialog } from '@/components/FolderNameDialog';
 import { Input } from '@/components/input';
 import { usePaywall } from '@/components/paywall/paywallContext';
 import { ALLOW_FILE_EXTENSIONS } from '@/const';
+import { HostContentContext } from '@/hooks/hostContentContext';
 import useApp from '@/hooks/useApp';
 import useSmartFolderEntitlements from '@/hooks/useSmartFolderEntitlements';
 import { type Namespace, ResourceMeta, SpaceType } from '@/interface';
@@ -155,6 +156,7 @@ export function BodyForSidebar(props: IProps) {
     onSearchResources,
   } = props;
   const app = useApp();
+  const hostContent = useContext(HostContentContext);
   const { showPaywall } = usePaywall();
   useSidebarInit({ namespaceId, previewResourceId, resourceId });
   useSidebarEvents(namespaceId);
@@ -643,7 +645,12 @@ export function BodyForSidebar(props: IProps) {
     try {
       const id = await useSidebarStore
         .getState()
-        .uploadFiles(currentUploadTargetId, files, uploadGuideId);
+        .uploadFiles(
+          currentUploadTargetId,
+          files,
+          uploadGuideId,
+          hostContent?.uploadFile
+        );
       if (useSidebarStore.getState().namespaceId !== namespaceId) return;
       await showUploadedResource(id, uploadGuideId, () =>
         navigateToResource(navigate, `/${namespaceId}/${id}`, {
