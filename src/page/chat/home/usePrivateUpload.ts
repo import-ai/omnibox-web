@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { usePaywall } from '@/components/paywall/paywallContext';
+import { HostContentContext } from '@/hooks/hostContentContext';
 import { useNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import type { IResourceData } from '@/interface';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
@@ -16,6 +17,7 @@ export function usePrivateUpload(navigateAfterUpload: boolean) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { namespace_id: namespaceId } = useParams();
+  const hostContent = useContext(HostContentContext);
   const [progress, setProgress] = useState('');
   const { showPaywall } = usePaywall();
   const { namespace } = useNamespaceInfo(namespaceId);
@@ -66,6 +68,7 @@ export function usePrivateUpload(navigateAfterUpload: boolean) {
       const results = await uploadFiles(files, {
         namespaceId,
         parentId: privateRoot.id,
+        uploadFile: hostContent?.uploadFile,
         onProgress: ({ done, total }) => {
           setProgress(`${done}/${total}`);
         },
