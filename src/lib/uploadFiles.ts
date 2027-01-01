@@ -4,6 +4,10 @@ import { IResourceData, UploadFileInfo } from '@/interface';
 import { http } from '@/lib/request';
 import { checkInviteTasks } from '@/page/inviteReferral/settlement';
 
+import {
+  type UploadFileTransport,
+  uploadPresignedFile,
+} from './presignedUpload';
 import { trackFileAddition } from './resourceBusinessEvents';
 
 export interface UploadProgress {
@@ -26,13 +30,14 @@ function throwUploadRequestError(error: any): never {
     }
     throw wrapped;
   }
-  throw error;
+  throw new Error(t('upload.failed'), { cause: error });
 }
 
 async function uploadFile(
   namespaceId: string,
   parentId: string,
-  file: File
+  file: File,
+  transport?: UploadFileTransport
 ): Promise<IResourceData> {
   let fileInfo: UploadFileInfo;
   try {
@@ -48,20 +53,7 @@ async function uploadFile(
   } catch (error: any) {
     throwUploadRequestError(error);
   }
-  const formData = new FormData();
-  for (const [key, value] of fileInfo.post_fields || []) {
-    formData.append(key, value);
-  }
-  formData.append('file', file);
-  const resp = await fetch(fileInfo.post_url, {
-    method: 'POST',
-    mode: 'cors',
-    credentials: 'omit',
-    body: formData,
-  });
-  if (!resp.ok) {
-    throw new Error(t('upload.failed'));
-  }
+  await uploadPresignedFile(fileInfo, file, transport);
   try {
     return await http.post(
       `/namespaces/${namespaceId}/resources`,
@@ -86,6 +78,7 @@ export async function uploadFiles(
     onProgress?: UploadProgressCallback;
     guideId?: string;
     onUploaded?: (resource: IResourceData) => void;
+    uploadFile?: UploadFileTransport;
   }
 ): Promise<Array<IResourceData>> {
   const results: IResourceData[] = [];
@@ -103,7 +96,8 @@ export async function uploadFiles(
     for (let i = 0; i < total; i++) {
       const file = fileArray[i];
       const res = await trackFileAddition(
-        () => uploadFile(args.namespaceId, args.parentId, file),
+        () =>
+          uploadFile(args.namespaceId, args.parentId, file, args.uploadFile),
         args.guideId
       );
       results.push(res);

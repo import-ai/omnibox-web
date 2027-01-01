@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { NativeTypes } from 'react-dnd-html5-backend';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { usePaywall } from '@/components/paywall/paywallContext';
+import { HostContentContext } from '@/hooks/hostContentContext';
 import useApp from '@/hooks/useApp';
 import { fetchNamespaceInfo } from '@/hooks/useNamespaceInfo';
 import { isStorageQuotaError } from '@/lib/paywallErrors';
@@ -114,6 +115,7 @@ export function useDndHandlers({
   const navigate = useNavigate();
   const location = useLocation();
   const app = useApp();
+  const hostContent = useContext(HostContentContext);
   const { showPaywall } = usePaywall();
 
   const [fileDragTarget, setFileDragTarget] = useState<string | null>(null);
@@ -140,7 +142,7 @@ export function useDndHandlers({
 
     return useSidebarStore
       .getState()
-      .uploadFiles(targetId, fileList.files)
+      .uploadFiles(targetId, fileList.files, undefined, hostContent?.uploadFile)
       .then(async id => {
         useSidebarStore.getState().activate(id);
         navigateToResource(navigate, `/${namespaceId}/${id}`, {

@@ -16,7 +16,7 @@ import {
   Trash,
 } from 'lucide-react';
 // import { Resource } from '@/interface';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -42,6 +42,7 @@ import {
 import { Spinner } from '@/components/ui/Spinner';
 import { Switch } from '@/components/ui/Switch';
 import { ALLOW_FILE_EXTENSIONS } from '@/const';
+import { HostContentContext } from '@/hooks/hostContentContext';
 import useConfig from '@/hooks/useConfig';
 import { useDeleteResource } from '@/hooks/useDeleteResource';
 import { useIsMobile } from '@/hooks/useMobile';
@@ -140,6 +141,7 @@ export default function Actions(props: IActionProps) {
   } = props;
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const hostContent = useContext(HostContentContext);
   const loc = useLocation();
   const { resource_id: routeResourceId } = useParams();
   const isMobile = useIsMobile();
@@ -639,6 +641,7 @@ export default function Actions(props: IActionProps) {
     uploadFiles(e.target.files, {
       namespaceId: namespaceId,
       parentId: resource.id,
+      uploadFile: hostContent?.uploadFile,
       onProgress: ({ done, total }) => {
         setProgress(`${done}/${total}`);
       },
